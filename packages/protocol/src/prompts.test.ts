@@ -71,7 +71,7 @@ test('what works in the background reports in a prompt that nobody typed: known 
     assert.deepEqual([reportedIn(agent(words)), reportText(agent(words))], [['agent'], `[Subagent hand-back] ${words}`]);
     assert.deepEqual([reportedIn(`Go on\n${agent(words)}`), reportedIn(`${agent(words)}\ngo on`)], [null, null]);
   }
-  assert.equal(reportedIn(`${agent('One.')}\ngo on\n${agent('Two.')}`), null);
+  for (const one of ['One.', 'It began with <agent-message from="a2"> and']) assert.equal(reportedIn(`${agent(one)}\ngo on\n${agent('Two.')}`), null, one);
   for (const cut of [30, 60, 76]) assert.ok('[Subagent hand-back] a long report'.startsWith(reportText(agent('a long report').slice(0, cut)).trim()), `cut at ${cut}`);
   assert.equal(reportText('x <b> y'), 'x <b> y');
   const at = performance.now();

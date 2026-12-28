@@ -183,6 +183,15 @@ test('the end of a turn of another conversation, which its claude tells too, end
   for (const end of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit']) assert.ok(row(turnsFrom([on(0, told('go')), on(2000, ev(end, { aside: true }))], '', [live(1000, 'a', 'Mine')])).includes('says now: Mine'), end);
 });
 
+test('a sentence that was filed again at an earlier place, as its computer then knew which calls it announced, stands there alone, also where the page has all of a long one from while it was written', () => {
+  const long = 'word '.repeat(1800), all = [on(0, told('go')), on(2156, pre('Read')), on(2382, post('Read')), on(3882, pre('Grep'))];
+  for (const [text, more] of [['Both.', {}], [long, { cut: true }]] as const) {
+    const was = kept(3882, 'a', text.slice(0, 4000), more), then = kept(2156, 'a', text.slice(0, 4000), more), words = [live(3882, 'a', text)];
+    assert.deepEqual(row(turnsFrom([...all, on(3894, was)], '', words)), ['told: go', 'Read', `says: ${text}`, 'Grep']);
+    assert.deepEqual(row(turnsFrom([...all, on(3894, was), on(4052, then)], '', words)), ['told: go', `says: ${text}`, 'Read+Grep']);
+  }
+});
+
 test('an answer that was filed as a sentence before a call stands once, after that call', () => {
   const all = [on(0, told('go')), on(1000, pre('Read')), on(1020, post('Read')), on(1100, kept(1000, 'a', 'Done.')), on(1105, ev('hook.Stop', { lastMessage: 'Done.', said: { id: 'a', at: iso(1100) } }))];
   for (const words of [[], [live(1000, 'a', 'Done.')]]) assert.deepEqual(row(turnsFrom(all, '', words)), ['told: go', 'Read', 'answer: Done.']);

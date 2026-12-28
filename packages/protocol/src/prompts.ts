@@ -75,7 +75,7 @@ function oneReport(prompt: string): { kind: keyof typeof WRAPPERS; words: string
   for (const tag of m[2].matchAll(new RegExp(`</${m[1]}>|${OPENS}`, 'g'))) {
     if (tag[1]) { if (open < 1) return null; if (tag[1] === m[1]) open++; } else open--;
   }
-  return { kind: m[1] as keyof typeof WRAPPERS, words: m[2] };
+  return open > 1 ? null : { kind: m[1] as keyof typeof WRAPPERS, words: m[2] };
 }
 /** What reported in a prompt, each kind once, or null: it has a word outside of such wrappers, or is none. */
 export function reportedIn(prompt: string): Reported[] | null {

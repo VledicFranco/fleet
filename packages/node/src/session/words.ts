@@ -10,9 +10,10 @@ export const KEPT_CHARS = 4000;
 export const KEPT_OF_TURN = 100;
 /**
  * A call's hook and the words before it are requests of their own, and the calls' come first: each as Claude has written what it is given, the words as the message is done, 5.6 s after the
- * hook of a call with a long text (docs/spikes/tui-web/results/2026-12-27-message-display.md). None of the calls runs before that, as far as was seen. So words stand before all the calls that have
- * none before them yet, however long ago they began, as long as one is open, or the last ended this short a time ago: later words are about what they gave. (Those before a quick call came
- * 45 ms after its end; new ones 695 ms after, at the soonest.) A call that was refused never says that it ended: the end of all that were made together does (PostToolBatch).
+ * hook of a call with a long text (docs/spikes/tui-web/results/2026-12-27-message-display.md). So words stand before all the calls that have none before them yet, however long ago they began, as
+ * long as one is open, or the last ended this short a time ago: later words are about what they gave. (Those before a quick call came 45 ms after its end; new ones 695 ms after, at the soonest.)
+ * That is what is known at once, and can be wrong: one call can end while the next of its message is still written. The hook that all the calls of a message are over (PostToolBatch) names
+ * them, those that were refused too, and puts right what stands elsewhere.
  */
 export const ENDED_MS = 250;
 /** Claude Code tells the end of a turn without waiting for the last words of its answer: those come at most this much later. */
@@ -30,11 +31,16 @@ interface Message extends Said {
   final: boolean;
   /** Something of its turn came after it: it is not the answer. */
   followed: boolean;
+  /** All the calls of its message ended after it: it is no answer. */
+  settled?: true;
+  /** As it was filed, the last that its turn may file. */
+  last?: true;
   /** How much of it the hub was sent. */
   sent: number;
 }
 
-interface Call { id: string; began: number; ended: number | null }
+/** `said`: words stood before it as it began. */
+interface Call { id: string; began: number; ended: number | null; said: boolean }
 
 export interface WordsHost {
   /** The hub on the link shows them (its welcome says `words`): no other is sent any, live or filed. */
@@ -61,6 +67,8 @@ export class Words {
   private now: Message | null = null;
   /** The calls with no words before them yet, all of one message. */
   private calls: Call[] = [];
+  /** All that began since the last message whose calls were told to be over. */
+  private made: Call[] = [];
   /** Words came, and no call since: the next has its words. */
   private spoke = false;
   /** Those of this turn that were filed: one of them may turn out to be its answer. */
@@ -70,7 +78,7 @@ export class Words {
   /** The one a prompt was taken in the middle of: it was filed as far as it was, and may go on. */
   private halved: Message | null = null;
   /** What the last turn answered in words that have not all come, when it ended, and which prompt it was on (`prompt_id`; '' where the hook does not say). */
-  private answered: { text: string; at: number; prompt: string } | null = null;
+  private answered: { text: string; at: number; prompt: string; /** Another prompt was taken since. */ past?: true } | null = null;
   /** The last that were closed: a batch of theirs that comes after all begins no message. */
   private closed: string[] = [];
   private timer: NodeJS.Timeout | null = null;
@@ -80,7 +88,7 @@ export class Words {
 
   /** Takes a hook that is for them alone, and says whether it was one: it brings words, or says that all the calls made together are over. A helper's are not its session's, nor another conversation's. */
   took(p: Record<string, unknown>, now = Date.now()): boolean {
-    if (p.hook_event_name === 'PostToolBatch') { if (this.own(p)) for (const c of this.calls) c.ended ??= now; return true; }
+    if (p.hook_event_name === 'PostToolBatch') { if (this.own(p)) this.allOver(p.tool_calls, now); return true; }
     if (p.hook_event_name !== 'MessageDisplay') return false;
     const id = str(p.message_id), index = Number(p.index);
     if (!id || id.length > 100 || !Number.isInteger(index) || index < 0 || !this.own(p)) return true;
@@ -112,18 +120,20 @@ export class Words {
     const name = p.hook_event_name, ends = name === 'Stop' || name === 'StopFailure' || name === 'UserPromptSubmit';
     if (!this.own(p)) return ends ? { aside: true } : {};
     if (name === 'PreToolUse') {
+      const call = { id: str(p.tool_use_id), began: now, ended: null, said: this.spoke };
       if (this.calls.every((c) => c.ended !== null && now - c.ended > ENDED_MS)) this.calls = []; // (calls that wait for each other begin as the one before ends)
-      if (!this.spoke) this.calls = [...this.calls, { id: str(p.tool_use_id), began: now, ended: null }].slice(0, KEPT_OF_TURN);
+      if (!this.spoke) this.calls = [...this.calls, call].slice(0, KEPT_OF_TURN);
+      this.made = [...this.made, call].slice(-KEPT_OF_TURN);
       this.spoke = false;
       if (this.now) { this.now.followed = true; if (this.now.final) this.file(this.now); }
     } else if (name === 'PostToolUse' || name === 'PostToolUseFailure') {
-      for (const c of this.calls) if (c.id === str(p.tool_use_id)) c.ended = now;
+      for (const c of this.made) if (c.id === str(p.tool_use_id)) c.ended = now;
     } else if (name === 'Stop') return this.answer(str(p.last_assistant_message), now, str(p.prompt_id));
     else if (name === 'UserPromptSubmit') {
       const m = this.now, late = this.answered;
       this.over();
       this.halved = m && !m.final ? m : null;
-      if (late?.prompt && p.prompt_id) this.answered = late; // (by their prompt, its words can be told from those of the turn that begins)
+      if (late?.prompt && p.prompt_id) this.answered = { ...late, past: true }; // (by their prompt, its words can be told from those of the turn that begins)
     } else if (ends || name === 'SessionEnd') this.over();
     return {};
   }
@@ -131,7 +141,7 @@ export class Words {
   /** The turn is over, or its claude: what it had said of it and is no answer is filed as it stands. */
   over(): void {
     if (this.now) this.file(this.now);
-    this.calls = [];
+    this.calls = this.made = [];
     this.spoke = false;
     this.filed = [];
     this.kept = 0;
@@ -157,20 +167,46 @@ export class Words {
   /** A turn ended with `text`: the message that is, by its words, or none (they may not have come yet: `ofTheAnswer`). Its place is where it was said, whatever call seemed to come after it. */
   private answer(text: string, now: number, prompt: string): Beside {
     // (One that a call was told after, and whose last batch never came, is a sentence from before that call, though the answer may say it again.)
-    const m = this.now, isIt = m !== null && m.text.trim() !== '' && text !== '' && m.text.split(HOLE).every((x) => holds(text, x)) && (!m.followed || m.at !== m.came || same(text, m.text));
+    const m = this.now, isIt = m !== null && !m.settled && m.text.trim() !== '' && text !== '' && m.text.split(HOLE).every((x) => holds(text, x)) && (!m.followed || m.at !== m.came || same(text, m.text));
     // The page has all of it that was written before it hears that the turn is over: the event brings only its beginning.
     this.send();
-    const last = isIt ? m : this.filed.findLast((x) => x.final && !x.cut && same(text, x.text));
+    const last = isIt ? m : this.filed.findLast((x) => x.final && !x.cut && !x.settled && same(text, x.text));
     if (isIt) this.close(m);
     this.over();
     if (text && !(last && same(text, last.text))) this.answered = { text, at: now, prompt };
     return last && this.host.read() ? { said: { id: last.id, at: last.came } } : {};
   }
 
+  /**
+   * All the calls of one message are over, those it names. What was said since the first of them began is of that message, and its first words stand before that call, unless some stood there
+   * already: then these came between two of its calls, and stay. Where none came yet, those that come next still can be its own. The next message's first call can be told sooner.
+   */
+  private allOver(named: unknown, now: number): void {
+    const ids = new Set(Array.isArray(named) ? named.map((c) => str((c as { tool_use_id?: unknown } | null)?.tool_use_id)) : []), its = this.made.filter((c) => ids.has(c.id)), [first] = its;
+    if (!first) return;
+    const next = this.made.slice(this.made.lastIndexOf(its.at(-1)!) + 1), until = next[0]?.began ?? Infinity;
+    const words = [...this.filed, ...(this.now ? [this.now] : [])].filter((m) => Date.parse(m.came) < until), begins = first.said ? undefined : words.find((m) => Date.parse(m.came) >= first.began);
+    this.made = next;
+    for (const c of its) c.ended ??= now;
+    for (const m of words) m.settled = true;
+    if (next.length) this.calls = this.calls.filter((c) => next.includes(c));
+    else { this.calls = first.said || begins ? [] : its; this.spoke = false; }
+    if (begins) this.stands(begins, new Date(first.began).toISOString());
+  }
+
+  /** It stands there, before a call: it is no answer, and is kept. */
+  private stands(m: Message, at: string): void {
+    const moved = m.at !== at;
+    m.at = at;
+    if (m !== this.now) { if (moved) this.tell(m); return; }
+    m.followed = true;
+    if (m.final) this.file(m); else if (moved) { m.sent = 0; this.send(); }
+  }
+
   /** Whether words that begin now are the last of a turn that was told as over: its answer has them. */
   private ofTheAnswer(p: Record<string, unknown>, now: number): boolean {
     const a = this.answered, prompt = str(p.prompt_id);
-    if (!a || now - a.at > CROSS_MS || (prompt && a.prompt && prompt !== a.prompt) || !holds(a.text, str(p.delta))) return false;
+    if (!a || now - a.at > CROSS_MS || (a.past || (prompt && a.prompt) ? prompt !== a.prompt : false) || !holds(a.text, str(p.delta))) return false;
     this.closed = [...this.closed, str(p.message_id)].slice(-WORDS_AT_ONCE);
     return true;
   }
@@ -209,8 +245,14 @@ export class Words {
     if (!m.text.trim() || !this.host.read()) return;
     if (this.kept >= KEPT_OF_TURN) { if (m.sent) this.host.live([{ id: m.id, at: m.at, from: 0, text: '' }]); return; } // (nobody keeps it: no page shows it any more)
     this.kept++;
+    if (this.kept === KEPT_OF_TURN) m.last = true;
     this.filed = [...this.filed, m].slice(-WORDS_AT_ONCE);
-    this.host.file({ id: m.id, at: m.at, text: m.text.slice(0, KEPT_CHARS), ...(m.cut || m.text.length > KEPT_CHARS ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}), ...(m.final ? {} : { stopped: true }), ...(this.kept === KEPT_OF_TURN ? { last: true } : {}) });
+    this.tell(m);
+  }
+
+  /** As an event: a page shows the last one of a message. */
+  private tell(m: Message): void {
+    this.host.file({ id: m.id, at: m.at, text: m.text.slice(0, KEPT_CHARS), ...(m.cut || m.text.length > KEPT_CHARS ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}), ...(m.final ? {} : { stopped: true }), ...(m.last ? { last: true } : {}) });
   }
 
   private soon(): void {

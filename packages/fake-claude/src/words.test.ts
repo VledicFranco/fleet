@@ -28,7 +28,7 @@ test('an answer is told a paragraph at a time, a code block in one piece, before
 });
 
 test('a turn step by step: words between its calls, calls told before the words that precede them, a wait for a file, and Esc, which no hook tells', async () => {
-  const { s, cwd } = session('steps', { tries: ['refuse Bash', 'say No.'], helps: ['helper It is done.', 'say Sent.'], 'It is done': 'Good.', crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
+  const { s, cwd } = session('steps', { reads: ['say Both.', 'apart Read Grep', 'say Same.'], tries: ['refuse Bash', 'say No.'], helps: ['helper It is done.', 'say Sent.'], 'It is done': 'Good.', crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
   try {
     await s.waitFor(MAIN);
     await s.type('work');
@@ -53,12 +53,17 @@ test('a turn step by step: words between its calls, calls told before the words 
     assert.deepEqual([order('steps').slice(-3), hooksFor('steps', 'PostToolBatch').map((h) => h.body.tool_calls.length)], [['PreToolUse Bash', 'MessageDisplay No.', 'Stop No.'], [1, 2, 1, 1]], 'only the end of all that were made together tells of a refused one');
     const prompts = hooksFor('steps').map((h) => h.body).filter((b) => b.hook_event_name !== 'SessionStart').map((b) => b.prompt_id);
     assert.deepEqual([new Set(prompts).size, prompts.every(Boolean)], [5, true], 'each hook names the prompt it is on');
+    await s.type('reads');
+    await s.type('\r');
+    await waitHook('steps', 'Stop', 6);
+    assert.deepEqual(order('steps').slice(-7), ['PreToolUse Read', 'PostToolUse Read', 'PreToolUse Grep', 'MessageDisplay Both.', 'PostToolUse Grep', 'MessageDisplay Same.', 'Stop Same.'], 'one of a message can end before the next begins');
+    assert.deepEqual(hooksFor('steps', 'PostToolBatch').at(-1)!.body.tool_calls.map((c: { tool_use_id: string }) => c.tool_use_id), hooksFor('steps', 'PreToolUse').slice(-2).map((h) => h.body.tool_use_id));
     await s.type('stay');
     await s.type('\r');
-    await waitHook('steps', 'MessageDisplay', 9);
+    await waitHook('steps', 'MessageDisplay', 11);
     await s.type('\x1b');
     await s.waitFor(/Interrupted/);
     await s.waitFor(MAIN);
-    assert.equal(hooksFor('steps', 'Stop').length, 5);
+    assert.equal(hooksFor('steps', 'Stop').length, 6);
   } finally { await s.kill(); }
 });

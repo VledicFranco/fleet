@@ -42,7 +42,7 @@ Three turns more and one that reports began, same version, system and model. Tim
 
 | Asked | Seen |
 |---|---|
-| Two calls with long texts in the message that a sentence begins (`Agent`, 150 words each) | `PreToolUse` at 4984 and 7761, **2,777 ms apart**, then the sentence at 7810, then both ends at 7833 and 7834. Their `duration_ms` were 15 and 12: the hook comes as what the call is given is written, and neither ran before the message was done. |
+| Two calls with long texts in the message that a sentence begins (`Agent`, 150 words each) | `PreToolUse` at 4984 and 7761, **2,777 ms apart**, then the sentence at 7810, then both ends at 7833 and 7834. Their `duration_ms` were 15 and 12: the hook comes as what the call is given is written, and these two ran only once the message was done (two reads did not: the fourth round). |
 | One call with a long text (`Write`, 250 words) | `PreToolUse` at 7070, its sentence at 12674, **5.6 s later**, its end at 12680. |
 | The next `Write` | Its `PreToolUse` came at 12693, 13 ms after the end of the first: sooner than any answer of the model's, so it may have been written in the same message and have waited for the first. It ended at 12705; the next words came at 13400, 695 ms after that. |
 | Words between two calls | Claude made two messages of them: call 2081, words 2118, end 2306; call 3583, words 3590, end 3605. Within one message it was not seen. |
@@ -51,8 +51,19 @@ Three turns more and one that reports began, same version, system and model. Tim
 | Two helpers that report at once | Two `UserPromptSubmit`, 34 ms apart, each with a `prompt_id` of its own; then one answer, whose `prompt_id` is the second's, and `Stop` in the same millisecond. |
 | `prompt_id` | On every hook. |
 
+## A fourth round: the hook that a message's calls are over
+`PostToolBatch`, two sessions of the same version, system and model. Times are ms from the first line of each session.
+
+| Asked | Seen |
+|---|---|
+| Does it come? | Once for each message with calls, 10 to 19 ms after the last end. Its `tool_calls` name every call of the message, each with its `tool_use_id`. |
+| A call that a hook refused | `PreToolUse` at 1648, `PostToolBatch` at 1666 with that call; no end of its own. The next message: its call at 3172, its words at 3181, the end at 3293, `PostToolBatch` at 3305. |
+| One of two refused | `PreToolUse` at 4614 (refused) and 5022, the sentence at 5031, one end at 5049, `PostToolBatch` at 5061 with both. The answer came at 6043. |
+| Two reads in one message | `PreToolUse` at 2156, its **end at 2382**, `PreToolUse` of the second at 2574, the sentence of both at 2586, the second end at 2725, `PostToolBatch` at 2744 with both. **A call can run, and end, before its message is done.** |
+| Its cost | 358 KB for those two reads, whose results it repeats. The next words came 1.2 s after it, as in turns with small results. |
+
 ## Not measured
-- `PostToolBatch`, which Fleet asks for since this round: that it comes, also after a call that was refused, by a rule, a hook or a person, and how long after the last end.
+- `PostToolBatch` after a person's no, or a rule's.
 - An answer told as two messages and a prompt that is taken in the middle of one.
 - A resumed session, a handoff, a `/compact`, a copy in the background, and a turn that a `Stop` hook has go on.
 - Any other version or system.

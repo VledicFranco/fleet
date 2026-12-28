@@ -19,7 +19,7 @@ const ANSWERS = {
   'answer across': ['use Read', 'cross Done across the end.'],
   'send a helper': ['use Agent', 'helper The calendar has its tests.', 'say A helper looks at the tests.'],
   'The calendar has its tests': 'The helper is done: all of it is tested.',
-  'try it': ['refuse Bash', 'wait try.go', 'say That may not run here.', 'use Read', 'say I read it in its place.'],
+  'try it': ['refuse Bash', 'wait try.go', 'say I read two files in its place.', 'apart Read Grep', 'say Both say the same.'],
   'be stopped': ['say First this.', 'use Read', 'write And half a thought\n', 'wait never.go'],
 };
 
@@ -135,15 +135,16 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 390, 
   });
 }
 
-test('what is said after a call that was refused stands under that call, though nothing says that it ended', async ({ page }) => {
+test('what is said after a call that was refused stands under that call, and before all the calls it announces, though the first of these ended before the next began', async ({ page }) => {
   const s = await worker('refused');
   await open(page, s);
   await prompt(s, 'try it');
   await expect.poll(() => lines(page)).toEqual(['told', 'steps']);
   await page.waitForTimeout(600); // (Claude's next words take 695 ms at the soonest; those that come within 250 ms belong to the call)
   goOn(s, 'try.go');
-  await expect(page.getByTestId('chat-answer')).toContainText('I read it in its place.');
+  await expect(page.getByTestId('chat-answer')).toContainText('Both say the same.');
   await expect.poll(() => lines(page)).toEqual(['told', 'steps', 'says', 'steps', 'answer']);
+  await expect(page.getByTestId('chat-steps').locator('summary')).toHaveText(['1 step', '2 steps']);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`); // (a node has room for eight)
 });
 

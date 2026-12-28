@@ -79,8 +79,10 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   const out: Placed[] = [], taken = new Map<number, number>();
   // One that went on after it was filed, under a prompt that was taken in the middle of it, is filed again, whole; one that turned out to be the answer is that alone.
   const kept = new Map<unknown, FleetEvent>(), answers = new Set(all.filter((e) => e.kind === 'hook.Stop').map((e) => (e.data?.said as { id?: unknown } | undefined)?.id));
-  for (const e of all) if (e.kind === WORDS_KEPT) kept.set(e.data?.id, e);
-  const now = (id: unknown, at: string) => words.find((w) => w.id === id && w.at > at);
+  // (Or filed again at an earlier place, once its computer knew that: only what is later than all of these went on.)
+  const latest = new Map<unknown, string>(), keptAt = (e: FleetEvent) => str(e.data?.at) || e.at;
+  for (const e of all) if (e.kind === WORDS_KEPT) { const id = e.data?.id, at = latest.get(id) ?? ''; kept.set(id, e); latest.set(id, keptAt(e) > at ? keptAt(e) : at); }
+  const goesOn = (w: Words) => w.at > (latest.get(w.id) ?? '');
   const put = (from: number, turn: Placed['turn']) => {
     let k = from - 1;
     while (k >= 0 && !(isHook(all[k]) && (all[k].kind === 'hook.UserPromptSubmit' || all[k].at < turn.at))) k--;
@@ -89,17 +91,17 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   all.forEach((e, i) => {
     const d = e.data ?? {}, said = d.said as { id?: unknown; at?: unknown } | undefined, text = str(d.text);
     if (e.kind === WORDS_KEPT && text.trim()) {
-      const at = str(d.at) || e.at, whole = d.cut === true ? words.find((w) => w.id === d.id && w.text.startsWith(text)) : undefined;
-      if (kept.get(d.id) !== e || answers.has(d.id) || now(d.id, at)) return;
+      const at = keptAt(e), whole = d.cut === true ? words.find((w) => w.id === d.id && w.text.startsWith(text)) : undefined;
+      if (kept.get(d.id) !== e || answers.has(d.id) || words.some((w) => w.id === d.id && goesOn(w))) return;
       put(i, { kind: 'says', id: e.id, at, text: whole?.text ?? text, ...(d.cut === true && (!whole || whole.cut) && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true }), ...(d.last === true && { last: true as const }) });
     } else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) {
       const answer = { kind: 'answer' as const, id: e.id, at: e.at, text: str(d.lastMessage), cut: str(d.lastMessage).length >= REPLY_CAP };
       if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of: str(said?.id) }); else out.push({ place: i, turn: answer });
     }
   });
-  for (const { id, at, text, cut, lost, stopped } of words) {
-    const was = kept.get(id);
-    if ((was && at <= (str(was.data?.at) || was.at)) || answers.has(id) || all.some((e) => isOver(e) && e.at >= at)) continue;
+  for (const w of words) {
+    const { id, at, text, cut, lost, stopped } = w;
+    if (!goesOn(w) || answers.has(id) || all.some((e) => isOver(e) && e.at >= at)) continue;
     put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, text, live: true, ...(cut && { cut }), ...(lost && { lost }), ...(stopped && { stopped }) });
   }
   // Those between the same two hooks stand in the order they were said, and have a number each.
