@@ -362,6 +362,29 @@ test('a prompt of the owner\'s whose Enter nothing answers, as a command\'s own 
   }
 });
 
+test('nor is a second Enter pressed behind a command that somebody stopped since the first, in the terminal, by the page\'s Stop or by an Esc of the supervisor\'s: the box shows it again, and that would start it anew; an Esc from before it stops nothing of it', async (t) => {
+  const stops: Array<[string, (w: ReturnType<typeof typed>) => unknown]> = [['the terminal', (w) => w.s.write(KEYS.esc, { human: true })], ['the page', (w) => w.s.interrupt()], ['the supervisor', (w) => w.s.hers.type(KEYS.esc)]];
+  for (const [who, stop] of stops) for (const before of [false, true]) {
+    const w = typed(t), what = `${who}${before ? ', before it' : ''}`;
+    w.draw(BOX);
+    await read(w);
+    if (before) { await stop(w); await sleep(3000); }
+    const sent = w.s.submit('/compact');
+    while (!w.written.includes(bracketedPaste('/compact'))) await sleep(10);
+    w.draw(holds('/compact'));
+    while (!w.enters()) await sleep(10);
+    w.draw(BOX);
+    await read(w);
+    await sleep(1500);
+    if (!before) await stop(w);
+    w.draw(holds('/compact'));
+    await read(w);
+    const typedIn = [bracketedPaste('/compact'), KEYS.enter];
+    assert.deepEqual([await sent, w.written], [{ accepted: false }, before ? [KEYS.esc, ...typedIn, KEYS.enter] : [...typedIn, KEYS.esc]], what);
+    assert.equal(w.events.filter((e) => e.kind === 'session.submit.retry').length, before ? 1 : 0, what);
+  }
+});
+
 test('F12: what only looks like words holds nothing of hers back: a greyed hint Fleet does not know, also where a narrow terminal breaks it, the hint of its queue, a frame half drawn; one with the owner\'s words in it does', async (t) => {
   for (const line of ['❯ «f»‡ix the failing test‡', '❯ «T»‹ry "edit <filepath> to..."›', '❯ ', '❯ «r»‡un the tests and fix what‡\r\n  ‡fails in the build‡', '❯ «P»‡ress up to edit queued‡\r\n  ‡messages‡']) {
     const c = claude(t);

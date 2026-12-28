@@ -238,8 +238,9 @@ export class Typing {
         // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened (/resume) it
         // would take the marked entry (so none is pressed for the supervisor, nor for Fleet's own, where those words are gone from the box: only the hook, which can be late, is waited for).
         // Once somebody typed a key there since the first, it would send what they wrote, maybe half a sentence: whatever the box shows, as a first one that was taken can still show there.
+        // Nor once one that stops a turn was typed since, from the page too: the box can show again what they stopped, and it would start that anew.
         const theirs = mixed();
-        if (!inQueue && !theirs && this.notes.wroteAt < entered && !(whose && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
+        if (!inQueue && !theirs && this.notes.wroteAt < entered && this.stopKeyAt < entered && !(whose && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
         await this.s.wait(settled, 6000);
         if (theirs && !settled() && !this.notes.boxWithout()) return await left();
       }
