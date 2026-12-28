@@ -695,7 +695,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
     does not record it (the session's `lastPrompt` carries it anyway). Its words are matched as a
     short one's. Without `whole` (an older node), or with one that does not begin with `prompt`, such a prompt is nobody's.
   - **What waits** is on the hub's file (state `prompts.sent`, the latest 20, each with all its words, one space between each; `audit.prompt` has
-    their first 2,000 characters). It is deleted once she takes it, after 24 h, when a process of hers starts
+    their first 2,000 characters). It is deleted once she takes it, where the owner's words are given back to them with a `reason` («Submitting a prompt»), after 24 h, when a process of hers starts
     (`session.started`), and at a `/clear` (`/reset`, `/new`) up to that `/clear` (all of it after a `/clear` typed in her terminal).
     Both hubs of a release (ADR-006) change it, each in one step the other cannot come between (`FeatureState.update`, one SQLite
     transaction): a prompt she takes on the hub being replaced, while her computer is still linked to it, is the sender's there,

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { inspect } from 'node:util';
-import { NOTE_FROM_FLEET, type Actor, type FleetEvent, type NewFleetEvent, type SessionInfo } from '@fleet/protocol';
+import { NOTE_FROM_FLEET, type Actor, type FleetEvent, type NewFleetEvent, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { readSent, SentPrompts, type PromptMethod, type Sent } from './prompts.ts';
 
@@ -21,7 +21,7 @@ const paste = (text: string) => `<pasted_content id="3f9a">\n${text}\n</pasted_c
  */
 function prompts(kept = new Map<string, Sent[]>()) {
   const bus = new EventEmitter();
-  const at = { broken: false, hold: false, refuse: null as Error | null };
+  const at = { broken: false, hold: false, refuse: null as Error | null, became: { accepted: true } as RpcResults['session.submit'] };
   const typed: string[] = [];
   /** How each prompt typed was typed: `session.submit`, or `session.note` for a note of Fleet's. */
   const hows: PromptMethod[] = [];
@@ -43,7 +43,7 @@ function prompts(kept = new Map<string, Sent[]>()) {
       if (at.refuse) throw at.refuse;
       typed.push(text);
       hows.push(how);
-      return { accepted: true };
+      return at.became;
     },
   });
   const signed = (data: Record<string, unknown>, id = 'her', nodeId = 'n1') => p.signed(nodeId, { kind: 'hook.UserPromptSubmit', sessionId: id, nodeId, data } as unknown as NewFleetEvent);
@@ -90,6 +90,23 @@ test('A-17 AC-2: a message of the owner\'s with a mark, sent again as its answer
   assert.equal(t.took('Water the plants'), null);
   for (const mark of ['m3', 'm4']) await her('next', mark, async () => ({ accepted: false, queued: true }));
   assert.deepEqual([t.took('next'), t.took('next'), t.took('next')], ['human', 'human', null], 'two messages with the same words are two');
+});
+
+test('A-17 AC-2: words of the owner\'s that a question took as they were pasted are given back to them, and are nobody\'s if they come later some other way; those that wait, or may be in, stay theirs', async () => {
+  for (const [became, by] of [[{ accepted: false, reason: 'It began to ask something as this was typed' }, null], [{ accepted: false, queued: true }, 'human'], [{ accepted: false }, 'human'], [{ accepted: false, cut: true }, 'human']] as const) {
+    const t = prompts(), her = { id: 'her', nodeId: 'n1', role: 'supervisor', state: 'idle' } as SessionInfo;
+    t.at.became = became;
+    await t.send('Delete the old backups');
+    await t.p.marked(her, 'Water the plants', 'm1', async () => became);
+    assert.deepEqual([t.took('Delete the old backups'), t.took('Water the plants'), t.kept.size], [by, by, 0], JSON.stringify(became));
+    await t.send('Delete the old backups');
+    assert.equal(t.kept.size, by ? 1 : 0);
+  }
+  // The hub's own note may be in her prompt all the same, with an answer of the owner's in it: it stays the hub's, which is trusted with nothing.
+  const t = prompts();
+  t.at.became = { accepted: false, reason: 'somebody typed into its prompt box before anything said that it was taken' };
+  await t.note(`${NOTE_FROM_FLEET}x`);
+  assert.equal(t.took(`${NOTE_FROM_FLEET}x`), 'system');
 });
 
 test('A-17 AC-2 with Fleet\'s notes: a note is typed by session.note as the hub\'s own; taken alone or with a message sent meanwhile it leaves nothing waiting, never the owner\'s; keys typed into it make it nobody\'s', async () => {
