@@ -192,8 +192,8 @@ export function Modal({ title, icon, onClose, children, wide, testId }: { title:
   );
 }
 
-/** A key still held down from the button that opened the dialog answers nothing in it. */
-const freshKey = (e: KeyPress<HTMLButtonElement>) => { if (e.repeat) e.preventDefault(); };
+/** A key held down is one press: still down from the button that opened a dialog it answers nothing in it, nor does it take the other act of a button that changed under it. */
+export const freshKey = (e: KeyPress<HTMLButtonElement>) => { if (e.repeat) e.preventDefault(); };
 
 /** The keyboard starts on the yes, and where that cannot be undone on «Cancel». */
 export function ConfirmDialog() {

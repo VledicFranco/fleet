@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo, ViewFrame, ViewInput } from '@fleet/protocol';
 import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
-import { AnswerButton, Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
+import { AnswerButton, freshKey, Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
 import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
 import { useInSight, useView } from './useView.ts';
 import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, viewTarget } from './words.ts';
@@ -39,7 +39,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
   const others = fleet.sessions.filter((x) => x.id !== s.id && x.state !== 'exited' && viewTarget(x) === target);
   const who = others.length === 0 ? name : others.length === 1 ? `${name} and ${sessionName(others[0]!)}` : `${name} and ${others.length} others`;
 
-  const root = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), back = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), acts = useRef<HTMLSpanElement>(null);
   const inSight = useInSight(root);
   /** The page's own size, in its pixels: what a finger's drag is counted in, and the shape the picture keeps. */
   const page = useRef({ width: 1280, height: 800 });
@@ -199,10 +199,11 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
           : <span className="bv-title" data-testid="view-title">{host && <b data-testid="view-host">{sessionName(host)}'s browser{shown?.title ? ' · ' : ''}</b>}{shown?.title ?? ''}</span>}
         {(shown?.tabs ?? 0) > 1 && <span className="chip bv-tabs" data-testid="view-tabs">{shown!.tabs} tabs</span>}
         {/* The view comes back by itself, over what the owner was at (Pane.tsx): a tap meant for that holds no browser and opens no form. */}
-        <span className="bv-acts">
+        <span ref={acts} className="bv-acts">
+          {/* One button in two states, for React too: the keys stay on it. An Enter held down is one, and does not take the other act as well. */}
           {driving
-            ? <button ref={back} className="btn btn-primary btn-small" onClick={() => void hold(false)} title={`${name} goes on in its browser`} data-testid="view-hand-back">Hand back</button>
-            : <AnswerButton answers="take over" className="btn btn-small" disabled={phase !== 'live' || lost} onClick={() => void hold(true)} title={`Click, type and scroll in it yourself. ${name} waits meanwhile.`} data-testid="view-take-over"><Icon name="target" size={14} /> Take over</AnswerButton>}
+            ? <AnswerButton answers="hand back" onKeyDown={freshKey} className="btn btn-primary btn-small bv-hold" onClick={() => void hold(false)} title={`${name} goes on in its browser`} data-testid="view-hand-back">Hand back</AnswerButton>
+            : <AnswerButton answers="take over" onKeyDown={freshKey} className="btn btn-small bv-hold" disabled={phase !== 'live' || lost} onClick={() => void hold(true)} title={`Click, type and scroll in it yourself. ${name} waits meanwhile.`} data-testid="view-take-over"><Icon name="target" size={14} /> Take over</AnswerButton>}
           {canShare && !driving && <AnswerButton answers="add an agent" className="btn btn-small btn-quiet bv-share" onClick={() => ui.open({ kind: 'new-session', nodeId: s.nodeId, join: target })} aria-label="Add an agent to this browser" title="Start another session that works in this same browser, with its tabs and logins" data-testid="view-add-agent"><Icon name="plus" size={14} /><span>Add an agent</span></AnswerButton>}
           {onWide && <button className="icon-btn bv-size" onClick={() => onWide(!wide)} aria-pressed={!!wide} aria-label={wide ? 'Give the browser less room' : 'Give the browser more room'} title={wide ? 'Give the browser less room' : 'Give the browser more room'} data-testid="view-size"><Icon name="fit" /></button>}
           {onClose && <button className="icon-btn bv-close" onClick={onClose} aria-label="Close the browser" title={driving ? 'Hand back and close' : 'Close the browser'} data-testid="view-close"><Icon name="x" /></button>}
@@ -212,7 +213,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
         aria-label={driving ? `${name}'s page: every key goes to it, ${LEAVE} leaves it` : `${name}'s page, as it is now`} data-testid="view-stage"
         onKeyDown={(e) => {
           if (!driving) return;
-          if (e.key === LEAVE) { e.preventDefault(); back.current?.focus(); return; }
+          if (e.key === LEAVE) { e.preventDefault(); acts.current?.querySelector<HTMLElement>('.bv-hold')?.focus(); return; }
           e.stopPropagation(); // no key of the page's own fires meanwhile (UX rule 7)
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return; // the paste itself brings the text
           const key = keyOf(e.nativeEvent);

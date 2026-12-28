@@ -190,6 +190,48 @@ test('the keys never fall out of the page with «Browser» or the browser\'s chi
   await ctx.close();
 });
 
+test('by keyboard «Take over» and «Hand back» are one button that keeps the keys, and an Enter held down is one act; «Add an agent» has them again after its form, and the chip on both sides of 700 px', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 812 }, reducedMotion: 'reduce' }), page = await ctx.newPage(), view = page.getByTestId('browser-view'), holds: string[] = [];
+  page.on('request', (q) => { if (q.url().endsWith('/browser/hold')) holds.push(q.postData() ?? ''); });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('browser-chip').click();
+  for (const width of [1300, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    await page.waitForTimeout(600); // the window's new width moved the button, which takes no press for a moment then
+    holds.length = 0;
+    for (const [id, then, phase] of [['view-take-over', 'view-hand-back', 'held'], ['view-hand-back', 'view-take-over', 'live']] as const) {
+      await expect(page.getByTestId(id), 'it takes a press').toBeEnabled();
+      await page.getByTestId(id).focus();
+      // Held down for longer than the button takes no press after it changed.
+      for (let i = 0; i < 16; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(50); }
+      await page.keyboard.up('Enter');
+      await expect(view, `${id}, ${width} px`).toHaveAttribute('data-phase', phase);
+      await expect(page.getByTestId(then), `${id}, ${width} px`).toBeFocused();
+      if (phase !== 'held') continue;
+      await page.getByTestId('view-stage').focus();
+      await page.keyboard.press('F6');
+      await expect(page.getByTestId(then), 'F6 leaves the picture for it').toBeFocused();
+    }
+    expect(holds, `${width} px`).toEqual(['{"on":true}', '{"on":false}']);
+    await expect(page.getByTestId('view-add-agent')).toBeEnabled();
+    await page.getByTestId('view-add-agent').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('new-session-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('view-add-agent')).toBeFocused();
+  }
+  await page.getByTestId('browser-chip').focus();
+  for (const width of [740, 700, 701]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(page.locator('.session-tools .bv-chip')).toHaveCount(width > 700 ? 0 : 1);
+    await expect(page.getByTestId('browser-chip'), `${width} px`).toBeFocused();
+  }
+  await ctx.close();
+});
+
 for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 375, 812], ['the smallest phone', 320, 568]] as const) {
   test(`ADR-040: on ${on} a session's conversation and its browser are on one page: side by side where there is room, else one behind the other, and «Chat», «Terminal» and «Browser» each bring what they name`, async ({ browser }) => {
     const small = width < 700, ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...(small ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) });

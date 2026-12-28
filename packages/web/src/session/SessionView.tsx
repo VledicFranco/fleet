@@ -1,6 +1,6 @@
 // One session's page: what it asks (Asks.tsx), its conversation (Chat.tsx) or its live terminal with the key bar (KeyBar.tsx), the composer (Composer.tsx), the grant
 // (what Lysica may do) and account controls, its browser (the chip that is live while it is open, and the picture beside what the page shows: browser/) and granted secrets, and the session's events.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
@@ -135,6 +135,9 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
   const small = useMedia('(max-width: 700px)');
   // There its browser's chip, which comes and grows as the browser opens, stands under the switch, and moves nothing under a finger that is on its way to it.
   const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
+  // It is another element there: as the page crosses that width, whoever has the keys on it keeps them.
+  const card = useRef<HTMLDivElement>(null), had = !!document.activeElement?.closest('.bv-chip');
+  useLayoutEffect(() => { if (had && !document.activeElement?.closest('.bv-chip')) card.current?.querySelector<HTMLElement>('.bv-chip')?.focus({ preventScroll: true }); }, [under]);
   const fold = (controls: JSX.Element) => {
     const all = small && live
       ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> <span className="said">Settings</span></summary>{controls}</details>
@@ -142,7 +145,7 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
     return views || (under && s.browser) ? <div className="session-tools">{all}{views}{under && chip}</div> : all;
   };
   return (
-    <div className="card session-header">
+    <div ref={card} className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
           {/* Its name is the panel's (app/App.tsx), in sight wherever this page is scrolled. */}

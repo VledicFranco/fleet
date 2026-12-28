@@ -30,6 +30,8 @@ export function socketOf() {
 export const laidOut = (p: Drawn) => p.lay('browser-view', { clientWidth: 800, clientHeight: 500 } as object);
 /** «Take over», once it takes a tap: it takes none for a moment after it came (kit/moved.ts). */
 export const takeOver = async (p: Drawn) => { await wait(500); await p.tap('view-take-over'); await answered(); };
+/** «Hand back», which stands in its place, as well. */
+export const handBack = async (p: Drawn) => { await wait(500); await p.tap('view-hand-back'); await answered(); };
 const BOX = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 400 }), setPointerCapture: () => undefined };
 /** A pointer as the browser tells of it: the first of its kind on the screen (`isPrimary`) unless said otherwise. */
 export const pointer = (clientX: number, clientY: number, more: object = {}) => ({ pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, clientX, clientY, currentTarget: BOX, ...more });

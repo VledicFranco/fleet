@@ -8,7 +8,7 @@ import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { answered, calls, draw, frames, happens, hub, newPage, refusal, seen, sleeps, wait } from '../page.testkit.ts';
 import { BrowserView, HerBrowserButton, HerBrowserView } from './index.ts';
-import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf, takeOver } from './view.testkit.ts';
+import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf, takeOver, handBack } from './view.testkit.ts';
 
 beforeEach(newPage);
 
@@ -129,7 +129,7 @@ test('W-2 AC-3: Take over holds the browser at once and says who waits; keys and
     await p.tap('view-reload');
     assert.deepEqual(inputs().slice(7), [{ k: 'go', to: 'back' }, { k: 'go', to: 'reload' }]);
 
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     assert.deepEqual(calls.at(-1), { at: calls.at(-1)!.at, path: HOLD, body: { on: false } });
     assert.equal(p.text('view-driving'), null);
     assert.notEqual(p.text('view-take-over'), null);
@@ -243,7 +243,7 @@ test('W-2 AC-3: no key stays down in the watched page: one that is down when the
     // Control is down as the owner hands back: it comes up first, while the browser is still theirs.
     await p.fire('view-stage', 'onKeyDown', key('Control'));
     const before = calls.length;
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     assert.deepEqual(inputs().slice(5), [up('Control')]);
     assert.deepEqual(calls.slice(before).map((c) => c.body), [{ on: false }]);
     // A letter that went down with Shift comes up without it: it is let go of under the name it went down with.
