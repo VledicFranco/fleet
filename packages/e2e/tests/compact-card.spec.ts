@@ -313,10 +313,12 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
     shoot();
   });
   const stood = Math.round((await shown.locator('.decision-options .btn').first().boundingBox())!.y);
-  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'wait' });
+  await shown.getByTestId('card-option-wait').tap();
   await expect(page.locator('.tray-sheet .decision-card.gone'), 'it stays a moment').toBeVisible();
+  await expect(page.locator('.tray-sheet .decision-card.gone').getByTestId('card-option-wait').locator('svg'), 'with a mark on the answer that was given').toBeVisible();
   await expect(news, 'answered and gone: it is said again').toBeVisible();
   expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there: its first answer, her words, and no news').toEqual([`${stood} true false`]);
+  expect((await card(made.id)).state).toBe('answered');
   await page.context().close();
 });
 
