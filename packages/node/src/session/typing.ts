@@ -70,7 +70,7 @@ export class Typing {
   given = false;
   /** When a key that stops a turn was last typed into it, whoever did (cut.ts). */
   stopKeyAt = 0;
-  /** Fleet typed the tag of a report there (or the supervisor a `<`, key by key): from then on none of its prompts is told as one (`reportIn`), as nobody can tell those from what was sent. */
+  /** Fleet typed there what is the tag of a report or can become one (`holdsReportTag`; or the supervisor a `<`, key by key): from then on none of its prompts is told as one (`reportIn`), as nobody can tell those from what was sent. */
   wroteTag = false;
 
   constructor(private readonly s: TypingSession) {
