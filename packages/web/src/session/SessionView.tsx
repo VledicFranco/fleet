@@ -134,12 +134,12 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
   // ended nothing is changed any more: what is left to do with it stands there.
   const small = useMedia('(max-width: 700px)');
   // There its browser's chip, which comes and grows as the browser opens, stands under the switch, and moves nothing under a finger that is on its way to it.
-  const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live && worker;
+  const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
   const fold = (controls: JSX.Element) => {
     const all = small && live
       ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> <span className="said">Settings</span></summary>{controls}</details>
       : controls;
-    return views ? <div className="session-tools">{all}{views}{under && chip}</div> : all;
+    return views || (under && s.browser) ? <div className="session-tools">{all}{views}{under && chip}</div> : all;
   };
   return (
     <div className="card session-header">

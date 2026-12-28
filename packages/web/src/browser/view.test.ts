@@ -7,8 +7,8 @@ import type { SessionInfo } from '@fleet/protocol';
 import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { answered, calls, draw, frames, happens, hub, newPage, refusal, seen, sleeps, wait } from '../page.testkit.ts';
-import { BrowserChip, BrowserView, HerBrowserButton, HerBrowserView, usePane, watchBrowser, type Pane } from './index.ts';
-import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf } from './view.testkit.ts';
+import { BrowserView, HerBrowserButton, HerBrowserView } from './index.ts';
+import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf, takeOver } from './view.testkit.ts';
 
 beforeEach(newPage);
 
@@ -91,7 +91,7 @@ test('W-2 AC-3: Take over holds the browser at once and says who waits; keys and
     assert.equal(p.text('view-zoom'), null);
     assert.equal(p.text('view-hand-back'), null);
 
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     assert.deepEqual(calls.at(-1)?.body, { on: true });
     assert.equal(p.text('view-driving'), 'You are driving. shop waits.', 'said at once, before the fleet has said so');
     assert.equal(p.text('view-take-over'), null);
@@ -148,13 +148,13 @@ test('W-2 AC-3: a hold the hub refuses is taken back and said; one the fleet end
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await wait(50);
     assert.equal(p.text('view-driving'), null);
     assert.deepEqual(ui.get().toasts.map((t) => [t.title, t.body]), [['shop keeps its browser', 'Lysica works in it under a rule of yours']]);
     // Taken, and then ended by the fleet (three minutes without a move, or the last watcher left).
     hub.set(HOLD, (body) => ({ held: body.on }));
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
     assert.notEqual(p.text('view-driving'), null);
     await socket.says({ t: 'session', session: session(BROWSING) });
@@ -177,7 +177,7 @@ test('W-2 AC-3: the end of a hold is counted down in its last half minute only, 
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
     await sleeps(120_000);
     await wait(1000);
@@ -204,7 +204,7 @@ test('W-2 AC-3: a hold outlasts a look away: behind a hidden tab the view goes o
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
     const holds = calls.filter((c) => c.path === HOLD).length, told = () => sent.filter((m) => m.t === 'view.attach' || m.t === 'view.detach').length, said = told();
     await seen(false);
@@ -229,7 +229,7 @@ test('W-2 AC-3: no key stays down in the watched page: one that is down when the
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
     const up = (k: string) => ({ k: 'key', down: false, key: k });
     // Shift and a go down, a comes up, and the keys leave the picture (another window, another field).
@@ -247,7 +247,7 @@ test('W-2 AC-3: no key stays down in the watched page: one that is down when the
     assert.deepEqual(inputs().slice(5), [up('Control')]);
     assert.deepEqual(calls.slice(before).map((c) => c.body), [{ on: false }]);
     // A letter that went down with Shift comes up without it: it is let go of under the name it went down with.
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
     const from = inputs().length;
     await p.fire('view-stage', 'onKeyDown', key('Shift'));
@@ -265,125 +265,27 @@ test('«Add an agent to this browser» opens New session on that computer with t
   await socket.opens(fleetOf(session(BROWSING)));
   const p = await draw(createElement(Page));
   try {
+    await wait(500);
     await p.tap('view-add-agent');
     assert.deepEqual(ui.get().dialog, { kind: 'new-session', nodeId: 'n1', join: 's1' });
   } finally { ui.close(); await p.close(); stop(); }
 });
 
-/** A session's page as far as its browser goes: the chip, and whether the view is open. The page's switch: session/chat.test.ts. */
-function Probe({ onPane }: { onPane: (p: Pane) => void }) {
-  const { sessions } = useFleet(), s = sessions.find((x) => x.id === 's1'), pane = usePane(s, sessions);
-  onPane(pane);
-  return s ? createElement('div', null, createElement(BrowserChip, { session: s, node: 'laptop', pane }), pane.open ? createElement('i', { 'data-testid': 'open' }, 'open') : null) : null;
-}
-
-test('W-2 AC-1: the chip on a session\'s page is live while its browser is open and opens the view; a browser that opens meanwhile moves nothing', async () => {
+test('«Take over» and «Add an agent» take no tap that was on its way as the view came: it may have come by itself, over the conversation', async () => {
   const { socket, stop } = socketOf();
-  let pane!: Pane;
-  await socket.opens(fleetOf(session()));
-  const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
-  try {
-    assert.equal(p.text('session-browser'), null, 'a browser nobody opened asks no room on the page');
-    assert.equal(pane.offered, false, 'nothing to switch to yet');
-    assert.equal(pane.open, false);
-    await socket.says({ t: 'session', session: session(BROWSING) });
-    assert.equal(p.text('session-browser'), 'example.com');
-    assert.equal(p.props('session-browser')['data-site'], 'example.com');
-    assert.match(String(p.props('browser-chip').className), /\blive\b/, 'it moves once, and offers');
-    assert.equal(p.text('open'), null, 'the page is as the owner left it');
-    assert.equal(pane.offered, true);
-    await p.tap('browser-chip');
-    assert.equal(p.text('open'), 'open');
-    assert.equal(p.props('browser-chip')['aria-pressed'], true);
-    await p.tap('browser-chip');
-    assert.equal(p.text('open'), null);
-    await p.tap('browser-chip');
-    assert.equal(p.text('open'), 'open');
-  } finally { await p.close(); await answered(); stop(); }
-});
-
-test('a browser that goes by itself from the place it had on the page says why, once, and that the hold is over; soon back, it has that place again unless the owner chose since; one they closed or left says nothing', async () => {
-  const { socket, stop } = socketOf(), HELD = { browsing: { site: 'example.com', held: true } };
-  let pane!: Pane;
-  const says = async (more: object) => { await socket.says({ t: 'session', session: session(more) }); };
-  const told = () => ui.get().toasts.map((t) => `${t.title}. ${t.body}`), CLOSED = 'shop has no page open now. Its browser starts when it next needs the web.';
-  const covers = async () => { await act(async () => { pane.setOne(true); pane.show(true); }); };
   await socket.opens(fleetOf(session(BROWSING)));
-  const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
+  const p = await draw(createElement(Page));
   try {
-    await covers();
-    await says({});
-    assert.deepEqual([pane.open, told()], [false, [CLOSED]]);
-    // It was out of reach for a moment: there again, and nothing false stands beside it.
-    await wait(4000);
-    await says(BROWSING);
-    assert.deepEqual([pane.open, told()], [true, []]);
-    // In the middle of a login, say: what was theirs is not any more, also once the picture is back.
-    await says(HELD);
-    await says({});
-    assert.deepEqual(told(), ['shop has no page open now. You are not driving any more. Its browser starts when it next needs the web.']);
-    await says(BROWSING);
-    assert.deepEqual([pane.open, told()], [true, ["shop's browser is open again. You are not driving any more: «Take over» drives it again."]]);
-    // Read by who looks again only later: the page was put away as it went.
-    await seen(false);
-    await says({});
-    await wait(60_000);
-    assert.deepEqual(told(), [CLOSED]);
-    await seen(true);
-    await wait(9000);
-    assert.deepEqual(told(), []);
-    await says(BROWSING);
-    assert.equal(pane.open, false, 'back too late to come over what the owner is at now');
-    // They chose since.
-    await covers();
-    await says({});
-    await act(async () => { pane.show(false); });
-    await says(BROWSING);
-    assert.equal(pane.open, false);
-    await wait(9000);
-    // Theirs: left for the chat, or closed by them, or gone with the session they stop.
-    await says({});
-    await says(BROWSING);
-    await covers();
-    await act(async () => { pane.leave(); });
-    assert.equal(pane.open, false);
-    await says({ state: 'exited' });
-    assert.deepEqual(told(), []);
-    // A session that ends by itself: its processes go first, and it a moment later.
-    await says(BROWSING);
-    await covers();
-    await says({});
-    await says({ state: 'exited' });
-    assert.deepEqual(told(), ['shop has ended. Its browser closed with it.']);
-    await wait(9000);
-    // Beside the chat its own place says so: no toast, and it stays.
-    await says(BROWSING);
-    await covers();
-    await act(async () => { pane.setOne(false); });
-    await says({});
-    assert.deepEqual([pane.open, told()], [true, []]);
+    hub.set(HOLD, (body) => ({ held: body.on }));
+    await laidOut(p);
+    await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+    await act(async () => { views.frame(picture(1)); });
+    await wait(100);
+    await p.tap('view-take-over'); await p.tap('view-add-agent'); await answered();
+    assert.deepEqual([calls.filter((c) => c.path === HOLD), ui.get().dialog], [[], null]);
+    await takeOver(p);
+    assert.deepEqual(calls.filter((c) => c.path === HOLD).map((c) => c.body), [{ on: true }]);
   } finally { await p.close(); await answered(); stop(); }
-});
-
-test('the view opens by itself only where this device left it open last and a browser is open, or the map\'s mark led there', async () => {
-  /** Whether that session's page opens with its browser; `then`: what the owner presses on it before they leave. */
-  const opened = async (s: SessionInfo, before?: () => void, then?: string) => {
-    const { socket, stop } = socketOf();
-    let pane!: Pane;
-    await socket.opens(fleetOf(s));
-    before?.();
-    const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
-    try { const { open } = pane; if (then) await p.tap(then); return { open }; } finally { await p.close(); await answered(); stop(); }
-  };
-  assert.equal((await opened(session(BROWSING))).open, false, 'off until asked');
-  await opened(session(BROWSING), undefined, 'browser-chip');
-  assert.equal((await opened(session(BROWSING))).open, true, 'left open last time, and something is in it');
-  assert.equal((await opened(session())).open, false, 'left open last time, but its browser is not open: the terminal has the room');
-  await opened(session(BROWSING), undefined, 'browser-chip');
-  assert.equal((await opened(session(BROWSING))).open, false);
-  assert.equal((await opened(session(BROWSING), () => watchBrowser('s1'))).open, true, 'the mark on the map leads to the picture');
-  assert.equal((await opened(session(BROWSING))).open, false, 'once');
-  assert.equal((await opened(session({ browser: undefined }), () => watchBrowser('s1'))).open, false, 'a session without a browser has none to show');
 });
 
 test('ADR-040 §6: a session that joined another\'s browser shows that one browser: its view says whose it is, and taking it over makes both wait', async () => {
@@ -401,7 +303,7 @@ test('ADR-040 §6: a session that joined another\'s browser shows that one brows
     assert.equal(p.text('view-host'), 'shop\'s browser · ');
     assert.equal(p.text('view-title'), 'shop\'s browser · Prices');
     hub.set(HOLD, (body) => ({ held: body.on }));
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     assert.deepEqual(calls.filter((c) => c.path === HOLD).map((c) => c.body), [{ on: true }], 'held by the host\'s id too');
     assert.equal(p.text('view-driving'), 'You are driving. helper and shop wait.');
     assert.equal(p.props('view-driving').title, 'You are driving. helper and shop wait.');

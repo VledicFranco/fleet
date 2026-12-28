@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
-import { answered, calls, draw, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
+import { answered, calls, draw, happens, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
 import { event, fleet, session } from './lost.testkit.ts';
 
 // The terminal needs a browser: here its place says that it stands there.
@@ -291,9 +291,18 @@ test('the view under the browser is there again as the browser closes by itself 
   await p.tap('view-browser');
   await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
   assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal]', false, 'terminal']);
-  await wait(11_000);
   await socket.says({ t: 'session', session: session({ ...WEB }) });
-  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false], 'one that opens again later is offered, and moves nothing');
+  await room(p, true);
+  assert.deepEqual([views(p), watched(p)], ['Chat | Terminal | [Browser]', true], 'back at once: it was out of reach for a moment');
+  for (const later of [() => happens('pointerdown'), () => wait(11_000)]) {
+    await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
+    await later();
+    await socket.says({ t: 'session', session: session({ ...WEB }) });
+    assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false], 'one that opens again once the owner is at something else, or later, is offered, and moves nothing');
+    await room(p, true);
+    await p.tap('view-browser');
+  }
+  await p.tap('view-terminal');
   await room(p, true);
   await p.tap('view-browser');
   await room(p, false);

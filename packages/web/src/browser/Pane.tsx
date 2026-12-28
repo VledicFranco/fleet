@@ -33,6 +33,8 @@ export interface Pane {
 
 /** One that is back so soon was not closed: Fleet lost sight of it, and looks for it every two seconds (node browser/browsers.ts). */
 const BACK_MS = 10_000;
+/** What the owner does on a page. A finger that scrolls went down first, unless it was down already as the browser went. */
+const ACTS = ['pointerdown', 'touchmove', 'wheel', 'click', 'keydown', 'input', 'focusin'] as const;
 
 /**
  * Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here.
@@ -48,34 +50,46 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   let now = at;
   if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }
   const browsing = s ? browsingOf(s, sessions) : null, live = browsing !== null, open = now.open && !!s?.browser, over = open && one;
-  /** It left its place by itself just now, and whether the owner held it. */
-  const [left, setLeft] = useState<{ held: boolean } | null>(null);
-  const was = useRef({ id: s?.id, live, held: false });
-  const say = (what: 'closed' | 'ended' | 'back', held: boolean) => {
-    const key = `browser ${s!.id}`, words = wentWords(what, sessionName(s!), held);
+  /** It left its place by itself just now. */
+  const [left, setLeft] = useState(false);
+  const was = useRef({ id: s?.id, live, held: false }), what = live ? 'back' : s?.state === 'exited' ? 'ended' : 'closed', holds = browsing?.held ?? false;
+  /** What the toast says now, and whether the owner held it as it went. */
+  const told = useRef({ what: 'back' as 'closed' | 'ended' | 'back', held: false }), key = `browser ${s?.id}`;
+  const stands = () => ui.get().toasts.some((t) => t.key === key);
+  const say = (held: boolean) => {
+    const words = holds ? null : wentWords(what, sessionName(s!), held);
+    told.current = { what, held };
     if (words) ui.went(words.title, words.body, key); else ui.unsay(key);
   };
   useLayoutEffect(() => {
     const before = was.current;
-    if (before.id !== s?.id) setLeft(null);
+    if (before.id !== s?.id) setLeft(false);
     // For this page alone: what the next one starts from is the owner's word.
-    else if (before.live && !live && over) { setAt({ id: s?.id, open: false }); setLeft({ held: before.held }); say(s!.state === 'exited' ? 'ended' : 'closed', before.held); }
-    else if (!before.live && live && left && one) { setAt({ id: s?.id, open: true }); setLeft(null); say('back', left.held); }
+    else if (before.live && !live && over) { setAt({ id: s?.id, open: false }); setLeft(true); say(before.held || (stands() && told.current.held)); }
+    else if (!before.live && live && left && one) { setAt({ id: s?.id, open: true }); setLeft(false); }
   }, [s?.id, live]);
-  useLayoutEffect(() => { was.current = { id: s?.id, live, held: browsing?.held ?? false }; });
-  // A session that is stopped loses its browser a moment before it ends.
-  useEffect(() => { if (left && s?.state === 'exited') { setLeft(null); say('ended', left.held); } }, [left, s?.state]);
-  // Whatever the owner presses or goes to since is what they chose: nothing comes over that.
+  useLayoutEffect(() => { was.current = { id: s?.id, live, held: holds }; });
+  // The toast says what is so for as long as it stands, whatever the owner is at by then: the browser is there again, or theirs again, or its session ended (one that is
+  // stopped loses its browser a moment before that). It goes with the page, which alone knows.
+  useLayoutEffect(() => { if ((holds || what !== told.current.what) && stands()) say(told.current.held); }, [what, holds]);
+  useEffect(() => () => ui.unsay(key), [key]);
+  // Whatever the owner presses, types, scrolls or goes to since is what they are at: nothing comes over that.
   useEffect(() => {
     if (!left) return;
-    const done = () => setLeft(null), t = setTimeout(done, BACK_MS), acts = ['pointerdown', 'click', 'focusin'] as const;
-    for (const act of acts) document.addEventListener(act, done, true);
-    return () => { clearTimeout(t); for (const act of acts) document.removeEventListener(act, done, true); };
+    const done = () => setLeft(false), t = setTimeout(done, BACK_MS);
+    for (const act of ACTS) window.addEventListener(act, done, true);
+    return () => { clearTimeout(t); for (const act of ACTS) window.removeEventListener(act, done, true); };
   }, [left]);
   // Read as it is drawn: what has the keys is gone from the page before any effect runs.
-  const keys = !live && !!document.activeElement?.closest('.bv, .view-browser');
-  useLayoutEffect(() => { if (keys && (document.activeElement ?? document.body) === document.body) goOn?.(); });
-  const put = (o: boolean) => { setAt({ id: s?.id, open: o }); setLeft(null); };
+  const had = !live && !!document.activeElement?.closest('.bv, .view-browser, .bv-chip'), owed = useRef(false);
+  useLayoutEffect(() => {
+    const none = () => (document.activeElement ?? document.body) === document.body;
+    if (had) owed.current = true;
+    if (owed.current && none()) goOn?.();
+    // Still none: what they go on from is under the browser until the next drawing.
+    if (!none() || live) owed.current = false;
+  });
+  const put = (o: boolean) => { setAt({ id: s?.id, open: o }); setLeft(false); };
   return { open, offered: !!s?.browser && (open || live), over, setOne, show: (o) => { put(o); setLast(o); }, leave: () => { if (over) put(false); }, wide, setWide };
 }
 

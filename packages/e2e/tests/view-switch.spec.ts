@@ -93,14 +93,82 @@ test('on a phone a browser that is out of reach for a moment has its place again
   say(s, {});
   await expect(page.getByTestId('view-browser')).toBeVisible();
   await expect(view, 'they are at something else').toHaveCount(0);
+  await expect(toast, 'nor is it said to be gone').toHaveCount(0);
+  // With the keys in the prompt box already, and with a wheel over the conversation.
+  for (const act of ['type', 'wheel'] as const) {
+    await page.getByTestId('view-browser').click();
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    await page.getByTestId('composer').focus();
+    say(s, gone);
+    const chat = page.getByTestId('chat');
+    await expect(chat).toBeVisible();
+    if (act === 'type') await page.keyboard.type('and the prices'); else { await chat.hover(); await page.mouse.wheel(0, -40); }
+    say(s, {});
+    await expect(page.getByTestId('view-browser')).toBeVisible();
+    await expect(view, act).toHaveCount(0);
+  }
+  await page.getByTestId('composer').fill('');
   await ctx.close();
 });
 
-test('the keys never fall out of the page with «Browser»: of Lysica\'s own session they go on from her terminal as it closes, and in a window that grows from the view that is there', async ({ browser }) => {
+test('a tap that was on its way to the conversation as the browser came back over it holds no browser and opens no form', async ({ browser }) => {
+  const ctx = await browser.newContext({ ...PHONE, viewport: { width: 375, height: 812 } }), page = await ctx.newPage(), say = await hears(page), view = page.getByTestId('browser-view'), holds: string[] = [];
+  page.on('request', (q) => { if (q.url().endsWith('/browser/hold')) holds.push(q.postData() ?? ''); });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('view-browser').click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  for (const id of ['view-take-over', 'view-add-agent']) {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    say(s, gone);
+    await expect(page.getByTestId('chat')).toBeVisible();
+    say(s, {});
+    await expect(view).toBeVisible();
+    // As soon as it takes a press at all.
+    await page.waitForFunction((what) => document.querySelector<HTMLButtonElement>(`[data-testid="${what}"]`)?.disabled === false, id, { polling: 'raf' });
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await page.waitForTimeout(300);
+    expect([holds, await page.getByTestId('new-session-dialog').count()], id).toEqual([[], 0]);
+    await expect(view).toHaveAttribute('data-phase', 'live');
+  }
+  await page.getByTestId('view-take-over').tap();
+  await expect(view, 'one that is meant does').toHaveAttribute('data-phase', 'held');
+  await page.getByTestId('view-hand-back').tap();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await ctx.close();
+});
+
+test('the keys never fall out of the page with «Browser» or the browser\'s chip: they go on from the view that is there, also in a window that grows, and of Lysica\'s own session from her terminal; her «Settings» stands still too', async ({ browser }) => {
   const her = await fleet.readyLysica(), ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' }), page = await ctx.newPage(), say = await hears(page), button = page.getByTestId('view-browser');
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${her.id}`);
   await expect(page.getByTestId('terminal-frame')).toBeVisible();
+  const settings = () => page.getByTestId('session-settings').evaluate((e) => { const r = e.getBoundingClientRect(), h = e.closest('.session-header')!.getBoundingClientRect(); return [r.left, r.right, r.top - h.top].map(Math.round); });
+  for (const width of [320, 375, 700]) {
+    await page.setViewportSize({ width, height: 812 });
+    say(her, { browser: { profile: null }, ...gone });
+    await expect(button).toHaveCount(0);
+    const stood = await settings();
+    say(her, { browser: { profile: null }, ...there });
+    await expect(button).toBeVisible();
+    expect(await settings(), `${width} px`).toEqual(stood);
+  }
+  const chip = page.getByTestId('browser-chip'), focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+  for (const width of [375, 800, 1300]) for (const [of, goesOn] of [[s, 'view-chat'], [her, 'terminal-frame']] as const) for (const opened of width < 900 ? [false, true] : [false]) {
+    await page.setViewportSize({ width, height: 812 });
+    // Not open as its page opens, which would show it at once where it was left open.
+    say(of, { browser: { profile: null }, ...gone });
+    await page.goto(`${fleet.url}/#/session/${of.id}`);
+    await expect(page.locator(`[data-session="${of.id}"]`)).toBeVisible();
+    say(of, { browser: { profile: null }, ...there });
+    await chip.focus();
+    if (opened) { await page.keyboard.press('Enter'); await expect(page.getByTestId('browser-view')).toBeVisible(); }
+    say(of, { browser: { profile: null }, ...gone });
+    await expect(chip).toHaveCount(0);
+    await expect.poll(focused, { message: `the chip, ${width} px, ${goesOn}, ${opened ? 'opened by it' : 'not opened'}` }).toBe(goesOn);
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${fleet.url}/#/session/${her.id}`);
   for (const chosen of [false, true]) {
     say(her, { browser: { profile: null }, ...there });
     if (chosen) await button.click(); else await button.focus();
@@ -111,7 +179,7 @@ test('the keys never fall out of the page with «Browser»: of Lysica\'s own ses
   }
   for (const [id, goesOn] of [[her.id, 'terminal-frame'], [s.id, 'view-chat']] as const) {
     await page.goto(`${fleet.url}/#/session/${id}`);
-    if (id === her.id) say(her, { browser: { profile: null }, ...there });
+    say(id === her.id ? her : s, { browser: { profile: null }, ...there });
     await button.click();
     await expect(button).toBeFocused();
     await page.setViewportSize({ width: 1300, height: 900 });
