@@ -314,7 +314,7 @@ test('on a phone on its side the yes and the no to a permission that Lysica asks
     hub.onMessage((m) => { if (typeof m !== 'string' || (JSON.parse(m) as { t: string }).t !== 'session') ws.send(m); });
   });
   await login(page, fleet);
-  for (const [width, height] of [[740, 360], [844, 390]] as const) {
+  for (const [width, height] of [[740, 360], [844, 390], [740, 342]] as const) {
     await page.setViewportSize({ width, height });
     await page.goto(`${fleet.url}/#/lysica`);
     await expect(page.getByTestId('lys-input')).toBeAttached();

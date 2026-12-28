@@ -342,7 +342,7 @@ test('in the opened tray every word of what is asked ends inside its card: a per
   const s = await fleet.readyWorker('alpha', 'supplier'), at = new Date().toISOString();
   const summary = 'Which supplier shall the shop use from now on, when the old one raises what it asks for by a tenth in the new year? It decides what the prices are read from.\n1. The one we have, at the higher price\n2. The cheaper one, which delivers a day later\n3. Both, each for what it does best';
   const out: string[] = [];
-  for (const [width, height, touch] of [[390, 844, true], [360, 640, true], [740, 360, true], [844, 390, true], [1440, 900, false]] as const) {
+  for (const [width, height, touch] of [[390, 844, true], [360, 640, true], [740, 360, true], [740, 340, true], [844, 390, true], [1440, 900, false]] as const) {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width, height }, ...(touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) }), page = await ctx.newPage();
     let tell!: (tool: string) => void;
     await page.routeWebSocket(/\/ws$/, (ws) => {
