@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { WorkersPage } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
-import { calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
 import { actOf } from './chat.ts';
 import { useWorkerWishes, WorkerWishes } from './Workers.tsx';
 
@@ -99,6 +99,23 @@ test('an offer that comes in front, or reads otherwise, takes no tap that was me
   await wait(950);
   await p.tap('offer-count');
   assert.equal(sent().length, 1, 'the next one moved up: not yet');
+  await p.close();
+  wsManager.stop();
+});
+
+test('a proposal that comes in over the field they write in leaves that field in sight; without the keyboard in it nothing is moved', async () => {
+  const mine = page().offers[0];
+  let offers: typeof mine[] = [];
+  hub.set('/api/idle/page', () => page({ offers }));
+  const line = hubSocket(), comes = async (id: number) => { brought.length = 0; offers = [...offers, { ...mine, id: String(id) }]; await line.says({ t: 'event', event: { id, at: '1970-01-01T00:00:00Z', kind: 'audit.preference.link', actor: 'system', data: {} } }); await wait(20); return brought.length; };
+  wsManager.start();
+  await line.opens({});
+  const p = await open();
+  assert.equal(await comes(1), 0);
+  await p.focus('preference-text');
+  assert.equal(await comes(2), 1);
+  await p.fire('preference-text', 'onChange', { target: { value: 'Keep' } });
+  assert.equal(brought.length, 1, 'a letter moves nothing');
   await p.close();
   wsManager.stop();
 });

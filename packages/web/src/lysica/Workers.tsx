@@ -1,7 +1,7 @@
 // How the owner has workers managed that stand still (ADR-038): whether Lysica is told of them, what the owner prefers, each with the words it
 // rests on and since when, and what waits for their tap: a proposal of hers or one Fleet made of their decisions counts for nothing before it.
 // Folded under her rules, behind her own tab, with how many wait on its line. The hub says what counts; this draws it and sends the tap.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { PreferenceOffer, WorkerPreference, WorkersPage } from '@fleet/protocol';
 import { WORKER_PREFERENCES } from '@fleet/protocol/browser';
 import { draftOf, errorText, lysicaApi, named, ui, unanswered, useDraft } from '../data/index.ts';
@@ -43,6 +43,8 @@ export function WorkerWishes({ lost, wishes: { page, setPage, again } }: { lost:
   }, []);
   // What a tap may be on its way to never moves: one that is over keeps its place a moment, and what is new comes after the others (UX.md rule 2).
   const offers = useSteady(page?.offers ?? [], (o) => o.id, Infinity), preferences = useSteady(page?.preferences ?? [], (p) => String(p.id), Infinity);
+  // One that comes in over the field they write in would push it under a phone's keyboard: it stays in sight, as when she asks something (sight.ts).
+  useLayoutEffect(() => { const at = field.current; if (at && at === document.activeElement) (at.form ?? at).scrollIntoView({ block: 'nearest' }); }, [offers.length + preferences.length]);
   if (!page) return null;
   const off = busy || lost;
   const write = async (e: FormEvent) => {
