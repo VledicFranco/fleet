@@ -65,29 +65,25 @@ export function promptMadeOf<T>(prompt: string, sent: readonly T[], wordsOf: (x:
  */
 const WRAPPERS = { 'agent-message': 'agent', 'task-notification': 'task', 'cross-session-message': 'session' } as const;
 export type Reported = (typeof WRAPPERS)[keyof typeof WRAPPERS];
-const OPENS = `<(${Object.keys(WRAPPERS).join('|')})(?: [\\w-]+="[^"<>\\n]{0,200}")*>`;
+/** `by`: who sent it, as its wrapper says; null: that says nobody. */
+export interface Report { from: Reported; by: string | null; text: string }
 
-/** The words of a prompt that is one report, whole, though these hold tags of its own wrapper, as one that is quoted there: from its first opening to its last closing. Null: it is none, or somebody's words can stand between two reports. */
-function oneReport(prompt: string): { kind: keyof typeof WRAPPERS; words: string } | null {
-  const m = new RegExp(`^${OPENS}\\n?([\\s\\S]*)</\\1>\\s*$`).exec(prompt);
+/** How each opens, to the letter: whatever else a tag holds, or cannot be seen in it, a report would not show. */
+const OPENS = /^<(?:(agent-message|cross-session-message) from="([^"<>\p{C}\p{Zl}\p{Zp}]{1,100})"|(task-notification))>\n?/u;
+/**
+ * The report that a prompt is, or null: it is a prompt, and shown whole. So is all that is not one such wrapper from its first character to its last, with no end of it among its words:
+ * then somebody's words can stand beside a report. `begun`: it is only the beginning of one.
+ */
+export function reportIn(prompt: string, begun = false): Report | null {
+  const m = OPENS.exec(prompt);
   if (!m) return null;
-  let open = 1;
-  for (const tag of m[2].matchAll(new RegExp(`</${m[1]}>|${OPENS}`, 'g'))) {
-    if (tag[1]) { if (open < 1) return null; if (tag[1] === m[1]) open++; } else open--;
-  }
-  return open > 1 ? null : { kind: m[1] as keyof typeof WRAPPERS, words: m[2] };
+  const tag = (m[1] ?? m[3]) as keyof typeof WRAPPERS, rest = prompt.slice(m[0].length), end = `</${tag}>`, at = rest.indexOf(end);
+  if (at < 0 ? !begun : rest.slice(at + end.length).trim()) return null;
+  return { from: WRAPPERS[tag], by: m[2] ?? null, text: (at < 0 ? rest.replace(/<\/?[a-z-]*$/, '') : rest.slice(0, at)).trimEnd() };
 }
-/** What reported in a prompt, each kind once, or null: it has a word outside of such wrappers, or is none. */
-export function reportedIn(prompt: string): Reported[] | null {
-  const whole = new RegExp(`${OPENS}[\\s\\S]*?</\\1>\\s*`, 'y'), out = new Set<Reported>();
-  let at = 0;
-  for (let m; at < prompt.length && (m = whole.exec(prompt)); at = whole.lastIndex) out.add(WRAPPERS[m[1] as keyof typeof WRAPPERS]);
-  if (at === prompt.length && out.size) return [...out];
-  const one = oneReport(prompt);
-  return one && [WRAPPERS[one.kind]];
-}
-/** A wrapper and its words, also where only their beginning is there. */
-const PART = new RegExp(`${OPENS}\\n?([\\s\\S]*?)(?:</\\1>\\s*|(?:</?[a-z-]*)?$)`, 'g');
-/** The words of such a prompt without its wrappers', also where only its beginning is there. */
-export const reportText = (prompt: string): string =>
-  ((prompt.replace(PART, '') && oneReport(prompt)?.words) || prompt.replace(PART, (_, _tag, words: string) => `${words.trimEnd()}\n\n`)).trimEnd();
+/** The same of the event of a prompt, which has the beginning of a long one: its computer had all of it, and says (`reported`) that it is one. */
+export const reportOf = (d: { prompt?: unknown; reported?: unknown }): Report | null => (typeof d.prompt === 'string' && typeof d.reported === 'string' ? reportIn(d.prompt, true) : null);
+
+const TAG = new RegExp(`</?(?:${Object.keys(WRAPPERS).join('|')})`);
+/** Whether a tag of such a wrapper is in these words, or would be once a terminal dropped what it does not take of them. Fleet types none by itself: who asked it to wrote it (node session/typing.ts). */
+export const holdsReportTag = (words: string): boolean => TAG.test(visible(words).replace(/[\p{C}\s]/gu, ''));

@@ -1,8 +1,8 @@
 // Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
 // showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
 // (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
-import type { AccountInfo, FleetEvent, NodeInfo, RuleWhy, SessionInfo } from '@fleet/protocol';
-import { picturesText, reportText } from '@fleet/protocol/browser';
+import type { AccountInfo, FleetEvent, NodeInfo, Report, Reported, RuleWhy, SessionInfo } from '@fleet/protocol';
+import { picturesText, reportOf } from '@fleet/protocol/browser';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 import { copyLine } from './worktree.ts';
@@ -299,8 +299,8 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'audit.forget' && e.data.failed) return 'A removal did not go through';
   if (e.kind === 'audit.start-again' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
-  const from = reported(e);
-  if (from) return reportedText(from);
+  const report = reported(e);
+  if (report) return reportedText(report);
   if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'fleet.read.unfiltered' && e.data.checkout === true) return 'Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout';
@@ -309,10 +309,10 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
-const REPORTED: Record<string, string> = { agent: 'A background agent reported back', task: 'A background agent or task reported back', session: 'Another session sent a message' };
-/** What a turn began with that nobody prompted (`reported` of its event, @fleet/protocol `reportedIn`). */
-export const reportedText = (from: readonly unknown[]): string => [...new Set(from.map((x) => (Object.hasOwn(REPORTED, String(x)) ? REPORTED[String(x)] : REPORTED.task)))].join(' · ');
-const reported = (e: FleetEvent): readonly unknown[] | null => (e.kind === 'hook.UserPromptSubmit' && Array.isArray(e.data.reported) && e.data.reported.length ? e.data.reported : null);
+const REPORTED: Record<Reported, string> = { agent: 'A background agent reported back', task: 'A background agent or task reported back', session: 'Another session sent a message' };
+/** What a turn began with that nobody prompted, and who sent it, where that is said. */
+export const reportedText = ({ from, by }: Pick<Report, 'from' | 'by'>): string => `${REPORTED[from]}${by === null ? '' : ` · from ${by}`}`;
+const reported = (e: FleetEvent): Report | null => (e.kind === 'hook.UserPromptSubmit' ? reportOf(e.data) : null);
 
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
@@ -343,7 +343,7 @@ export function eventDetail(e: FleetEvent): string {
   // How many images went with it: their sizes are on record, and nothing else of them (ADR-044).
   const n = e.kind === 'audit.prompt' && Array.isArray(d.pictures) ? picturesText(d.pictures.length) : '';
   if (n) return [n, typeof d.text === 'string' ? d.text.slice(0, 80) : ''].filter(Boolean).join(' · ');
-  const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? (reported(e) ? reportText(String(d.prompt)) : d.prompt) ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
+  const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? (reported(e)?.text ?? d.prompt) ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);

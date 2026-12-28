@@ -363,9 +363,9 @@ test('what Claude writes is there as it comes, and is not read out until it is d
   await p.close();
 });
 
-test('a turn that what works in the background began is a quiet row that opens to its words as text, not a prompt at the right; the card beside the conversation does not say it again', async () => {
-  const p = await open(session({ lastPrompt: 'x', lastMessage: 'Good.' }), [event(1, 'hook.UserPromptSubmit', { prompt: '<agent-message from="a1">\n**Done** <img src=x>\n</agent-message>', reported: ['agent'] }), event(2, 'hook.Stop', { lastMessage: 'Good.' })]);
-  assert.deepEqual([p.text('chat-told'), p.text('chat-report'), p.text('chat-answer')!.endsWith('Good.')], [null, 'A background agent reported back**Done** <img src=x>', true]);
+test('a turn that what works in the background began is a quiet row that says who sent it and opens to its words as text, not a prompt at the right; the card beside the conversation does not say it again', async () => {
+  const p = await open(session({ lastPrompt: 'x', lastMessage: 'Good.' }), [event(1, 'hook.UserPromptSubmit', { prompt: '<agent-message from="a1">\n**Done** <img src=x>\n</agent-message>', reported: 'agent' }), event(2, 'hook.Stop', { lastMessage: 'Good.' })]);
+  assert.deepEqual([p.text('chat-told'), p.text('chat-report'), p.text('chat-answer')!.endsWith('Good.')], [null, 'A background agent reported back · from a1**Done** <img src=x>', true]);
   assert.equal(p.text('session-last-prompt'), null, 'the conversation has what was said last');
   await p.close();
 });

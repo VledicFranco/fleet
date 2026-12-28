@@ -2,7 +2,7 @@
 // Enter, and the key that answers what it asks. Whose turn it is, is note.ts's; what is the supervisor's goes in only where the screen lets
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults, SessionInfo } from '@fleet/protocol';
-import { bracketedPaste, KEYS, pasteable, promptWords, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
+import { bracketedPaste, holdsReportTag, KEYS, pasteable, promptWords, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, BOX_UNSURE } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
@@ -70,11 +70,13 @@ export class Typing {
   given = false;
   /** When a key that stops a turn was last typed into it, whoever did (cut.ts). */
   stopKeyAt = 0;
+  /** Fleet typed the tag of a report there (or the supervisor a `<`, key by key): from then on none of its prompts is told as one (`reportIn`), as nobody can tell those from what was sent. */
+  wroteTag = false;
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
     this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), works: () => s.base().state !== 'idle' || s.questions().turnOpen, notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
-      wait: (until, ms) => s.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => s.event(kind, {}) });
+      wait: (until, ms) => s.wait(until, ms), write: (data) => { this.wroteTag ||= data.includes('<'); this.write(data, { human: true }); }, event: (kind) => s.event(kind, {}) });
   }
 
   write(data: string, opts: { human?: boolean } = {}): void {
@@ -229,6 +231,7 @@ export class Typing {
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
+    this.wroteTag ||= holdsReportTag(sent);
     if (note) this.notes.pasted(sent);
     const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); this.hers.typed(Date.now()); };
     // By what was typed, never by what the box shows: their words can show late, or a frame be half drawn. An Enter of their own can have sent both: its hook, or their words, are given the time to come.

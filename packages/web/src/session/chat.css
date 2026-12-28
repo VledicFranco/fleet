@@ -26,7 +26,7 @@
 .chat-answer > .rich { container: panel / inline-size; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .chat-steps { font-size: 12px; color: var(--muted); }
 /* As high as a press must be, and no further from what is around it. */
-.chat-steps > summary { margin-block: calc((24px - var(--press)) / 2); display: inline-flex; align-items: center; gap: 6px; max-width: 100%; list-style: none; cursor: pointer; border-radius: var(--r-1); }
+.chat-steps > summary { margin-block: calc((24px - var(--press)) / 2); display: inline-flex; align-items: center; gap: 6px; max-width: 100%; list-style: none; cursor: pointer; border-radius: var(--r-1); overflow-wrap: anywhere; }
 .chat-steps > summary::-webkit-details-marker { display: none; }
 .chat-steps > summary:hover { color: var(--text); }
 .chat-steps > summary > .icon { flex: none; transform: rotate(-90deg); transition: transform .15s; }

@@ -345,6 +345,7 @@ export class ManagedSession {
       const prompt = typeof p.prompt === 'string' ? p.prompt : '', first = this.info.firstPrompt;
       this.notes.took(prompt);
       this.trust.passed();
+      if (this.typing.wroteTag) delete o.data.reported;
       if (first && holdsWords(promptWords(prompt), promptWords(pasteable(first.text)))) o.patch = { ...o.patch, firstPrompt: null };
     }
     if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);

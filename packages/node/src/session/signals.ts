@@ -2,7 +2,7 @@
 // means for the session, what the screen classifier's reading means, and whether the node may restart under the
 // session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
 // applies the results; these files decide them, so every transition is tested without a PTY.
-import { CHOOSES, reportedIn, spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
+import { CHOOSES, reportIn, spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
 import { isNotice, limitNotice, oneNotice, type Given, type ScreenClass } from '@fleet/claude';
 
 /** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
@@ -91,9 +91,9 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
     case 'UserPromptSubmit':
       o.promptTaken = true;
       data.prompt = String(p.prompt ?? '').slice(0, 2000);
-      // (Judged here, where all of it is: it says how the page draws it, and nothing else.)
-      const reported = reportedIn(String(p.prompt ?? ''));
-      if (reported) data.reported = reported;
+      // (Judged here, where all of it is: it says how the page draws it, and nothing else. Of one that Fleet typed managed-session.ts takes it back.)
+      const report = reportIn(String(p.prompt ?? ''));
+      if (report) data.reported = report.from;
       // Of a long one of a supervisor's, the whole of it too, for a hub that checks it against what was sent and keeps it
       // nowhere (A-17, hub fleet/prompts.ts). An older hub would record it; a worker's prompts no hub tells apart.
       if (hubReadsWhole && info.role === 'supervisor' && typeof p.prompt === 'string' && p.prompt.length >= 2000) data.whole = p.prompt;

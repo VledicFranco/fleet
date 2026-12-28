@@ -60,7 +60,7 @@ function Steps({ t, now }: { t: Run; now: boolean }) {
 /** What works in the background reported, and Claude Code began a turn with it: a row as the steps' is, and its words as they came, which are whoever's wrote them. */
 const Report = ({ t }: { t: Extract<Turn, { kind: 'report' }> }) => (
   <details className="chat-steps" data-testid="chat-report">
-    <summary><Icon name="chevron" size={14} /><span className="min0">{reportedText(t.from)}</span></summary>
+    <summary><Icon name="chevron" size={14} /><span className="min0">{reportedText(t)}</span></summary>
     <ul><li><code>{t.text}</code>{t.cut && <Cut of="what was reported" cap={PROMPT_CAP} />}</li></ul>
   </details>
 );
