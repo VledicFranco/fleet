@@ -35,7 +35,7 @@ jobs:
       - name: Tools tests (hooks, the lane's classifier)
         run: npm run test:tools
 
-  # The browser suite in three parts side by side: whole, in one job after the checks, it outgrew 25 minutes and was cut off.
+  # The browser suite in four parts side by side: whole it outgrew 25 minutes and was cut off, and so did the second of three (2026-12-28).
   # Playwright deals the spec files out: each is in one part, and one part's red does not stop the others.
   e2e:
     runs-on: ubuntu-latest
@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
