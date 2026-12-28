@@ -48,8 +48,8 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
   the whole screen first, 3 would go over its limit too. A button whose place they know is not read. After a swipe, only what came
   into sight is.
 - **A word counts** when it is in sight: drawn inside the window, not cut by a box that hides, and on top (`sight.ts`; its cases:
-  `sight.spec.ts`). An icon is no word, and neither is what is painted: the live terminal on a session's page (7) counts for nothing. The
-  preview of a terminal in the list of everything (9) is text, and counts; nothing was asked of the two sessions there, so their rows have none.
+  `sight.spec.ts`). An icon is no word, and neither is what is painted: a live terminal, where one is shown, counts for nothing. The page of the session in 7 opens on
+  its conversation, whose words count: that step grows with what stands there. The preview of a terminal in the list of everything (9) is text, and counts; nothing was asked of the two sessions there, so their rows have none.
 - **What the owner says or types** is counted apart and never in the seconds. Neither is how long the computer takes (S-7, S-19), nor
   how long the real Lysica's answers are (V-12, V-16): what she says in 2 and 3 is this folder's, and as long as it was made.
 - **A record** says why a journey may miss its limit or its result for now: the task on the roadmap that fixes it (its epic where none

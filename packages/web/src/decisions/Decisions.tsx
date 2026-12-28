@@ -225,8 +225,8 @@ export function DecisionCard({ d, gone, lost, plugins, onAnswer }: { d: Decision
   const time = when(d), by = answerBy(d);
   /** Which button was pressed: a decision card's options all answer alike. */
   const pressed = (o: Option) => said === o.answer && (!o.card || o.card.option === chosen);
-  // Opening is the whole card's when it has answers of its own; alone, or as the first of them, it is a button.
-  const go = d.options.length > 1 ? d.options.findLast((o) => o.answer === 'go' && !o.primary) : undefined;
+  // Opening is the whole card's when it has answers of its own, also where none of those is marked as the one to press; alone, or as the first of them, it is a button.
+  const go = d.options.length > 1 ? d.options.findLast((o, i) => i > 0 && o.answer === 'go') : undefined;
   const answers = d.options.filter((o) => o !== go);
   return (
     // With more than one thing to answer, the words are what an answer allows: shown whole.
