@@ -7,6 +7,9 @@ import type { NodeResources, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, picture } from '../src/ui.ts';
 
+// It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+test.use({ serviceWorkers: 'block' });
+
 let fleet: Fleet, site: http.Server, s: SessionInfo;
 
 test.beforeAll(async () => {
