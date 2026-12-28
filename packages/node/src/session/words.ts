@@ -6,7 +6,7 @@ import { conversationId } from '@fleet/claude';
 
 /** What an event keeps of one message, as of an answer (signals.ts). */
 export const KEPT_CHARS = 4000;
-/** So many of one turn are filed; the last of them says so. A turn says little between its steps: one that says more would crowd the rest out of the hub's log. */
+/** So many messages of one turn are filed, each at most twice: again once it is known to stand elsewhere (`stands`). The last of them says so. A turn says little between its steps: one that says more would crowd the rest out of the hub's log. */
 export const KEPT_OF_TURN = 100;
 /**
  * A call's hook and the words before it are requests of their own, and the calls' come first: each as Claude has written what it is given, the words as the message is done, 5.6 s after the
@@ -186,12 +186,13 @@ export class Words {
     if (!first) return;
     const next = this.made.slice(this.made.lastIndexOf(its.at(-1)!) + 1), until = next[0]?.began ?? Infinity;
     const words = [...this.filed, ...(this.now ? [this.now] : [])].filter((m) => Date.parse(m.came) < until), begins = first.said ? undefined : words.find((m) => Date.parse(m.came) >= first.began);
+    const placed = begins?.settled === true; // (by the calls it stood before: only a clock that was set back since says that it came after these)
     this.made = next;
     for (const c of its) c.ended ??= now;
     for (const m of words) m.settled = true;
     if (next.length) this.calls = this.calls.filter((c) => next.includes(c));
     else { this.calls = first.said || begins ? [] : its; this.spoke = false; }
-    if (begins) this.stands(begins, new Date(first.began).toISOString());
+    if (begins && !placed) this.stands(begins, new Date(first.began).toISOString());
   }
 
   /** It stands there, before a call: it is no answer, and is kept. */

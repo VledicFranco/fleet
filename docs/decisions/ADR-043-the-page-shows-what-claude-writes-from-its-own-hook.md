@@ -43,7 +43,7 @@
 - A node that is killed loses the words of the running message. One that is stopped files them.
 - A turn that is stopped tells nobody. Once its screen shows it, its last words say that they may have been cut short; they are kept at the next prompt. In a window so low that the screen has no room for its spinner they can say so while Claude goes on, until the next batch.
 - A prompt that is taken in the middle of a message has what there was of it kept above; the message goes on, whole, below that prompt, and stands there alone.
-- The events of a turn grow by one for each time Claude speaks between steps, at most 100.
+- The events of a turn grow by one for each time Claude speaks between steps, and by one more where that has its right place later: 100 messages, each at most twice.
 - An older hub or node is asked for nothing new and sends nothing new: the page is as it was.
 
 **Wrong if:** a sentence is seen on the page under the call that it announces, twice, or missing between two steps where the terminal shows it and the page does not say that something is missing.

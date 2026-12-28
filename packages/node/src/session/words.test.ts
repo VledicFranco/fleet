@@ -380,6 +380,18 @@ test('each has its bound: what is shown of a message, what is kept of one, how m
   assert.equal(b.filed.at(-1)!.text, 'Again.');
 });
 
+test('of a turn no more messages are kept than its bound where each is put in its right place later: each of them is an event once more then, and no more than that', () => {
+  const b = bench(), call = (ms: number, name: string, tool_use_id: string) => b.hook(ms, name, { tool_use_id }), late = ENDED_MS + 100;
+  const over = (ms: number, ...ids: string[]) => b.w.took({ hook_event_name: 'PostToolBatch', tool_calls: ids.map((tool_use_id) => ({ tool_use_id })) }, T + ms);
+  for (let i = 0, ms = 0; i < KEPT_OF_TURN + 20; i++, ms += 5000) {
+    call(ms, 'PreToolUse', `${i}a`); call(ms + 10, 'PostToolUse', `${i}a`); call(ms + late, 'PreToolUse', `${i}b`);
+    b.says(ms + late + 10, `${i}`, 0, 'x', true); over(ms + late + 50, `${i}a`, `${i}b`);
+  }
+  call(1, 'PreToolUse', 'back'); over(2, 'back'); // its computer's clock was set back: all of them came since this call, by it
+  const each = [...Map.groupBy(b.filed, (d) => d.id)].map(([id, x]) => x.length === 2 && x[1].at === iso(5000 * Number(id)) && x.every((d) => d.last === (Number(id) === KEPT_OF_TURN - 1 || undefined)));
+  assert.deepEqual([each.length, b.filed.length, each.every(Boolean)], [KEPT_OF_TURN, 2 * KEPT_OF_TURN, true]);
+});
+
 test('a helper\'s words, and those of a conversation in the background, are not this one\'s; nor do its hooks say anything of these', () => {
   const b = bench(), other = { transcript_path: '/x/00000000-0000-4000-8000-000000000002.jsonl' }, own = { transcript_path: '/x/00000000-0000-4000-8000-000000000001.jsonl' };
   assert.equal(b.w.took(batch('h', 0, 'A helper.', true, { agent_id: 'x' })), true, 'taken, and dropped');
