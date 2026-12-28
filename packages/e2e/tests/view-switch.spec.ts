@@ -85,6 +85,8 @@ test('up to 700 px, and on a phone on its side, «Settings», «Chat» and «Ter
       const at = (what: string) => e.querySelector(what)!.getBoundingClientRect(), chip = at('.bv-chip');
       return [chip.left >= at('.session-set > summary').right, chip.right <= at('.view-switch').left, chip.width >= 44, at('.view-browser').right <= e.getBoundingClientRect().right + .5];
     }), `its chip between them, ${at}`).toEqual([true, true, true, true]);
+    await page.getByTestId('session-settings').focus();
+    for (const next of ['browser-chip', 'view-chat', 'view-terminal', 'view-browser']) { await page.keyboard.press('Tab'); await expect(page.getByTestId(next), `by keyboard as it is seen, ${at}`).toBeFocused(); }
     if (letters === 'normal' && width !== 600) await page.screenshot({ path: test.info().outputPath(`on-its-side-${width}-${site.length}.png`) });
   }
   await ctx.close();
@@ -241,6 +243,10 @@ test('by keyboard «Take over» and «Hand back» are one button that keeps the 
     await expect(page.getByTestId('view-add-agent')).toBeFocused();
   }
   await page.getByTestId('browser-chip').focus();
+  for (const height of [400, 812]) {
+    await page.setViewportSize({ width: 700, height });
+    await expect(page.getByTestId('browser-chip'), `${height} px high`).toBeFocused();
+  }
   for (const width of [740, 700, 701]) {
     await page.setViewportSize({ width, height: 812 });
     await expect(page.locator('.session-tools .bv-chip')).toHaveCount(width > 700 ? 0 : 1);

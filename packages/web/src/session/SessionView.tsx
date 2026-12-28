@@ -135,14 +135,16 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
   const small = useMedia('(max-width: 700px), (max-height: 480px)');
   // There its browser's chip, which comes and grows as the browser opens, stands under the switch, on a phone on its side before it (chat.css), and moves nothing under a finger that is on its way to it.
   const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
-  // It is another element there: as the page crosses that width, whoever has the keys on it keeps them.
+  // As it is seen, the keyboard reaches it: before the switch where it stands before it (chat.css has the same window).
+  const low = useMedia('(min-width: 600px) and (max-height: 480px)');
+  // It is another element there: as the page crosses those sizes, whoever has the keys on it keeps them.
   const card = useRef<HTMLDivElement>(null), had = !!document.activeElement?.closest('.bv-chip');
-  useLayoutEffect(() => { if (had && !document.activeElement?.closest('.bv-chip')) card.current?.querySelector<HTMLElement>('.bv-chip')?.focus({ preventScroll: true }); }, [under]);
+  useLayoutEffect(() => { if (had && !document.activeElement?.closest('.bv-chip')) card.current?.querySelector<HTMLElement>('.bv-chip')?.focus({ preventScroll: true }); }, [under, low]);
   const fold = (controls: JSX.Element) => {
     const all = small && live
       ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> <span className="said">Settings</span></summary>{controls}</details>
       : controls;
-    return views || (under && s.browser) ? <div className="session-tools">{all}{views}{under && chip}</div> : all;
+    return views || (under && s.browser) ? <div className="session-tools">{all}{under && low && chip}{views}{under && !low && chip}</div> : all;
   };
   return (
     <div ref={card} className="card session-header">
