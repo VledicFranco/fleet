@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { SessionInfo } from '@fleet/protocol';
+import type { NodeResources, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, picture } from '../src/ui.ts';
 
@@ -23,10 +23,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await fleet?.stop(); site?.close(); site?.closeAllConnections(); });
 test.describe.configure({ mode: 'serial' });
 
-/** What the page hears of a session is what the hub says and `say` on top: its browser gone and back in a moment, which no real one does when a test asks. */
+/** What the page hears of a session is what the hub says and `say` on top: its browser gone and back in a moment, which no real one does when a test asks. What the session takes stands still: the page asks for
+ * that every ten seconds, and as its gauge comes or grows the line it is in can wrap, which moves all that is under it whatever the browser does. */
 async function hears(page: Page): Promise<(of: SessionInfo, more: Partial<SessionInfo>) => void> {
   const over = new Map<string, Partial<SessionInfo>>(), as = (x: SessionInfo) => ({ ...x, ...over.get(x.id) });
   let send!: (m: string) => void;
+  const takes: NodeResources = { nodeId: s.nodeId, at: '2026-01-01T00:00:00Z', tookMs: 1, node: { memMb: 4000, totalMb: 16000, cpuPct: 3, cores: 4, sessionsMb: 250, limitMb: null }, sessions: [{ sessionId: s.id, memMb: 250, cpuPct: 3, procs: 4 }] };
+  await page.route('**/api/resources', (r) => r.fulfill({ json: { nodes: [takes] } }));
   await page.routeWebSocket(/\/ws$/, (ws) => {
     const hub = ws.connectToServer();
     send = (m) => ws.send(m);
@@ -49,6 +52,7 @@ test('up to 700 px, and on a phone on its side, «Settings», «Chat» and «Ter
   const places = () => page.locator('.session-tools').evaluate((e) => ['session-settings', 'view-chat', 'view-terminal'].map((id) => { const r = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.right, r.top - e.closest('.session-header')!.getBoundingClientRect().top].map((x) => Math.round(x * 10) / 10); }));
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(page.locator('.session-header').getByTestId('session-takes')).toHaveText('250 MB · 3% CPU');
   for (const letters of ['normal', '.09em']) for (const width of [320, 350, 351, 360, 375, 380, 381, 389, 390, 430, 431, 600, 700]) {
     await page.setViewportSize({ width, height: 812 });
     say(s, gone);
