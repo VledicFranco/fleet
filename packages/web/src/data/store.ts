@@ -18,7 +18,7 @@ export type Dialog =
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';
-export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown>; /** It takes the place of one with the same key. */ key?: string; /** Goes to it. */ open?: () => void }
+export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown>; /** It takes the place of one with the same key. */ key?: string; /** It waits for who looks away, as what went wrong does. */ waits?: true; /** Goes to it. */ open?: () => void }
 
 interface UiState { dialog: Dialog; toasts: Toast[] }
 
@@ -35,7 +35,7 @@ function add(t: Omit<Toast, 'id'>, ms: number): void {
   set({ toasts: [...others.slice(-3), { id, ...t }] });
   // What went wrong, or leads to what the owner waited for, has its time while the page is looked at, all of it anew each time they come back: what was said
   // behind their back is read then. Any other tells of a moment, or takes back what just happened (the hub does so for a minute): that is over by then.
-  const waits = t.tone === 'err' || t.tone === 'warn' || t.open !== undefined, till = Date.now() + ms;
+  const waits = t.tone === 'err' || t.tone === 'warn' || t.waits || t.open !== undefined, till = Date.now() + ms;
   let timer: ReturnType<typeof setTimeout>;
   const over = () => document.removeEventListener('visibilitychange', run);
   const run = () => {
@@ -56,6 +56,9 @@ export const ui = {
   toast(tone: ToastTone, title: string, body?: string, key?: string) {
     add({ tone, title, body, key }, Math.min(30_000, Math.max(tone === 'err' ? 12_000 : 5200, (title.length + (body?.length ?? 0)) * READ_MS)));
   },
+  /** What the owner had before them went by itself: why, also for who looks again only later. `unsay`: it is back, and that is no longer so. */
+  went(title: string, body: string, key: string) { add({ tone: 'info', title, body, key, waits: true }, Math.max(8000, (title.length + body.length) * READ_MS)); },
+  unsay(key: string) { set({ toasts: state.toasts.filter((t) => t.key !== key) }); },
   /** Something was done that can be taken back, while the toast stands. */
   undoable(title: string, undo: () => Promise<unknown>) { add({ tone: 'ok', title, undo }, 8000); },
   /** Something is there now that the owner asked for and did not wait for: they go to it if they want to. */

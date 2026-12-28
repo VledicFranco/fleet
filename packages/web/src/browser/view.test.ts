@@ -302,6 +302,69 @@ test('W-2 AC-1: the chip on a session\'s page is live while its browser is open 
   } finally { await p.close(); await answered(); stop(); }
 });
 
+test('a browser that goes by itself from the place it had on the page says why, once, and that the hold is over; soon back, it has that place again unless the owner chose since; one they closed or left says nothing', async () => {
+  const { socket, stop } = socketOf(), HELD = { browsing: { site: 'example.com', held: true } };
+  let pane!: Pane;
+  const says = async (more: object) => { await socket.says({ t: 'session', session: session(more) }); };
+  const told = () => ui.get().toasts.map((t) => `${t.title}. ${t.body}`), CLOSED = 'shop has no page open now. Its browser starts when it next needs the web.';
+  const covers = async () => { await act(async () => { pane.setOne(true); pane.show(true); }); };
+  await socket.opens(fleetOf(session(BROWSING)));
+  const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
+  try {
+    await covers();
+    await says({});
+    assert.deepEqual([pane.open, told()], [false, [CLOSED]]);
+    // It was out of reach for a moment: there again, and nothing false stands beside it.
+    await wait(4000);
+    await says(BROWSING);
+    assert.deepEqual([pane.open, told()], [true, []]);
+    // In the middle of a login, say: what was theirs is not any more, also once the picture is back.
+    await says(HELD);
+    await says({});
+    assert.deepEqual(told(), ['shop has no page open now. You are not driving any more. Its browser starts when it next needs the web.']);
+    await says(BROWSING);
+    assert.deepEqual([pane.open, told()], [true, ["shop's browser is open again. You are not driving any more: «Take over» drives it again."]]);
+    // Read by who looks again only later: the page was put away as it went.
+    await seen(false);
+    await says({});
+    await wait(60_000);
+    assert.deepEqual(told(), [CLOSED]);
+    await seen(true);
+    await wait(9000);
+    assert.deepEqual(told(), []);
+    await says(BROWSING);
+    assert.equal(pane.open, false, 'back too late to come over what the owner is at now');
+    // They chose since.
+    await covers();
+    await says({});
+    await act(async () => { pane.show(false); });
+    await says(BROWSING);
+    assert.equal(pane.open, false);
+    await wait(9000);
+    // Theirs: left for the chat, or closed by them, or gone with the session they stop.
+    await says({});
+    await says(BROWSING);
+    await covers();
+    await act(async () => { pane.leave(); });
+    assert.equal(pane.open, false);
+    await says({ state: 'exited' });
+    assert.deepEqual(told(), []);
+    // A session that ends by itself: its processes go first, and it a moment later.
+    await says(BROWSING);
+    await covers();
+    await says({});
+    await says({ state: 'exited' });
+    assert.deepEqual(told(), ['shop has ended. Its browser closed with it.']);
+    await wait(9000);
+    // Beside the chat its own place says so: no toast, and it stays.
+    await says(BROWSING);
+    await covers();
+    await act(async () => { pane.setOne(false); });
+    await says({});
+    assert.deepEqual([pane.open, told()], [true, []]);
+  } finally { await p.close(); await answered(); stop(); }
+});
+
 test('the view opens by itself only where this device left it open last and a browser is open, or the map\'s mark led there', async () => {
   /** Whether that session's page opens with its browser; `then`: what the owner presses on it before they leave. */
   const opened = async (s: SessionInfo, before?: () => void, then?: string) => {

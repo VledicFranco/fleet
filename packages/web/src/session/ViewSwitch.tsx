@@ -20,14 +20,18 @@ export function useView(s: SessionInfo): { view: View; /** The owner's choice, f
 
 const NAMES = { chat: 'Chat', terminal: 'Terminal', browser: 'Browser' } as const;
 
-/** `chat`: whether this session's page has one. `under`: the button of the view under the browser, for whoever works by keyboard. Null where there is one view alone. */
-export function ViewSwitch({ view, choose, chat, pane, under }: { view: View; choose: (v: View) => void; chat: boolean; pane: Pane; under: RefObject<HTMLButtonElement> }) {
+/**
+ * `chat`: whether this session's page has one. `browses`: it has a browser, open or not: its button comes and goes in a room that is always kept, so that a tap meant for
+ * «Terminal» finds it where it was. `under`: the button of the view under the browser, for whoever works by keyboard; `goOn` leads there. Null where there is one view alone.
+ */
+export function ViewSwitch({ view, choose, chat, browses, pane, under, goOn }: { view: View; choose: (v: View) => void; chat: boolean; browses: boolean; pane: Pane; under: RefObject<HTMLButtonElement>; goOn: () => void }) {
   const browser = useRef<HTMLButtonElement>(null), { offered, setOne } = pane;
   // The stylesheet knows whether the page has room for the browser beside the rest, and takes its button away there (browser/browser.css).
   useLayoutEffect(() => {
     const e = browser.current;
     if (!e) return;
-    const look = () => setOne(e.clientHeight > 0), watch = new ResizeObserver(look);
+    // It may have lost the keys already as it is looked at (`onBlur` below), or have them still.
+    const look = () => { const one = e.clientHeight > 0; if (!one && document.activeElement === e) goOn(); setOne(one); }, watch = new ResizeObserver(look);
     look();
     watch.observe(e);
     return () => watch.disconnect();
@@ -35,13 +39,16 @@ export function ViewSwitch({ view, choose, chat, pane, under }: { view: View; ch
   if (!chat && !offered) return null;
   const now = pane.over ? 'browser' : view;
   const button = (v: keyof typeof NAMES, press: () => void) => (
-    <button key={v} ref={v === 'browser' ? browser : v === view ? under : undefined} type="button" className={`pill${now === v ? ' on' : ''}${v === 'browser' ? ' view-browser' : ''}`} aria-pressed={now === v} onClick={press} data-testid={`view-${v}`}>{NAMES[v]}</button>
+    <button key={v} ref={v === 'browser' ? browser : v === view ? under : undefined} type="button" className={`pill${now === v ? ' on' : ''}${v === 'browser' ? ' view-browser' : ''}`} aria-pressed={now === v} onClick={press} onBlur={v === 'browser' ? (e) => { if (!e.currentTarget.clientHeight) goOn(); } : undefined} data-testid={`view-${v}`}>{NAMES[v]}</button>
   );
   return (
-    <div className={`view-switch${chat ? '' : ' no-chat'}`} role="group" aria-label="Show this session as" data-testid="view-switch">
-      {chat && button('chat', () => choose('chat'))}
-      {button('terminal', () => choose('terminal'))}
-      {offered && button('browser', () => pane.show(true))}
+    <div className={`view-place${chat ? browses ? ' three' : '' : ' no-chat'}`}>
+      <div className="view-switch" role="group" aria-label="Show this session as" data-testid="view-switch">
+        {chat && button('chat', () => choose('chat'))}
+        {button('terminal', () => choose('terminal'))}
+        {offered && button('browser', () => pane.show(true))}
+      </div>
+      {browses && !offered && <span className="view-switch view-room" aria-hidden="true"><span className="pill">{NAMES.browser}</span></span>}
     </div>
   );
 }

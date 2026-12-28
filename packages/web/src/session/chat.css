@@ -5,7 +5,10 @@
 .view-switch > .pill { min-height: var(--press); padding: 3px 14px; font-size: 12px; }
 /* Quiet: the colour is for what the owner does next, an answer or a prompt. */
 .view-switch > .pill:not(.on) { background: transparent; color: var(--muted); }
-.view-switch > .pill.on { background: var(--glass-3); color: var(--text); }
+.view-switch > .pill.on { background: var(--glass-3); color: var(--text); font-weight: inherit; /* a choice moves no button */ }
+.view-place { flex: none; display: inline-flex; }
+/* What the browser's button takes, kept while there is none: as wide as the button in any letters, and nothing to see. */
+.view-room { display: none; padding: 0; visibility: hidden; }
 
 .chat { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--box); border-radius: var(--radius); background: var(--glass); overflow: hidden; }
 .chat-lines { height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 280px; padding-block: 14px; }
@@ -53,22 +56,23 @@
   /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little.
      The browser in its place is held where it is: a finger may be on it. */
   .session-main:not(.with-browser):has(.chat) { overflow-anchor: none; }
+  .view-room { display: inline-flex; }
 }
 @media (max-width: 700px) {
   .session-tools { position: relative; width: 100%; }
   /* Beside the button that opens the settings, which open under both. */
-  .session-tools:has(> .session-set) > .view-switch { position: absolute; top: -2px; right: 0; }
+  .session-tools:has(> .session-set) > .view-place { position: absolute; top: -2px; right: 0; }
   .chat-lines { height: calc(100vh - 354px); height: calc(100dvh - 354px); min-height: 240px; }
   .chat-told { max-width: 92%; }
-  /* Three views beside it: less air. On a narrower phone the settings' button is its word alone, and on the smallest its picture alone, so that wider letters have room too. */
-  .view-switch:has(> .view-browser) > .pill { padding-inline: 9px; }
+  /* Three views beside it, or the room for the third: less air. On a narrower phone the settings' button is its word alone, and on the smallest its picture alone, so that wider letters have room too. */
+  :is(.three, .no-chat) > .view-switch > .pill { padding-inline: 9px; }
 }
 @media (max-width: 380px) {
-  .session-tools:has(.view-browser) > .session-set > summary { padding-inline: 10px; }
-  .session-tools:has(.view-browser) > .session-set > summary > .icon { display: none; }
+  .session-tools:has(> .three) > .session-set > summary { padding-inline: 10px; }
+  .session-tools:has(> .three) > .session-set > summary > .icon { display: none; }
 }
 @media (max-width: 350px) {
-  .session-tools:has(.view-browser) > .session-set > summary > .icon { display: block; }
-  .session-tools:has(.view-browser) > .session-set > summary { width: max(34px, var(--press)); gap: 0; padding-inline: 0; justify-content: center; }
-  .session-tools:has(.view-browser) > .session-set > summary > .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .session-tools:has(> .three) > .session-set > summary > .icon { display: block; }
+  .session-tools:has(> .three) > .session-set > summary { width: max(34px, var(--press)); gap: 0; padding-inline: 0; justify-content: center; }
+  .session-tools:has(> .three) > .session-set > summary > .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

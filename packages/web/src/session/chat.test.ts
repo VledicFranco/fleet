@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { wsManager } from '../data/index.ts';
+import { ui, wsManager } from '../data/index.ts';
 import { answered, calls, draw, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
 import { event, fleet, session } from './lost.testkit.ts';
 
@@ -291,8 +291,9 @@ test('the view under the browser is there again as the browser closes by itself 
   await p.tap('view-browser');
   await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
   assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal]', false, 'terminal']);
+  await wait(11_000);
   await socket.says({ t: 'session', session: session({ ...WEB }) });
-  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false], 'one that opens again is offered, and moves nothing');
+  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false], 'one that opens again later is offered, and moves nothing');
   await room(p, true);
   await p.tap('view-browser');
   await room(p, false);
@@ -303,6 +304,20 @@ test('the view under the browser is there again as the browser closes by itself 
   assert.equal(watched(p), true);
   await p.close();
   await answered();
+});
+
+test('the owner stops a session on its page while its browser stands there: the view under it is there at once, and no toast tells them what they did', async () => {
+  const p = await open(session({ ...WEB }));
+  hub.set('/api/sessions/s', () => ({}));
+  await room(p, true);
+  await p.tap('view-browser');
+  await p.tap('kill-session');
+  await answered();
+  assert.deepEqual([views(p), watched(p)], ['[Chat] | Terminal | Browser', false]);
+  await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
+  await socket.says({ t: 'session', session: session({ browser: WEB.browser, state: 'exited' }) });
+  assert.deepEqual([calls.at(-1)?.path, ui.get().toasts], ['/api/sessions/s', []]);
+  await p.close();
 });
 
 test('a page without a chat: its terminal alone has no switch, and its terminal and its browser have one', async () => {

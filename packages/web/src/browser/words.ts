@@ -104,6 +104,16 @@ export function phaseWords(phase: Phase, name: string, node: string, error: stri
   }
 }
 
+/**
+ * Of a browser that went by itself from the place it had on the page: the words that stand in the picture's place where it has one of its own, and that the hold is
+ * over where the owner had it. `back`: it is there again, which says itself; the hold is not, and is said. Null: nothing to say.
+ */
+export function wentWords(what: 'closed' | 'ended' | 'back', name: string, held: boolean): { title: string; body: string } | null {
+  if (what === 'back') return held ? { title: `${name}'s browser is open again`, body: 'You are not driving any more: «Take over» drives it again.' } : null;
+  const w = phaseWords(what, name, '', null)!;
+  return { title: w.says.replace(/\.$/, ''), body: `${held ? 'You are not driving any more. ' : ''}${w.more}` };
+}
+
 /** From when on the end of the hold is counted down in sight. */
 export const HOLD_WARN_MS = 30_000;
 
