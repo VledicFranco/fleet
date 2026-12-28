@@ -336,11 +336,15 @@ test('the network goes while the owner types in a session on a phone: what becam
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'Say in a few words how the build of the shop went, and what is left to do' });
   await expect.poll(async () => (await fleet.session('oven')).lastMessage ?? '').toContain('Echo');
   const typed = async () => ((await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text.split('\n').findLast((l) => l.startsWith('❯')) ?? '').slice(1).trim();
-  /** The terminal's line with the prompt, where a finger would find it: true when nothing lies over it. */
+  /** The terminal's line with the prompt, where a finger would find it: true when nothing lies over it, or else what lies there and where all of it stands. */
   const promptInSight = () => page.evaluate(() => {
     const screen = document.querySelector('.xterm-screen')!, r = screen.getBoundingClientRect(), t = (window as unknown as { __fleetTerm: { screen: () => string; rows: number } }).__fleetTerm;
     const y = r.top + ((t.screen().split('\n').findLastIndex((l) => l.startsWith('❯')) + 0.5) * r.height) / t.rows;
-    return !!document.elementFromPoint(r.left + 60, y)?.closest('.xterm');
+    const found = document.elementFromPoint(r.left + 60, y);
+    if (found?.closest('.xterm')) return true;
+    const at = (what: string) => { const e = document.querySelector(what), b = e?.getBoundingClientRect(); return e && b ? `${what} ${Math.round(b.top)}-${Math.round(b.bottom)} scrolled ${Math.round(e.scrollTop)}/${e.scrollHeight - e.clientHeight}` : `no ${what}`; };
+    return [`the line at ${Math.round(y)}, under ${found ? found.closest('[data-testid]')?.getAttribute('data-testid') ?? found.className : 'nothing'}`,
+      ...['.panel-body', '.session-header', '.term-wrap', '.xterm-screen', '.session-foot', '[data-testid="keys-lost"]', '[data-testid="terminal-error"]', '[data-testid="session-offline"]'].map(at)].join('; ');
   });
   await login(page, fleet);
   for (const [width, height] of [[390, 844], [360, 640]]) {
