@@ -352,6 +352,7 @@ export class Hub {
       case 'resources': this.resources.take(nodeId, m.reading); break;
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.
       case 'event':
+        if (!this.words.mayKeep(nodeId, m.event)) break;
         if (m.event.kind === 'session.exited' && m.event.sessionId) {
           if (m.event.data?.requested) this.stopRequested.add(m.event.sessionId); else this.stopRequested.delete(m.event.sessionId);
         }

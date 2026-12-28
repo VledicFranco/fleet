@@ -30,3 +30,29 @@ test('a page that opens in the middle of a turn has the words so far; its sessio
     for (const path of [`/api/sessions/${id}/events`, `/api/sessions/${id}`, '/api/fleet', '/api/audit']) assert.doesNotMatch(await read(path, { authorization: `Bearer ${apiToken}` }), /Filed plan|Secret plan/, path);
   } finally { await w.done(); }
 });
+
+test('a computer\'s words are of its own workers alone, also those it files: another one\'s are neither kept nor shown there, and no event of its ends what is written there now', async () => {
+  const w = await world();
+  try {
+    const n1 = await w.node('busy'), n2 = await w.node('busy', { nodeId: 'n2' }), { base, cookie } = await owner(w), id = 's-n1', at = '2026-01-01T00:00:00.000Z';
+    const says = (n: typeof n1, text: string) => n.send({ t: 'words', sessionId: id, said: [{ id: text, at, from: 0, text }] });
+    const files = (n: typeof n1, text: string, sessionId = id) => n.send({ t: 'event', event: { at, kind: 'hook.MessageDisplay', sessionId, nodeId: 'n1', data: { id: text, at, text } } });
+    says(n1, 'True now');
+    files(n1, 'True kept');
+    await n1.heard();
+    says(n2, 'Forged now');
+    files(n2, 'Forged kept');
+    files(n2, 'Of nobody', 's-gone');
+    files(n2, 'Its own', 's-n2');
+    for (const kind of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited', 'session.start.failed']) n2.send({ t: 'event', event: { at, kind, sessionId: id, nodeId: 'n1', data: {} } });
+    await n2.heard();
+    const told: Array<{ t: string }> = [], page = new WebSocket(`ws://${base}/ws`, { headers: { cookie, origin: `http://${base}` } });
+    page.on('message', (m) => { told.push(JSON.parse(String(m)) as { t: string }); });
+    await until('the page to have the words', () => told.some((m) => m.t === 'words'));
+    page.close();
+    assert.deepEqual(told.find((m) => m.t === 'words'), { t: 'words', said: [{ sessionId: id, said: [{ id: 'True now', at, from: 0, text: 'True now' }] }] });
+    const kept = (await Promise.all([id, 's-n2', 's-gone'].map(async (s) => (await (await fetch(`http://${base}/api/sessions/${s}/events`, { headers: { cookie } })).json() as { events?: Array<{ kind: string; data: { text?: string } }> }).events ?? []))).flat();
+    assert.deepEqual(kept.filter((e) => e.kind === 'hook.MessageDisplay').map((e) => e.data.text), ['True kept', 'Its own']);
+    assert.deepEqual(w.db.recentEvents(1000).filter((e) => e.kind === 'hook.MessageDisplay').length, 2, 'in the log neither');
+  } finally { await w.done(); }
+});

@@ -23,11 +23,18 @@ export class LiveWords {
     hub.bus.on('session.removed', (id: string) => { this.said.delete(id); });
   }
 
-  /** A computer tells only of its own workers. */
+  /** A computer tells only of its own workers: of those that are on it, as far as the hub knows. */
+  private tellsOf(nodeId: string, sessionId: string | null | undefined): boolean {
+    const s = this.hub.sessions.get(sessionId ?? '');
+    return s?.nodeId === nodeId && s.role === 'worker';
+  }
+
+  /** Whether an event of a computer's may be kept: any but a message that it says one of another computer's sessions said. */
+  mayKeep(nodeId: string, e: Pick<FleetEvent, 'kind'> & { sessionId?: string | null }): boolean { return e.kind !== WORDS_KEPT || this.tellsOf(nodeId, e.sessionId); }
+
   fromNode(nodeId: string, m: FromNode): void {
-    if (m.t !== 'words') return;
-    const { sessionId, said } = m, s = this.hub.sessions.get(sessionId);
-    if (s?.nodeId !== nodeId || s.role !== 'worker') return;
+    if (m.t !== 'words' || !this.tellsOf(nodeId, m.sessionId)) return;
+    const { sessionId, said } = m;
     const had = this.said.get(sessionId) ?? [], now = withMore(had, said);
     if (now === had) return;
     if (now.length) this.said.set(sessionId, now); else this.said.delete(sessionId);
@@ -36,7 +43,7 @@ export class LiveWords {
 
   private heard(e: FleetEvent): void {
     const had = e.sessionId ? this.said.get(e.sessionId) : undefined;
-    if (!had) return;
+    if (!had || !this.tellsOf(e.nodeId ?? '', e.sessionId)) return;
     const left = OVER.has(e.kind) && e.data.aside !== true ? [] : e.kind === WORDS_KEPT ? had.filter((w) => w.id !== e.data.id) : had;
     if (left.length) this.said.set(e.sessionId!, left); else this.said.delete(e.sessionId!);
   }

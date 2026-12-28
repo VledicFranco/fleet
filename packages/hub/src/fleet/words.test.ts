@@ -5,6 +5,8 @@ import { EventEmitter } from 'node:events';
 import type { FleetEvent, HubToBrowser, SessionInfo } from '@fleet/protocol';
 import { LiveWords } from './words.ts';
 
+const ENDS = ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited'];
+
 function bench() {
   const bus = new EventEmitter(), sent: HubToBrowser[] = [];
   let greet = (): HubToBrowser => { throw new Error('no greeting'); };
@@ -13,7 +15,7 @@ function bench() {
   const says = (sessionId: string, id: string, from: number, text: string, node = 'n') => live.fromNode(node, { t: 'words', sessionId, said: [{ id, at: '2026-01-01T00:00:00.000Z', from, text }] });
   /** What a page that connects now is told: session, message, text. */
   const now = () => { const m = greet(); return m.t === 'words' ? m.said.flatMap((x) => x.said.map((w) => [x.sessionId, w.id, w.from, w.text])) : m; };
-  return { bus, sent, says, now, event: (kind: string, sessionId = 'a', data: object = {}) => bus.emit('event', { id: 1, at: '', kind, sessionId, data } as unknown as FleetEvent) };
+  return { bus, sent, says, now, event: (kind: string, sessionId = 'a', data: object = {}, nodeId = 'n') => bus.emit('event', { id: 1, at: '', kind, sessionId, nodeId, data } as unknown as FleetEvent) };
 }
 
 test('the pages hear each part as it comes, and one that connects in the middle of a turn all of it at once', () => {
@@ -34,7 +36,7 @@ test('a message goes as it is filed, all of a session\'s as its turn ends or it 
   b.event('hook.MessageDisplay', 'a', { id: 'm', text: 'One.' });
   assert.deepEqual(b.now(), [['a', 'k', 0, 'Two.'], ['b', 'x', 0, 'Else.']]);
   for (const kind of ['hook.PreToolUse', 'session.state']) { fill(); b.event(kind); assert.equal((b.now() as unknown[]).length, 3, kind); }
-  for (const kind of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']) { fill(); b.event(kind); assert.deepEqual(b.now(), [['b', 'x', 0, 'Else.']], kind); }
+  for (const kind of ENDS) { fill(); b.event(kind); assert.deepEqual(b.now(), [['b', 'x', 0, 'Else.']], kind); }
   fill();
   for (const kind of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit']) { b.event(kind, 'a', { aside: true }); assert.equal((b.now() as unknown[]).length, 3, `${kind} of another conversation`); }
   for (const id of ['m', 'k']) b.says('a', id, 0, '');
@@ -43,11 +45,15 @@ test('a message goes as it is filed, all of a session\'s as its turn ends or it 
   assert.deepEqual(b.now(), []);
 });
 
-test('a computer tells of its own workers alone, and what has a hole before it is told to nobody', () => {
+test('a computer tells of its own workers alone, and ends the words of no other; what has a hole before it is told to nobody', () => {
   const b = bench();
   b.says('a', 'm', 0, 'x', 'another');
   b.says('her', 'm', 0, 'x');
   b.says('gone', 'm', 0, 'x');
   b.says('a', 'm', 9, 'x');
   assert.deepEqual([b.sent, b.now()], [[], []]);
+  b.says('a', 'm', 0, 'One.');
+  b.event('hook.MessageDisplay', 'a', { id: 'm' }, 'another');
+  for (const kind of ENDS) b.event(kind, 'a', {}, 'another');
+  assert.deepEqual(b.now(), [['a', 'm', 0, 'One.']], 'nor does one of another\'s events end them');
 });
