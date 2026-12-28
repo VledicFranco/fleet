@@ -2,7 +2,7 @@
 // owner has yet to see that (A-25), for the canvas, which draws them, the tray, which takes the ones that wait for the owner, and the list, which names them all.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
-import { AGAIN_MS, get } from '../data/index.ts';
+import { AGAIN_MS, ApiError, get } from '../data/index.ts';
 import { useFleet } from './route.ts';
 
 /** `asked`: with which `again` these came; null: none did yet. */
@@ -14,36 +14,33 @@ function useTaskEvent(): number {
   return useMemo(() => events.findLast((e) => e.kind.startsWith('task.'))?.id ?? 0, [events]);
 }
 
-function useTasks(which: string, again: number): TasksToSee {
-  const fleet = useFleet();
-  const [got, setGot] = useState<TasksToSee>({ tasks: [], asked: null });
-  const first = useRef(true);
-  const lastTaskEvent = useTaskEvent();
+/** Asks the hub at `path` (null: nothing) at once, at each event of a task, as `again` changes and as the hub is back; and, while the page is connected, again 5 s after each request that failed. That there is no such thing (404) is an answer. */
+function useAnswer<T>(path: string | null, again: number, got: (r: T) => void): void {
+  const { connected } = useFleet(), lastTaskEvent = useTaskEvent(), first = useRef(true);
   useEffect(() => {
-    if (!first.current && !fleet.connected) return undefined; // the hub is gone: it is asked as it is back
+    if (path === null || (!first.current && !connected)) return undefined; // the hub is gone: it is asked as it is back
     first.current = false;
     let over = false, later: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
-      get<{ tasks: TaskInfo[] }>(`/api/tasks?${which}&limit=50`)
-        .then((r) => { if (!over) setGot({ tasks: r.tasks, asked: again }); })
-        .catch(() => { if (!over && fleet.connected) later = setTimeout(ask, AGAIN_MS); }); // what it said last stands until then
+      get<T>(path)
+        .then((r) => { if (!over) got(r); })
+        .catch((e: unknown) => { if (!over && connected && !(e instanceof ApiError && e.status === 404)) later = setTimeout(ask, AGAIN_MS); }); // what it said last stands until then
     };
     ask();
     return () => { over = true; clearTimeout(later); };
-  }, [which, again, lastTaskEvent, fleet.connected]);
+  }, [path, again, lastTaskEvent, connected]);
+}
+
+function useTasks(which: string, again: number): TasksToSee {
+  const [got, setGot] = useState<TasksToSee>({ tasks: [], asked: null });
+  useAnswer<{ tasks: TaskInfo[] }>(`/api/tasks?${which}&limit=50`, again, (r) => setGot({ tasks: r.tasks, asked: again }));
   return got;
 }
 
 /** One task, whatever became of it and whoever saw that; null: none is asked for, or the hub has not said it. */
 export function useTask(id: number | undefined): TaskInfo | null {
-  const { connected } = useFleet(), lastTaskEvent = useTaskEvent();
   const [got, setGot] = useState<TaskInfo | null>(null);
-  useEffect(() => {
-    if (id === undefined) return undefined;
-    let over = false;
-    get<TaskInfo>(`/api/tasks/${id}`).then((t) => { if (!over) setGot(t); }).catch(() => { /* out of reach: as it is back; no such task: nothing to show */ });
-    return () => { over = true; };
-  }, [id, lastTaskEvent, connected]);
+  useAnswer<TaskInfo>(id === undefined ? null : `/api/tasks/${id}`, 0, setGot);
   return got && got.id === id ? got : null;
 }
 
