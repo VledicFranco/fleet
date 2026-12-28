@@ -320,7 +320,9 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   const stood = Math.round((await shown.locator('.decision-options .btn').first().boundingBox())!.y);
   await shown.getByTestId('card-option-wait').tap();
   await expect(news, 'answered and gone: it is said again').toBeVisible();
-  expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there, then a moment answered: its first answer, her words, and no news').toEqual([`${stood} true false`, `${stood} true false answered, marked`]);
+  // The hub's word that it is answered and the reply to the tap, which brings the mark, come one after the other: a frame may have the one without the other.
+  const film = await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]);
+  expect(film.filter((x) => x !== `${stood} true false answered, no mark`), 'for as long as that card is there, then a moment answered: its first answer, her words, and no news').toEqual([`${stood} true false`, `${stood} true false answered, marked`]);
   expect((await card(made.id)).state).toBe('answered');
   await page.context().close();
 });
