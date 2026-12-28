@@ -338,6 +338,44 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   await ctx.close();
 });
 
+test('in the opened tray every word of what is asked ends inside its card: a permission\'s, which go on under the card\'s arrow, and those of a question of Claude\'s own', async ({ browser }) => {
+  const s = await fleet.readyWorker('alpha', 'supplier'), at = new Date().toISOString();
+  const summary = 'Which supplier shall the shop use from now on, when the old one raises what it asks for by a tenth in the new year? It decides what the prices are read from.\n1. The one we have, at the higher price\n2. The cheaper one, which delivers a day later\n3. Both, each for what it does best';
+  const out: string[] = [];
+  for (const [width, height, touch] of [[390, 844, true], [360, 640, true], [740, 360, true], [844, 390, true], [1440, 900, false]] as const) {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width, height }, ...(touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) }), page = await ctx.newPage();
+    let tell!: (tool: string) => void;
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      const hub = ws.connectToServer();
+      // No stand-in for Claude Code draws such a question: this page alone is told of it, and of nothing the hub says of a session meanwhile.
+      tell = (tool) => { ws.send(JSON.stringify({ t: 'session', session: { ...s, state: 'awaiting-permission', pendingPermission: { tool, summary, at } } })); };
+      ws.onMessage((m) => hub.send(m));
+      hub.onMessage((m) => { if (typeof m !== 'string' || (JSON.parse(m) as { t: string }).t !== 'session') ws.send(m); });
+    });
+    await login(page, fleet);
+    await expect(page.getByTestId('session-card-supplier'), 'what the hub says of everything is there first').toBeAttached();
+    const card = page.getByTestId('needs-you').getByTestId('need-supplier'), toggle = page.getByTestId('needs-you-toggle');
+    for (const [tool, has] of [['Bash', 'quick-approve'], ['AskUserQuestion', 'quick-dismiss']] as const) {
+      tell(tool);
+      await expect(page.getByTestId('needs-you')).toBeVisible();
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+      await expect(card.getByTestId(has)).toBeAttached();
+      const words = card.locator('.asked-for');
+      await words.scrollIntoViewIfNeeded();
+      const past = await words.evaluate((e) => {
+        const all = document.createRange(), card = e.closest('.decision')!.getBoundingClientRect(), list = e.closest('.tray-list')!.getBoundingClientRect();
+        all.selectNodeContents(e);
+        return Math.round(Math.max(...[e.getBoundingClientRect(), ...all.getClientRects()].map((r) => r.right)) - Math.min(card.right, list.right));
+      });
+      if (past > 0) out.push(`${tool} at ${width}x${height}: ${past} px past its card`);
+      await page.screenshot({ path: test.info().outputPath(`words-${tool}-${width}x${height}.png`), animations: 'disabled' });
+    }
+    await ctx.close();
+  }
+  expect(out).toEqual([]);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
 test('the least room a folded sheet has, a long name in it and seven lines of hers over her line under it: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
   const s = await fleet.readyWorker('alpha', 'the-very-long-name-of-a-session-that-rewrites-the-importer-of-the-new-price-list'), her = await fleet.session('Lysica');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(8)}price.ts` });
