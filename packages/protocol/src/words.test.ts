@@ -13,6 +13,7 @@ test('what goes on from where a message stood is put behind it; said whole again
   assert.deepEqual(texts(had), ['a: One. Two.', 'b: Else.']);
   for (const came of [more('a', 4, ' Two.'), more('a', 40, 'far'), more('c', 7, 'no beginning')]) assert.equal(withMore(had, [came]), had, JSON.stringify(came));
   assert.deepEqual(texts(withMore(had, [more('a', 0, 'One. Two. Three.', { lost: true })])), ['a: One. Two. Three.', 'b: Else.']);
+  assert.deepEqual([texts(withMore(had, [more('a', 0, '')])), withMore(had, [more('gone', 0, '')]) === had], [['b: Else.'], true], 'one that nobody keeps goes');
 });
 
 test('no more than so many messages of a session stand here, and no more than so much of each', () => {

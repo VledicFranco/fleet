@@ -35,6 +35,10 @@ test('a message goes as it is filed, all of a session\'s as its turn ends or it 
   assert.deepEqual(b.now(), [['a', 'k', 0, 'Two.'], ['b', 'x', 0, 'Else.']]);
   for (const kind of ['hook.PreToolUse', 'session.state']) { fill(); b.event(kind); assert.equal((b.now() as unknown[]).length, 3, kind); }
   for (const kind of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']) { fill(); b.event(kind); assert.deepEqual(b.now(), [['b', 'x', 0, 'Else.']], kind); }
+  fill();
+  for (const kind of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit']) { b.event(kind, 'a', { aside: true }); assert.equal((b.now() as unknown[]).length, 3, `${kind} of another conversation`); }
+  for (const id of ['m', 'k']) b.says('a', id, 0, '');
+  assert.deepEqual([b.now(), b.sent.length > 0], [[['b', 'x', 0, 'Else.']], true], 'its computer keeps it no more');
   b.bus.emit('session.removed', 'b');
   assert.deepEqual(b.now(), []);
 });

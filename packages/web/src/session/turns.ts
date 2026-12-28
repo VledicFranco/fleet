@@ -16,8 +16,8 @@ export type Turn =
   | { kind: 'told'; id: number; at: string; text: string | null; cut: boolean }
   /** `of`: the message it is, where its words came while it was written: it has their place, and began at `at`. */
   | { kind: 'answer'; id: number; at: string; text: string; cut: boolean; of?: string }
-  /** What it said between two steps, or (`live`) says now: the last of a turn becomes the answer, with the same `id`. `stopped`: nothing says that it ended there. `last`: of this turn no more is kept. */
-  | ({ kind: 'says'; id: number; at: string; text: string; live?: true; stopped?: true; last?: true } & WordsMarks)
+  /** What it said between two steps, or (`live`) says now: the last of a turn becomes the answer, with the same `id`. `last`: of this turn no more is kept. */
+  | ({ kind: 'says'; id: number; at: string; text: string; live?: true; last?: true } & WordsMarks)
   | Steps
   | { kind: 'error'; id: number; at: string; text: string };
 /** What it did one after another. `failed`, `denied`: the tool of each call of these that failed, or was not allowed, where it is not known which it was; `wide`: one in a row above may be meant too. `before`: of each that failed and is none of these. */
@@ -60,6 +60,7 @@ const isOpen = (c: Step): boolean => c.state === 'open' || c.state === 'maybe';
 
 /** What ends the turn that words belong to: they are its answer then, or filed. */
 const OVER: ReadonlySet<string> = new Set(['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']);
+const isOver = (e: FleetEvent): boolean => OVER.has(e.kind) && e.data?.aside !== true;
 const isHook = (e: FleetEvent): boolean => e.kind.startsWith('hook.') && e.kind !== WORDS_KEPT;
 /** What stands before the event at `place`, right behind the hook before it: Claude's words, or an answer that came with them. */
 interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' }> }
@@ -69,7 +70,11 @@ interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' 
  * `id` is one between that of the hook before it and the next, and the same while it is written, once it is filed and as the answer: nothing of it is drawn anew.
  */
 function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
-  const out: Placed[] = [], kept = new Set<unknown>(), taken = new Map<number, number>();
+  const out: Placed[] = [], taken = new Map<number, number>();
+  // One that went on after it was filed, under a prompt that was taken in the middle of it, is filed again, whole; one that turned out to be the answer is that alone.
+  const kept = new Map<unknown, FleetEvent>(), answers = new Set(all.filter((e) => e.kind === 'hook.Stop').map((e) => (e.data?.said as { id?: unknown } | undefined)?.id));
+  for (const e of all) if (e.kind === WORDS_KEPT) kept.set(e.data?.id, e);
+  const now = (id: unknown, at: string) => words.find((w) => w.id === id && w.at > at);
   const put = (from: number, turn: Placed['turn']) => {
     let k = from - 1;
     while (k >= 0 && !(isHook(all[k]) && (all[k].kind === 'hook.UserPromptSubmit' || all[k].at < turn.at))) k--;
@@ -78,16 +83,18 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   all.forEach((e, i) => {
     const d = e.data ?? {}, said = d.said as { id?: unknown; at?: unknown } | undefined, text = str(d.text);
     if (e.kind === WORDS_KEPT && text.trim()) {
-      kept.add(d.id);
-      put(i, { kind: 'says', id: e.id, at: str(d.at) || e.at, text, ...(d.cut === true && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true as const }), ...(d.last === true && { last: true as const }) });
+      const at = str(d.at) || e.at, whole = d.cut === true ? words.find((w) => w.id === d.id && w.text.startsWith(text)) : undefined;
+      if (kept.get(d.id) !== e || answers.has(d.id) || now(d.id, at)) return;
+      put(i, { kind: 'says', id: e.id, at, text: whole?.text ?? text, ...(d.cut === true && (!whole || whole.cut) && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true }), ...(d.last === true && { last: true as const }) });
     } else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) {
       const answer = { kind: 'answer' as const, id: e.id, at: e.at, text: str(d.lastMessage), cut: str(d.lastMessage).length >= REPLY_CAP };
       if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of: str(said?.id) }); else out.push({ place: i, turn: answer });
     }
   });
-  for (const { id, at, text, cut, lost } of words) {
-    if (kept.has(id) || all.some((e) => OVER.has(e.kind) && e.at >= at)) continue;
-    put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, text, live: true, ...(cut && { cut }), ...(lost && { lost }) });
+  for (const { id, at, text, cut, lost, stopped } of words) {
+    const was = kept.get(id);
+    if ((was && at <= (str(was.data?.at) || was.at)) || answers.has(id) || all.some((e) => isOver(e) && e.at >= at)) continue;
+    put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, text, live: true, ...(cut && { cut }), ...(lost && { lost }), ...(stopped && { stopped }) });
   }
   // Those between the same two hooks stand in the order they were said, and have a number each.
   for (const { turn } of out.sort((a, b) => a.place - b.place || (a.turn.at < b.turn.at ? -1 : a.turn.at > b.turn.at ? 1 : 0))) {

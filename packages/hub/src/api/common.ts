@@ -36,10 +36,12 @@ export function mustTakePrompt(hub: Hub, s: SessionInfo, by: Actor, hers: string
 /**
  * Events as `actor` may read them. A start in its own worktree that was refused for another is on record with the words
  * for the owner alone (git's own line, HttpError.forOwner; sessions.ts): anyone else reads that it failed (ADR-025).
- * What a worker's Claude wrote between two steps is for the owner's page alone (ADR-043).
+ * What a worker's Claude wrote between two steps is for the owner's page alone (ADR-043): a list with a limit leaves it out as it is read (`keptFrom`), or the limit would count it.
  */
 export const eventsFor = (actor: Actor, events: FleetEvent[]): FleetEvent[] => (actor === 'human' ? events : events.filter((e) => e.kind !== WORDS_KEPT).map((e) =>
   (e.kind === 'audit.spawn' && 'failed' in e.data ? { ...e, data: { ...e.data, failed: 'the reason is on the owner\'s page' } } : e)));
+
+export const keptFrom = (actor: Actor): string => (actor === 'human' ? '' : WORDS_KEPT);
 
 export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });
 

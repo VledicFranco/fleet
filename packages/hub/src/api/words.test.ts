@@ -20,6 +20,13 @@ test('a page that opens in the middle of a turn has the words so far; its sessio
     assert.deepEqual(JSON.parse(told.find((m) => m.includes('"t":"words"'))!), { t: 'words', said: [{ sessionId: id, said: [{ id: 'm', at, from: 0, text: 'Secret plan' }] }] });
     const read = async (path: string, headers: Record<string, string>) => { const r = await fetch(`http://${base}${path}`, { headers }); assert.equal(r.status, 200, path); return r.text(); };
     assert.match(await read(`/api/sessions/${id}/events`, { cookie }), /Filed plan/);
+    n.send({ t: 'event', event: { at, kind: 'hook.PreToolUse', sessionId: id, nodeId: 'n1', data: { tool: 'Read' } } });
+    for (let i = 0; i < 200; i++) n.send({ t: 'event', event: { at, kind: 'hook.MessageDisplay', sessionId: id, nodeId: 'n1', data: { id: `k${i}`, at, text: 'Filed plan' } } });
+    await n.heard();
+    const kinds = async (path: string, who: Record<string, string>) => (JSON.parse(await read(path, who)) as { events: Array<{ kind: string }> }).events.map((e) => e.kind);
+    assert.deepEqual([await kinds(`/api/sessions/${id}/events?limit=1`, { cookie }), await kinds(`/api/sessions/${id}/events?limit=1`, { authorization: `Bearer ${apiToken}` })], [['hook.MessageDisplay'], ['hook.PreToolUse']], 'she has as many as she asks for');
+    const [all, hers] = [await kinds('/api/fleet', { cookie }), await kinds('/api/fleet', { authorization: `Bearer ${apiToken}` })];
+    assert.deepEqual([hers.includes('hook.MessageDisplay'), hers.at(-1), all.at(-1)], [false, 'hook.PreToolUse', 'hook.MessageDisplay']);
     for (const path of [`/api/sessions/${id}/events`, `/api/sessions/${id}`, '/api/fleet', '/api/audit']) assert.doesNotMatch(await read(path, { authorization: `Bearer ${apiToken}` }), /Filed plan|Secret plan/, path);
   } finally { await w.done(); }
 });

@@ -7,30 +7,36 @@
 ## Context
 - A worker's page was made of hooks that said what it was told, what it did, and, once its turn had ended, what it answered. What Claude says between two steps stood in the terminal alone.
 - Claude Code 2.1.152 and later tell their words as they are drawn (`MessageDisplay`): whole lines, about a batch a paragraph, over HTTP, each waited for before it is drawn. Measured in
-  [`docs/spikes/tui-web/results/2026-12-27-message-display.md`](../spikes/tui-web/results/2026-12-27-message-display.md): the hook of the call that follows a sentence can come before that sentence.
+  [`docs/spikes/tui-web/results/2026-12-27-message-display.md`](../spikes/tui-web/results/2026-12-27-message-display.md): the hooks of the calls that follow a sentence can come before that sentence, by up to 582 ms, and `Stop` before the answer's last batch.
 - The page reads the newest 400 events of a session, and the hub keeps 100,000 of all. A batch for each paragraph would push real ones out of both.
 
 ## Decision
 1. **The source is that hook, for workers alone,** never the transcript (they are not parsed) nor the screen. The node answers it `{}` before it does anything with it, and Claude Code waits a second for it at the most. A Claude Code older than 2.1.152 is not asked.
 2. **Live words are a message and no event.** The node gathers them, sends what is new at most every 100 ms, and all of it again to a hub that welcomes it. The hub holds them in memory while the turn runs, for the pages.
-3. **What something of its turn came after is kept, once,** as an event of its own (`hook.MessageDisplay`): it is nowhere else. **The turn's last words are the answer,** which `Stop` brings: they are not kept twice, and `Stop` says which message they were, so the line on the page stays where it is.
-4. **A place is a time:** when its first batch came, or, where a call began less than 500 ms before, when that began. A model cannot have read what a call gave and answered that soon.
-5. **Lysica is given none of it,** live or kept: her routes leave it out, and it enters no memory and no digest. She can read a worker's screen, as before.
-6. **Each has its bound:** 16,000 characters of a message live and 4,000 kept, 8 messages of a session at once, 100 kept of a turn. Where one is reached the page says so.
+3. **What something of its turn came after is kept, once,** as an event of its own (`hook.MessageDisplay`): it is nowhere else. **The turn's last words are the answer,** which `Stop` brings. `Stop` says which message that is, by its words, so the line on the page stays where it is; where it had been kept already, the page shows the answer alone.
+4. **A place is a time:** when its first batch came, or when the first call began that has no words before it yet, as long as those calls are fresh: the last of them began a second ago at the most, and one is still under way or the last ended no more than 250 ms ago.
+   Claude says nothing new while its own calls are open, and needs a second to answer what they gave.
+5. **An end is not the last word.** For 2 s after `Stop`, a message that begins with words of its answer is that answer, and no new one.
+6. **Lysica is given none of it,** live or kept: her routes leave it out, and it enters no memory and no digest. She can read a worker's screen, as before.
+7. **Each has its bound:** 16,000 characters of a message live and 4,000 kept, 8 messages of a session at once, 100 kept of a turn. Where one is reached the page says so.
 
 ## Alternatives rejected
 - **An event for each batch:** the simplest, and a long answer would take a dozen of the 400 a page reads, to say what `Stop` says again.
 - **Nothing kept:** what Claude said between its steps would be gone with a reload, though it often holds why it did what it did.
-- **Order by arrival alone:** the two measured sentences would both have stood under the call that they announced.
+- **Order by arrival alone:** each measured sentence that a call followed would have stood under that call.
+- **A window of half a second from the call's start,** the first rule here: of three calls made together it put the sentence after the first. A longer one would take an answer that comes right behind a quick call for words from before it.
+- **Every open call, however long ago it began:** one that was refused never says that it ended, and the next sentence would stand above it.
 - **Order by what the hook names:** it names no call, and a call names no message.
 - **The transcript, or the terminal's screen:** the first is Claude Code's own file and has no fixed shape; the second is drawn for its width and forgets.
 - **A line of the terminal's kind beside the chat:** two renderings of one text.
 
 ## Consequences
-- Each paragraph waits for one request on the same computer. With a node that is gone the connection is refused at once; one that hangs costs a second a batch.
-- Words can still stand on the wrong side of a call: a line written between two calls of one message, one whose batch comes more than 500 ms after its call's hook, or one told while the node's clock is set back.
+- Each paragraph waits for one request on the same computer. With a node that is gone the connection is refused at once; one that hangs costs a second a batch, and the text is then drawn as it was. Both were measured: the screen says nothing of it, and `Stop` is not held up.
+- Words can still stand on the wrong side of a call: a line written between two calls of one message, which no hook tells from the calls beside it; one whose batch comes more than a second after its last call's hook, or more than 250 ms after such a call ended; one that is told while the node's clock is set back.
+- An answer that Claude Code told as two messages would have its first part twice. None was seen: two paragraphs were one message.
 - A node that is killed loses the words of the running message. One that is stopped files them.
-- A turn that is stopped tells nobody: its last words stay as written now until the next prompt, and are then kept, marked as perhaps cut short.
+- A turn that is stopped tells nobody. Once its screen shows it, its last words say that they may have been cut short; they are kept at the next prompt. In a window so low that the screen has no room for its spinner they can say so while Claude goes on, until the next batch.
+- A prompt that is taken in the middle of a message has what there was of it kept above; the message goes on, whole, below that prompt, and stands there alone.
 - The events of a turn grow by one for each time Claude speaks between steps, at most 100.
 - An older hub or node is asked for nothing new and sends nothing new: the page is as it was.
 

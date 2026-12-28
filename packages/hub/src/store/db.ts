@@ -99,12 +99,13 @@ export class Db {
     return oldest !== undefined && Number(oldest.id) > 1 && String(oldest.at) > at;
   }
 
-  recentEvents(limit = 200): FleetEvent[] {
-    return (this.db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit) as Row[]).map((r) => this.toEvent(r)).reverse();
+  recentEvents(limit = 200, without = ''): FleetEvent[] {
+    return (this.db.prepare('SELECT * FROM events WHERE kind != ? ORDER BY id DESC LIMIT ?').all(without, limit) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
-  sessionEvents(sessionId: string, limit = 100): FleetEvent[] {
-    return (this.db.prepare('SELECT * FROM events WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as Row[]).map((r) => this.toEvent(r)).reverse();
+  /** The newest of a session, `limit` at most, oldest first; none of the kind `without`. */
+  sessionEvents(sessionId: string, limit = 100, without = ''): FleetEvent[] {
+    return (this.db.prepare('SELECT * FROM events WHERE session_id = ? AND kind != ? ORDER BY id DESC LIMIT ?').all(sessionId, without, limit) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
   /** The newest events of one kind the log got after the one numbered `id`, `most` of them at most, oldest first. */

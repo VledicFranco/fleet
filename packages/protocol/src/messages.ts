@@ -98,7 +98,7 @@ export const NodeToHub = z.discriminatedUnion('t', [
    * (`from: 0`) after each welcome.
    */
   z.object({ t: z.literal('words'), sessionId: z.string(), said: z.array(z.object({
-    id: z.string().min(1).max(100), at: z.string().max(40), from: z.number().int().min(0), text: z.string().max(WORDS_LIVE), cut: z.boolean().optional(), lost: z.boolean().optional(),
+    id: z.string().min(1).max(100), at: z.string().max(40), from: z.number().int().min(0), text: z.string().max(WORDS_LIVE), cut: z.boolean().optional(), lost: z.boolean().optional(), stopped: z.boolean().optional(),
   })).min(1).max(WORDS_AT_ONCE) }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;

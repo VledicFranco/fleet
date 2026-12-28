@@ -199,7 +199,7 @@ async function runTurn(text) {
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
   const turn = crypto.randomUUID(), given = ANSWERS.find(([part]) => text.includes(part))?.[1], script = Array.isArray(given) ? given : null;
-  let answer;
+  let answer, late = null;
   if (r === 'interrupted') answer = '[interrupted]';
   else if (example !== null) answer = example;
   else if (plan) answer = await doPlan(plan[1]);
@@ -210,7 +210,7 @@ async function runTurn(text) {
   else if (browse) answer = await doBrowse(browse[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
-  else if (script) answer = await work(script, turn);
+  else if (script) ({ answer, late } = await work(script, turn));
   else answer = given ?? `Echo: ${text}`;
   S.busy = false;
   if (!opts.sealed && /\bthen offer$/.test(text)) S.offer = { sel: 0 };
@@ -226,6 +226,7 @@ async function runTurn(text) {
   S.turns++;
   render();
   await fireHook('Stop', { last_assistant_message: answer, stop_hook_active: false });
+  await late?.();
   await runStatusline();
   processQueue();
 }

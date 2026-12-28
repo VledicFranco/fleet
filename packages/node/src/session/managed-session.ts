@@ -427,6 +427,7 @@ export class ManagedSession {
     if (this.standsTimer) clearTimeout(this.standsTimer);
     this.standsTimer = again === null ? null : setTimeout(() => this.scheduleClassify(), again);
     if (this.untried && c.limit !== null) this.wentOnAfter(c.limit);
+    if (this.base.state === 'busy' && this.cut === null) this.words?.stopped(); // no hook tells of it
     const { patch: seen, limited } = screenOutcome(this.base, c, this.pastLimits);
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);

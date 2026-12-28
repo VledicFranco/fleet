@@ -339,6 +339,18 @@ test('what Claude writes is there as it comes, and is not read out until it is d
   await p.close();
 });
 
+test('words that were stopped half-way, which no event tells, say that they may have been cut short, and are not said as being written', async () => {
+  const says = (from: number, text: string, more: object = {}) => socket.says({ t: 'words', said: [{ sessionId: 's', said: [{ id: 'a', at: new Date(2000).toISOString(), from, text, ...more }] }] });
+  const p = await open(session({ state: 'busy' }), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' })]), drawn = () => [p.text('chat-stopped'), p.props('chat-says')['data-live'], p.props('chat-says')['aria-live']];
+  await says(0, 'Half');
+  assert.deepEqual(drawn(), [null, true, 'off']);
+  await says(4, '', { stopped: true });
+  assert.deepEqual(drawn(), ['It may have been cut short here.', undefined, undefined]);
+  await says(4, ' and on.');
+  assert.deepEqual(drawn(), [null, true, 'off']);
+  await p.close();
+});
+
 test('what is missing of the words between two steps is said beside them', async () => {
   const said = (id: number, more: object) => event(id, 'hook.MessageDisplay', { id: `m${id}`, at: '', text: 'Words.', ...more });
   for (const [more, mark, says] of [[{ cut: true }, 'chat-cut', /first 4,000 characters/], [{ lost: true }, 'chat-lost', /did not reach Fleet/], [{ stopped: true }, 'chat-stopped', /cut short/], [{ last: true }, 'chat-last', /keeps no more/]] as const) {

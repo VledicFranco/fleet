@@ -58,6 +58,8 @@ function Steps({ t, now }: { t: Run; now: boolean }) {
 }
 
 const Said = ({ at }: { at: string }) => <div className="chat-said"><time title={new Date(at).toLocaleString()}>{whenText(at)}</time></div>;
+/** An event keeps so much of what Claude says; the page has more of what it saw being written. */
+const capOf = (text: string): number => (text.length > REPLY_CAP ? WORDS_LIVE : REPLY_CAP);
 const Cut = ({ of, cap }: { of: string; cap: number }) => <p className="muted small" data-testid="chat-cut">… it goes on. Fleet keeps the first {cap.toLocaleString('en')} characters of {of}.</p>;
 
 /** Drawn again only when it, or the day, is another one (`today`: a time names its day once that is over). Its side says to the eye whose words they are, and its name to who hears it.
@@ -73,11 +75,11 @@ const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean;
     </div>
   );
   // While it is written nothing of it is read out. Once it is done it stands there anew, for whoever hears the page: all of it at once.
-  const writes = t.kind === 'says' && t.live === true;
+  const writes = t.kind === 'says' && t.live === true && !t.stopped;
   return (
     <div ref={own} className="chat-answer" role="group" aria-label="Claude" aria-live={writes ? 'off' : undefined} data-testid={t.kind === 'answer' ? 'chat-answer' : 'chat-says'} data-live={writes || undefined}>
       {dated && <Said at={t.at} />}
-      <div key={writes ? 'writes' : 'done'} className="rich"><Rich text={t.text} manifest={null} />{t.kind === 'says' ? <Marks t={t} /> : t.cut && <Cut of="an answer" cap={REPLY_CAP} />}</div>
+      <div key={writes ? 'writes' : 'done'} className="rich"><Rich text={t.text} manifest={null} />{t.kind === 'says' ? <Marks t={t} /> : t.cut && <Cut of="an answer" cap={capOf(t.text)} />}</div>
     </div>
   );
 });
@@ -85,7 +87,7 @@ const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean;
 function Marks({ t }: { t: Extract<Turn, { kind: 'says' }> }) {
   return (
     <>
-      {t.cut && (t.live ? <p className="muted small" data-testid="chat-cut">… it goes on. Fleet shows the first {WORDS_LIVE.toLocaleString('en')} characters while Claude writes.</p> : <Cut of="what Claude says between two steps" cap={REPLY_CAP} />)}
+      {t.cut && (t.live ? <p className="muted small" data-testid="chat-cut">… it goes on. Fleet shows the first {WORDS_LIVE.toLocaleString('en')} characters while Claude writes.</p> : <Cut of="what Claude says between two steps" cap={capOf(t.text)} />)}
       {t.lost && <p className="muted small" data-testid="chat-lost">Some of these words did not reach Fleet.</p>}
       {t.stopped && <p className="muted small" data-testid="chat-stopped">It may have been cut short here.</p>}
       {t.last && <p className="muted small" data-testid="chat-last">Fleet keeps no more of what Claude says between the steps of this turn.</p>}

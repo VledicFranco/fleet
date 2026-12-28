@@ -27,22 +27,28 @@ test('an answer is told a paragraph at a time, a code block in one piece, before
   } finally { await s.kill(); }
 });
 
-test('a turn step by step: words between its calls, a call told before the words that precede it, a wait for a file, and Esc, which no hook tells', async () => {
-  const { s, cwd } = session('steps', { work: ['say Look.', 'use Read', 'say Write.', 'early Bash', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
+test('a turn step by step: words between its calls, calls told before the words that precede them, a wait for a file, and Esc, which no hook tells', async () => {
+  const { s, cwd } = session('steps', { crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
   try {
     await s.waitFor(MAIN);
     await s.type('work');
     await s.type('\r');
     await waitHook('steps', 'MessageDisplay', 3);
-    assert.deepEqual(order('steps'), ['MessageDisplay Look.', 'PreToolUse Read', 'PostToolUse Read', 'PreToolUse Bash', 'MessageDisplay Write.', 'PostToolUse Bash', 'MessageDisplay Half']);
+    assert.deepEqual(order('steps'), ['MessageDisplay Look.', 'PreToolUse Read', 'PostToolUse Read', 'PreToolUse Bash', 'PreToolUse Edit', 'MessageDisplay Write.', 'PostToolUse Bash', 'PostToolUse Edit', 'MessageDisplay Half']);
     fs.writeFileSync(path.join(cwd, 'go'), '');
     assert.equal((await waitHook('steps', 'Stop'))[0].body.last_assistant_message, 'Half and half.');
-    await s.type('stay');
+    const ids = (kind: string) => hooksFor('steps', kind).map((h) => h.body.tool_use_id);
+    assert.deepEqual([new Set(ids('PreToolUse')).size, ids('PostToolUse')], [3, ids('PreToolUse')], 'the end of a call names it');
+    await s.type('crossed');
     await s.type('\r');
     await waitHook('steps', 'MessageDisplay', 5);
+    assert.deepEqual(order('steps').slice(-2), ['Stop Done.', 'MessageDisplay Done.'], 'its last words can come after the end');
+    await s.type('stay');
+    await s.type('\r');
+    await waitHook('steps', 'MessageDisplay', 6);
     await s.type('\x1b');
     await s.waitFor(/Interrupted/);
     await s.waitFor(MAIN);
-    assert.equal(hooksFor('steps', 'Stop').length, 1);
+    assert.equal(hooksFor('steps', 'Stop').length, 2);
   } finally { await s.kill(); }
 });

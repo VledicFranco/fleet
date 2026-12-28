@@ -1,6 +1,6 @@
 // What Claude writes in a worker's running turn (ADR-043), gathered from Claude Code's MessageDisplay hook, which brings whole lines as they are drawn. While a message is
 // written it goes to the hub as it comes, for the pages alone. A message that something of its turn came after is filed once, as an event; the turn's last one is the answer,
-// which the Stop hook brings whole, and is not filed. Nothing of it is written on this computer's disk, but for an event that waits for the hub (link/outbox.ts).
+// which the Stop hook brings whole. Nothing of it is written on this computer's disk, but for an event that waits for the hub (link/outbox.ts).
 import { WORDS_AT_ONCE, WORDS_LIVE, type MoreWords, type Words as Said } from '@fleet/protocol';
 import { conversationId } from '@fleet/claude';
 
@@ -9,17 +9,23 @@ export const KEPT_CHARS = 4000;
 /** So many of one turn are filed; the last of them says so. A turn says little between its steps: one that says more would crowd the rest out of the hub's log. */
 export const KEPT_OF_TURN = 100;
 /**
- * A call's hook and the words before it are two requests, and either can come first (the call's came 3 and 18 ms before them: docs/spikes/tui-web/results/2026-12-27-message-display.md).
- * Words that begin this soon after a call began stand before it: what Claude says of a call comes after the call has run and a model has read what it gave. A line it writes between
- * two calls of one message, or words that come later than this, would stand on the wrong side.
+ * A call's hook and the words before it are requests of their own, and the calls' often come first: of three made together, told within 568 ms, the sentence before them came 14 ms after
+ * the last (docs/spikes/tui-web/results/2026-12-27-message-display.md). So words stand before all the calls that have none before them yet, as long as the last of these is fresh: it
+ * began this short a time ago. Claude says nothing new while its calls are open; but one that was refused never says that it ended, so that alone does not decide.
  */
-export const TIE_MS = 500;
+export const FRESH_MS = 1000;
+/** Where each of them had ended, the last of them this short a time ago: later words are about what they gave. (The words before a quick call came 45 ms after its end; new ones a second after, at the soonest.) */
+export const ENDED_MS = 250;
+/** Claude Code tells the end of a turn without waiting for the last words of its answer: those come at most this much later. */
+export const CROSS_MS = 2000;
 /** What comes within this goes to the hub together. */
 export const TOGETHER_MS = 100;
 /** Stands where words were lost. */
 const HOLE = '\n\n…\n\n';
 
 interface Message extends Said {
+  /** When its first batch came: `at`, but for one that stands before a call that was told sooner. */
+  came: string;
   /** The number of the batch that comes next, and whether the last one came. */
   next: number;
   final: boolean;
@@ -28,6 +34,8 @@ interface Message extends Said {
   /** How much of it the hub was sent. */
   sent: number;
 }
+
+interface Call { id: string; began: number; ended: number | null }
 
 export interface WordsHost {
   /** The hub on the link shows them (its welcome says `words`): no other is sent any, live or filed. */
@@ -39,15 +47,31 @@ export interface WordsHost {
   conversation(): string;
 }
 
+/** What the event of another hook says beside its own. `said`: the message its answer is, and that one's place. `aside`: it is of another conversation, and ends no turn of this one. */
+export interface Beside { said?: { id: string; at: string }; aside?: true }
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const plain = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const plain = (s: string): string => s.replace(/\s+/g, ' ').trim(), letters = (s: string): string => s.replace(/[^\p{L}\p{N}]+/gu, '');
+/** The two come by two hooks: only their letters and digits count, where there are any. */
+const alike = (part: string): ((s: string) => string) => (letters(part) ? letters : plain);
+const holds = (answer: string, part: string): boolean => { const by = alike(part); return by(answer).includes(by(part)); };
+const same = (answer: string, text: string): boolean => { const by = alike(text); return by(answer) === by(text); };
 
 export class Words {
-  /** Those of the turn that are neither filed nor the answer yet, the oldest first. */
-  private open: Message[] = [];
-  /** When the calls of the last moment began, the oldest first. */
-  private calls: number[] = [];
-  private filed = 0;
+  /** The one that is neither filed nor the answer yet. */
+  private now: Message | null = null;
+  /** The calls with no words before them yet, each soon after the one before it. */
+  private calls: Call[] = [];
+  /** Words came, and no call since: the next has its words. */
+  private spoke = false;
+  /** Those of this turn that were filed: one of them may turn out to be its answer. */
+  private filed: Message[] = [];
+  /** How many of this turn were. */
+  private kept = 0;
+  /** The one a prompt was taken in the middle of: it was filed as far as it was, and may go on. */
+  private halved: Message | null = null;
+  /** What the last turn answered, and when it ended. */
+  private answered: { text: string; at: number } | null = null;
   /** The last that were closed: a batch of theirs that comes after all begins no message. */
   private closed: string[] = [];
   private timer: NodeJS.Timeout | null = null;
@@ -59,14 +83,17 @@ export class Words {
   took(p: Record<string, unknown>, now = Date.now()): boolean {
     if (p.hook_event_name !== 'MessageDisplay') return false;
     const id = str(p.message_id), index = Number(p.index);
-    if (!id || id.length > 100 || !Number.isInteger(index) || index < 0 || this.closed.includes(id) || !this.own(p)) return true;
-    let m = this.open.find((x) => x.id === id);
-    if (!m) {
-      for (const x of [...this.open]) this.file(x);
-      const call = this.calls.find((t) => now - t <= TIE_MS && t <= now);
-      m = { id, at: new Date(call ?? now).toISOString(), text: '', next: 0, final: false, followed: call !== undefined, sent: 0 };
-      this.open.push(m);
+    if (!id || id.length > 100 || !Number.isInteger(index) || index < 0 || !this.own(p)) return true;
+    if (this.now?.id !== id) {
+      if (this.halved?.id === id && !this.now) this.goOn(this.halved, now);
+      else if (this.closed.includes(id) || this.ofTheAnswer(id, str(p.delta), now)) return true;
+      else {
+        if (this.now) this.file(this.now);
+        const call = this.callAfter(now), came = new Date(now).toISOString();
+        this.now = { id, at: call === undefined ? came : new Date(call).toISOString(), came, text: '', next: 0, final: false, followed: call !== undefined, sent: 0 };
+      }
     }
+    const m = this.now!;
     // Claude Code waits for each batch's answer before it sends the next: one that was passed over does not come any more.
     if (index < m.next || m.final) return true;
     const text = `${index > m.next ? HOLE : ''}${str(p.delta)}`;
@@ -75,42 +102,95 @@ export class Words {
     m.text = (m.text + text).slice(0, WORDS_LIVE);
     m.next = index + 1;
     m.final = p.final === true;
+    delete m.stopped;
     if (m.final && m.followed) this.file(m); else this.soon();
     return true;
   }
 
-  /** What another hook means for them, before it is told itself. For one that ends a turn with an answer: which of them that is, and its place. */
-  before(p: Record<string, unknown>, now = Date.now()): { said?: { id: string; at: string } } {
-    if (!this.own(p)) return {};
-    const name = p.hook_event_name;
+  /** What another hook means for them, before it is told itself, and what its event says of them. */
+  before(p: Record<string, unknown>, now = Date.now()): Beside {
+    const name = p.hook_event_name, ends = name === 'Stop' || name === 'StopFailure' || name === 'UserPromptSubmit';
+    if (!this.own(p)) return ends ? { aside: true } : {};
     if (name === 'PreToolUse') {
-      this.calls = [...this.calls.filter((t) => now - t <= TIE_MS), now].slice(-KEPT_OF_TURN);
-      for (const m of [...this.open]) { m.followed = true; if (m.final) this.file(m); }
-    } else if (name === 'Stop') {
-      const answer = plain(str(p.last_assistant_message)), last = answer ? this.open.findLast((m) => m.text.trim()) : undefined;
-      // The page has all of it that was written before it hears that the turn is over: the event brings only its beginning.
-      this.send();
-      // One before the last that the answer holds too is a part of it.
-      if (last) for (const m of [...this.open]) if (m === last || m.text.split(HOLE).every((x) => answer.includes(plain(x)))) this.close(m);
+      if (this.calls.length && now - this.calls.at(-1)!.began > FRESH_MS) this.calls = [];
+      if (!this.spoke) this.calls = [...this.calls, { id: str(p.tool_use_id), began: now, ended: null }].slice(0, KEPT_OF_TURN);
+      this.spoke = false;
+      if (this.now) { this.now.followed = true; if (this.now.final) this.file(this.now); }
+    } else if (name === 'PostToolUse' || name === 'PostToolUseFailure') {
+      for (const c of this.calls) if (c.id === str(p.tool_use_id)) c.ended = now;
+    } else if (name === 'Stop') return this.answer(str(p.last_assistant_message), now);
+    else if (name === 'UserPromptSubmit') {
+      const m = this.now;
       this.over();
-      return last && this.host.read() ? { said: { id: last.id, at: last.at } } : {};
-    } else if (name === 'StopFailure' || name === 'UserPromptSubmit' || name === 'SessionEnd') this.over();
+      this.halved = m && !m.final ? m : null;
+    } else if (ends || name === 'SessionEnd') this.over();
     return {};
   }
 
-  /** The turn is over, or its claude: what it had said of it and no answer holds is filed as it stands. */
+  /** The turn is over, or its claude: what it had said of it and is no answer is filed as it stands. */
   over(): void {
-    for (const m of [...this.open]) this.file(m);
+    if (this.now) this.file(this.now);
     this.calls = [];
-    this.filed = 0;
+    this.spoke = false;
+    this.filed = [];
+    this.kept = 0;
+    this.halved = this.answered = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
   /** Another hub, or the same one anew, has none of it: all there is goes again. */
   again(): void {
-    for (const m of this.open) m.sent = 0;
+    if (this.now) this.now.sent = 0;
     this.send();
+  }
+
+  /** Somebody stopped the turn, as the screen shows: no hook says so. What was being written stands as it is, and says that it may have been cut short. */
+  stopped(): void {
+    const m = this.now;
+    if (!m || m.final || m.stopped) return;
+    m.stopped = true;
+    this.send(true);
+  }
+
+  /** A turn ended with `text`: the message that is, by its words, or none (they may not have come yet: `ofTheAnswer`). Its place is where it was said, whatever call seemed to come after it. */
+  private answer(text: string, now: number): Beside {
+    // (One that a call was told after, and whose last batch never came, is a sentence from before that call, though the answer may say it again.)
+    const m = this.now, isIt = m !== null && m.text.trim() !== '' && text !== '' && m.text.split(HOLE).every((x) => holds(text, x)) && (!m.followed || m.at !== m.came || same(text, m.text));
+    // The page has all of it that was written before it hears that the turn is over: the event brings only its beginning.
+    this.send();
+    const last = isIt ? m : this.filed.findLast((x) => x.final && !x.cut && same(text, x.text));
+    if (isIt) this.close(m);
+    this.over();
+    if (text) this.answered = { text, at: now };
+    return last && this.host.read() ? { said: { id: last.id, at: last.came } } : {};
+  }
+
+  /** Whether words that begin now are the last of a turn that was told as over: its answer has them. */
+  private ofTheAnswer(id: string, delta: string, now: number): boolean {
+    const a = this.answered;
+    if (!a || now - a.at > CROSS_MS || !holds(a.text, delta)) return false;
+    this.closed = [...this.closed, id].slice(-WORDS_AT_ONCE);
+    return true;
+  }
+
+  /** The one that a prompt was taken in the middle of goes on under that prompt, whole. */
+  private goOn(m: Message, now: number): void {
+    this.halved = null;
+    this.closed = this.closed.filter((x) => x !== m.id);
+    m.at = m.came = new Date(now).toISOString();
+    m.sent = 0;
+    m.followed = false;
+    this.spoke = true;
+    this.now = m;
+  }
+
+  /** When the call that words which begin now stand before began. Undefined: they are about what the last calls gave, or no call was told yet. */
+  private callAfter(now: number): number | undefined {
+    const { calls } = this, last = calls.at(-1), ended = Math.max(...calls.map((c) => c.ended ?? now));
+    this.calls = [];
+    this.spoke = !last || now < last.began || now - last.began > FRESH_MS || now - ended > ENDED_MS;
+    return this.spoke ? undefined : calls[0].began;
   }
 
   private own(p: Record<string, unknown>): boolean {
@@ -119,15 +199,17 @@ export class Words {
   }
 
   private close(m: Message): void {
-    this.open = this.open.filter((x) => x !== m);
+    if (this.now === m) this.now = null;
     this.closed = [...this.closed, m.id].slice(-WORDS_AT_ONCE);
   }
 
   private file(m: Message): void {
     this.close(m);
-    if (!m.text.trim() || this.filed >= KEPT_OF_TURN || !this.host.read()) return;
-    this.filed++;
-    this.host.file({ id: m.id, at: m.at, text: m.text.slice(0, KEPT_CHARS), ...(m.cut || m.text.length > KEPT_CHARS ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}), ...(m.final ? {} : { stopped: true }), ...(this.filed === KEPT_OF_TURN ? { last: true } : {}) });
+    if (!m.text.trim() || !this.host.read()) return;
+    if (this.kept >= KEPT_OF_TURN) { if (m.sent) this.host.live([{ id: m.id, at: m.at, from: 0, text: '' }]); return; } // (nobody keeps it: no page shows it any more)
+    this.kept++;
+    this.filed = [...this.filed, m].slice(-WORDS_AT_ONCE);
+    this.host.file({ id: m.id, at: m.at, text: m.text.slice(0, KEPT_CHARS), ...(m.cut || m.text.length > KEPT_CHARS ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}), ...(m.final ? {} : { stopped: true }), ...(this.kept === KEPT_OF_TURN ? { last: true } : {}) });
   }
 
   private soon(): void {
@@ -136,13 +218,14 @@ export class Words {
     else this.timer ??= setTimeout(() => this.send(), wait);
   }
 
-  private send(): void {
+  /** What is new of it. `anyway`: also where only its marks are. */
+  private send(anyway = false): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const more = this.open.filter((m) => m.text.trim() && m.text.length > m.sent);
-    if (!more.length || !this.host.read()) return;
+    const m = this.now;
+    if (!m?.text.trim() || (m.text.length === m.sent && !anyway) || !this.host.read()) return;
     this.lastSent = Date.now();
-    this.host.live(more.map((m) => ({ id: m.id, at: m.at, from: m.sent, text: m.text.slice(m.sent), ...(m.cut ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}) })));
-    for (const m of more) m.sent = m.text.length;
+    this.host.live([{ id: m.id, at: m.at, from: m.sent, text: m.text.slice(m.sent), ...(m.cut ? { cut: true } : {}), ...(m.lost ? { lost: true } : {}), ...(m.stopped ? { stopped: true } : {}) }]);
+    m.sent = m.text.length;
   }
 }

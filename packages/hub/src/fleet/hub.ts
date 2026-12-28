@@ -165,12 +165,12 @@ export class Hub {
   }
 
   // ================================================================== state, events, audit
-  state(): FleetState {
+  state(without = ''): FleetState {
     return {
       nodes: [...this.nodes.values()],
       accounts: [...this.accounts.values()],
       sessions: [...this.sessions.values()],
-      events: this.db.recentEvents(200),
+      events: this.db.recentEvents(200, without),
       suggestions: this.db.pendingSuggestions(),
       domains: this.domains.brief(),
       hub: this.releases.info(),

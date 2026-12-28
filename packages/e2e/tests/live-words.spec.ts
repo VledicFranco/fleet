@@ -11,10 +11,12 @@ import { login, picture } from '../src/ui.ts';
 const LOOK = 'I read how the calendar draws a week first.', FIX = 'The week starts on the wrong day in **one** place:\n\n```ts\nconst first = 0;\n```\n\nI change it there.';
 const [DONE, MORE] = ['## The week starts on Monday\n\n- `calendar.ts` holds the first day once.\n- The month view reads it from there.\n\n', 'Its test covers both views.'];
 const long = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} of a long answer, with enough words to fill more than one line on a phone.`).join('\n\n');
-/** Each turn: said, a call whose hook comes before the words that precede it, and an answer that waits half-way for a file of the test's. */
+/** Each turn: said, calls whose hooks come before the words that precede them, and an answer that waits half-way for a file of the test's. */
 const ANSWERS = {
-  'fix the week': [`say ${LOOK}`, 'use Read', `say ${FIX}`, 'early Edit', `write ${DONE}`, 'wait week.go', `say ${MORE}`],
+  'fix the week': [`say ${LOOK}`, 'use Read', `say ${FIX}`, 'early Edit Bash', `write ${DONE}`, 'wait week.go', `say ${MORE}`],
   'write at length': [`write ${long(40)}\n\n`, 'wait long.go', `write ${long(40)}\n\n`, 'wait end.go', 'say The end.'],
+  'answer at once': ['use Read', 'say Done at once.'],
+  'answer across': ['use Read', 'cross Done across the end.'],
   'be stopped': ['say First this.', 'use Read', 'write And half a thought\n', 'wait never.go'],
 };
 
@@ -91,6 +93,21 @@ test('who is at the foot follows what is written; who reads further up stays, an
   await expect(page.getByTestId('chat-new')).toHaveCount(0);
 });
 
+test('an answer that comes right behind a call, or after the end of its turn was told, stands once, below that call, also over the next prompt and a reload', async ({ page }) => {
+  const s = await worker('crossed');
+  await open(page, s);
+  const turns: string[] = [];
+  for (const [text, answer] of [['answer at once', 'Done at once.'], ['answer across', 'Done across the end.'], ['hello', 'Echo: hello']]) {
+    await prompt(s, text);
+    turns.push('told', ...(text === 'hello' ? [] : ['steps']), 'answer');
+    await expect(page.getByTestId('chat-answer').last()).toContainText(answer);
+    await expect.poll(async () => (await fleet.session('crossed')).state).toBe('idle');
+    await expect.poll(() => lines(page)).toEqual(turns);
+  }
+  await page.reload();
+  await expect.poll(() => lines(page)).toEqual(turns);
+});
+
 test('the hub goes and comes back in the middle of a turn, with a sentence said meanwhile: nothing is lost and nothing stands twice', async ({ page }) => {
   const s = await worker('hub-gone'), before = stops();
   await open(page, s);
@@ -104,17 +121,21 @@ test('the hub goes and comes back in the middle of a turn, with a sentence said 
   for (const words of [LOOK, 'holds the first day once', MORE]) await expect(page.getByTestId('chat').getByText(words), words).toHaveCount(1);
 });
 
-test('a turn that is stopped half-way keeps its words, and says over the next prompt that they may have been cut short; also over a hub that started anew', async ({ page }) => {
+test('a turn that is stopped half-way keeps its words, and says at once and over the next prompt that they may have been cut short; also over a hub that started anew', async ({ page }) => {
   const s = await worker('stopped');
   await open(page, s);
-  await prompt(s, 'be stopped');
+  await prompt(s, 'be stopped then offer');
   await expect.poll(() => lines(page)).toEqual(['told', 'says', 'steps', 'says now']);
   await fleet.stopHub();
   await fleet.startHub();
   await page.reload();
   await expect.poll(() => lines(page), 'the node says them again').toEqual(['told', 'says', 'steps', 'says now']);
   await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
-  await fleet.shows(s.id, 'Interrupted'); // (no hook says so: its session counts as busy until the next prompt)
+  await expect(page.getByTestId('chat-stopped'), 'its screen says so, no hook does').toHaveText('It may have been cut short here.');
+  await expect.poll(async () => (await fleet.session('stopped')).state, 'an offer of Claude Code\'s own came over the prompt box').toBe('gate');
+  expect(await lines(page)).toEqual(['told', 'says', 'steps', 'says']);
+  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
+  await expect.poll(async () => (await fleet.session('stopped')).state).not.toBe('gate');
   await prompt(s, 'hello');
   await expect(page.getByTestId('chat-answer')).toContainText('Echo: hello');
   await expect(page.getByTestId('chat-stopped')).toHaveCount(1);

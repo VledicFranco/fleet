@@ -25,6 +25,11 @@ test('only the session whose words came is told as changed; what comes again aft
   says('a', 'n', 0, 'Three.');
   event('a', 'hook.MessageDisplay', { id: 'm' });
   assert.deepEqual(texts('a'), ['Three.']);
+  event('a', 'hook.MessageDisplay', { id: 'n', cut: true });
+  event('a', 'hook.UserPromptSubmit', { aside: true });
+  assert.deepEqual(texts('a'), ['Three.'], 'of a long one the event has the beginning alone, and a prompt of another conversation ends no turn');
+  for (let i = 0; i < 20; i++) says('a', `x${i}`, 0, 'x');
+  assert.equal(texts('a')[0], 'Three.');
   event('a', 'hook.UserPromptSubmit');
   assert.deepEqual([texts('a'), texts('b')], [[], ['Else.']]);
   c.heard({ t: 'fleet', sessions: [{ id: 'a' }] } as unknown as HubToBrowser);

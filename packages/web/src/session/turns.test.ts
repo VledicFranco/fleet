@@ -179,6 +179,29 @@ test('words of a turn that is over are not said now; those of one that was stopp
   assert.equal(turns[1].kind === 'says' && turns[1].stopped, true);
 });
 
+test('the end of a turn of another conversation, which its claude tells too, ends none of the words of this one', () => {
+  for (const end of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit']) assert.ok(row(turnsFrom([on(0, told('go')), on(2000, ev(end, { aside: true }))], '', [live(1000, 'a', 'Mine')])).includes('says now: Mine'), end);
+});
+
+test('an answer that was filed as a sentence before a call stands once, after that call', () => {
+  const all = [on(0, told('go')), on(1000, pre('Read')), on(1020, post('Read')), on(1100, kept(1000, 'a', 'Done.')), on(1105, ev('hook.Stop', { lastMessage: 'Done.', said: { id: 'a', at: iso(1100) } }))];
+  for (const words of [[], [live(1000, 'a', 'Done.')]]) assert.deepEqual(row(turnsFrom(all, '', words)), ['told: go', 'Read', 'answer: Done.']);
+});
+
+test('a message that a prompt was taken in the middle of stands once: as far as it was, then whole under that prompt', () => {
+  const half = [on(0, told('go')), on(1500, kept(1000, 'a', 'Half', { stopped: true })), on(1500, told('also'))], whole = live(2000, 'a', 'Half and the rest.');
+  assert.deepEqual(row(turnsFrom(half, '', [live(1000, 'a', 'Half')])), ['told: go', 'says: Half', 'told: also']);
+  assert.deepEqual(row(turnsFrom(half, '', [whole])), ['told: go', 'told: also', 'says now: Half and the rest.']);
+  for (const words of [[whole], []]) assert.deepEqual(row(turnsFrom([...half, on(2500, kept(2000, 'a', 'Half and the rest.')), on(2500, pre('Read'))], '', words)), ['told: go', 'told: also', 'says: Half and the rest.', 'Read']);
+  assert.deepEqual(row(turnsFrom([...half, on(2005, ev('hook.Stop', { lastMessage: 'Half and the rest.', said: { id: 'a', at: iso(2000) } }))], '', [whole])), ['told: go', 'told: also', 'answer: Half and the rest.']);
+});
+
+test('a long sentence between two steps stays as long as it was read while it was written; a page that did not see that has its beginning, and says so', () => {
+  const text = 'word '.repeat(1800), all = [on(0, told('go')), on(1005, kept(1000, 'a', text.slice(0, 4000), { cut: true })), on(1005, pre('Read'))];
+  const says = (words: Array<ReturnType<typeof live> & { cut?: boolean }>) => { const t = turnsFrom(all, '', words)[1]; return t.kind === 'says' && [t.text.length, t.cut ?? false, t.live ?? false]; };
+  assert.deepEqual([says([live(1000, 'a', text)]), says([{ ...live(1000, 'a', text), cut: true }]), says([]), says([live(1000, 'a', 'other words')])], [[9000, false, false], [9000, true, false], [4000, true, false], [4000, true, false]]);
+});
+
 test('two that were said between the same two hooks stand in their order; words never stand before their own prompt', () => {
   const all = [on(0, told('one')), on(500, stop('Yes.')), on(1000, told('go'))];
   assert.deepEqual(row(turnsFrom([...all, on(2000, kept(1500, 'b', 'Second.')), on(2001, kept(1200, 'a', 'First.'))])), ['told: one', 'answer: Yes.', 'told: go', 'says: First.', 'says: Second.']);
