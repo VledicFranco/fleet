@@ -108,6 +108,33 @@ test('a page opened for what only its terminal can answer is on its terminal, al
   await ctx.close();
 });
 
+test('on a phone the keys and the prompt box lie over nothing of a browser the owner drives, and stay at the screen\'s foot while they only look', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
+  try {
+    await login(page, fleet);
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.locator('.arriving')).toHaveCount(0);
+    await page.getByTestId('view-browser').tap();
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    /** With the page at its top: whether the prompt box stands at the screen's foot, whole, and how many px of the view (its picture, the line that types into the page) it lies over. */
+    const foot = () => view.evaluate((v) => {
+      for (let e = v.parentElement; e; e = e.parentElement) e.scrollTop = 0;
+      const [f, all] = [document.querySelector('.session-foot')!.getBoundingClientRect(), v.getBoundingClientRect()];
+      return { atFoot: f.top < innerHeight && f.bottom <= innerHeight + 12, over: Math.max(0, Math.round(Math.min(f.bottom, all.bottom) - Math.max(f.top, all.top))) };
+    });
+    expect((await foot()).atFoot, 'looking: the prompt box stays in sight').toBe(true);
+    // Driving, their hands are on the watched page (seen on a phone this low, with the box at the screen's foot: the line that types into the page was under it, whole).
+    await view.getByTestId('view-take-over').tap();
+    await expect(view).toHaveAttribute('data-phase', 'held');
+    await expect(view.getByPlaceholder('Type into the page')).toBeVisible();
+    expect((await foot()).over, 'driving: how many px of the view the prompt box lies over').toBe(0);
+    await view.getByTestId('view-hand-back').tap();
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    expect((await foot()).atFoot, 'handed back: in sight again').toBe(true);
+    await expect.poll(async () => (await fleet.session('shop')).browsing?.held, { message: 'the hub has it back before the next journey' }).toBe(false);
+  } finally { await ctx.close(); }
+});
+
 test('on a phone a question that comes while the browser stands there is in sight over it and answered there; as the browser closes by itself the view under it is there again, and so is the keyboard', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage();
   await login(page, fleet);

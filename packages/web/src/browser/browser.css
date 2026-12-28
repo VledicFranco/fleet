@@ -97,6 +97,10 @@
   /* One at a time: the picture in the place of the conversation or the terminal, over the keys and the prompt box, which stay. */
   .session-main.with-browser > .bv { order: -1; }
   .session-main.with-browser .session-term > :is(.term-pane, .chat) { display: none; }
+  /* While the owner drives, their hands are on the watched page: the keys and the prompt box wait in their own place under the view and
+     lie over nothing of it. At the screen's foot they covered the line that types into the page on a phone up to about 700 px high, with
+     nothing to say it was there. Nothing moves by it: they only leave the foot of the screen, and are back there as it is handed back. */
+  .session-main.with-browser:has(> .bv-driving) .session-foot { position: static; }
   /* The page's switch is the way back: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
   .bv-size, .bv-close { display: none; }
 }
