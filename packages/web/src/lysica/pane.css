@@ -121,6 +121,9 @@
   .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
   [data-short] .lys-inputrow textarea { max-height: min(120px, 100vh - 210px); max-height: min(120px, 100dvh - 210px); }
   [data-short] .lys:has(.lys-gate, .lys-composer > .error) .lys-said { display: none; }
+  /* What she asks keeps its yes and its no whole in sight, under a line of it: less air, and of a question of Claude's own not what its two buttons do. */
+  .lys-ask { max-height: 66%; gap: 6px; padding-block: 8px; }
+  .lys-ask > .small { display: none; }
 }
 @media (max-height: 640px) {
   /* Under a note, why words came back stands in the place of her words: what waits keeps its room over her line. */

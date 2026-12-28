@@ -338,7 +338,7 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   await ctx.close();
 });
 
-test('in the opened tray every word of what is asked ends inside its card: a permission\'s, which go on under the card\'s arrow, and those of a question of Claude\'s own', async ({ browser }) => {
+test('in the opened tray every word of what is asked ends inside its card: a permission\'s, which go on under the card\'s arrow, and those of a question of Claude\'s own, whose two buttons are in sight as the tray opens', async ({ browser }) => {
   const s = await fleet.readyWorker('alpha', 'supplier'), at = new Date().toISOString();
   const summary = 'Which supplier shall the shop use from now on, when the old one raises what it asks for by a tenth in the new year? It decides what the prices are read from.\n1. The one we have, at the higher price\n2. The cheaper one, which delivers a day later\n3. Both, each for what it does best';
   const out: string[] = [];
@@ -360,7 +360,8 @@ test('in the opened tray every word of what is asked ends inside its card: a per
       await expect(page.getByTestId('needs-you')).toBeVisible();
       if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
       await expect(card.getByTestId(has)).toBeAttached();
-      const words = card.locator('.asked-for');
+      const words = card.locator('.asked-for'), list = (await page.getByTestId('needs-you').locator('.tray-list').boundingBox())!, last = (await card.getByTestId(has).boundingBox())!;
+      if (tool === 'AskUserQuestion' && last.y + last.height > list.y + list.height) out.push(`${width}x${height}: «Dismiss the question» ends ${Math.round(last.y + last.height - list.y - list.height)} px under what is in sight`);
       await words.scrollIntoViewIfNeeded();
       const past = await words.evaluate((e) => {
         const all = document.createRange(), card = e.closest('.decision')!.getBoundingClientRect(), list = e.closest('.tray-list')!.getBoundingClientRect();

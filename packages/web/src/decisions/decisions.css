@@ -31,6 +31,8 @@
 .tray.open .decision:has(> .decision-go) .asked-for { margin-right: -36px; }
 .tray .asked-lines:not(.open) { max-height: max(1.5lh + 1px, 100vh - 400px); max-height: max(1.5lh + 1px, 100dvh - 400px); }
 .tray-sheet .asked-lines:not(.open) { max-height: max(1.5lh + 1px, min(62vh, 62dvh) - 245px); }
+/* Of a question of Claude's own that is a line more: what its two buttons do is longer. */
+.tray-sheet.open .decision-permission:not(:has(> .decision-go)) .asked-lines:not(.open) { max-height: max(1.5lh + 1px, min(62vh, 62dvh) - 284px); }
 /* A rule is offered: nothing waits for it, so nothing of it is amber. On a phone's closed sheet its words have the room. */
 .tray-head:has(.tray-calm) { color: var(--muted); }
 .tray-rule { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -106,6 +108,8 @@
    list is scrolled: Decisions.tsx), and lies over none of the others. Opened by a tap, a command is as long as it is: there the count has a row of its own. A
    website's name mostly fits, and where it does not that row would push its answers out of sight. */
 .tray-sheet:not(.open):has(.asked-for:not(.asked-site) > .asked-lines.open) .tray-head { position: static; align-self: flex-end; translate: none; }
+/* A question of Claude's own opens by its first button, and in a low window what that and the other do gives them its room, as on the folded sheet. */
+@media (max-height: 480px) { .tray.open .decision-permission:not(:has(> .decision-go)) .decision-body > .small { display: none; } }
 @media (pointer: coarse) {
   .decision-go { margin: -9px -9px 0 0; }
   .tray.open .decision:has(> .decision-go) .asked-for { margin-right: -45px; }

@@ -333,6 +333,30 @@ test('in a low window no wider than an upright phone, what Lysica asks has the w
   await answered();
 });
 
+test('on a phone on its side the yes and the no to a permission that Lysica asks, and the two buttons of a question of Claude\'s own, stand whole in her conversation', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  let tell!: (tool: string) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer(), summary = 'Which supplier shall the shop use from now on? It decides what the prices are read from.\n1. The one we have\n2. The cheaper one\n3. Both';
+    tell = (tool) => { ws.send(JSON.stringify({ t: 'session', session: { ...her, state: 'awaiting-permission', pendingPermission: { tool, summary, at: new Date().toISOString() } } })); };
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { if (typeof m !== 'string' || (JSON.parse(m) as { t: string }).t !== 'session') ws.send(m); });
+  });
+  await login(page, fleet);
+  for (const [width, height] of [[740, 360], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${fleet.url}/#/lysica`);
+    await expect(page.getByTestId('lys-input')).toBeAttached();
+    for (const [tool, ids] of [['Bash', ['lys-allow', 'lys-deny']], ['AskUserQuestion', ['lys-terminal', 'lys-dismiss']]] as const) {
+      tell(tool);
+      await expect(page.getByTestId(ids[0])).toBeAttached();
+      await page.screenshot({ path: test.info().outputPath(`asks-${tool}-${width}x${height}.png`), animations: 'disabled' });
+      for (const id of ids) await expect(page.getByTestId(id), `${id} at ${width}x${height}`).toBeInViewport({ ratio: 1, timeout: 5000 });
+    }
+  }
+  await page.context().close();
+});
+
 test('H-10 AC-1: in such a window a rule that is offered is named beside her conversation, and its words and answers are reached in the opened tray and in her conversation, also with why words to her came back under her line', async ({ browser }) => {
   // A card of hers about a worker she may end, answered by the owner: from that comes the offer.
   const { id } = await fleet.session('notes');
