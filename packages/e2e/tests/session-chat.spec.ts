@@ -193,6 +193,35 @@ test('on a phone on its side what a worker asks is answered with nothing scrolle
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
+test('on a phone on its side both buttons of a question of Claude\'s own stand whole in sight as its session\'s page opens, on the larger one also under the chip of its browser', async ({ browser }) => {
+  const s = await fleet.readyWorker('alpha', 'supplier'), summary = 'Which supplier shall the shop use from now on? It decides what the prices are read from.\n1. The one we have\n2. The cheaper one\n3. Both';
+  const page = await (await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: 'reduce', serviceWorkers: 'block' })).newPage();
+  let tell!: (more: object) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    // No stand-in for Claude Code draws such a question: this page alone is told of it, and of nothing the hub says of a session meanwhile.
+    tell = (more) => { ws.send(JSON.stringify({ t: 'session', session: { ...s, state: 'awaiting-permission', pendingPermission: { tool: 'AskUserQuestion', summary, at: new Date().toISOString() }, ...more } })); };
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { if (typeof m !== 'string' || (JSON.parse(m) as { t: string }).t !== 'session') ws.send(m); });
+  });
+  await login(page, fleet);
+  await expect(page.getByTestId('session-card-supplier'), 'what the hub says of everything is there first').toBeAttached();
+  for (const [width, height, chip] of [[740, 360, false], [844, 390, false], [844, 390, true]] as const) {
+    const size = `${width}x${height}${chip ? ', its browser open' : ''}`;
+    await page.goto(`${fleet.url}/#/`);
+    await page.setViewportSize({ width, height });
+    tell(chip ? { browser: { profile: null }, browsing: { site: 'example.com', held: false } } : {});
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.locator('.term-pane')).toBeVisible();
+    await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+    await expect(page.getByTestId('browser-chip')).toHaveCount(chip ? 1 : 0);
+    await picture(page, `low-chooses-${width}${chip ? '-chip' : ''}.png`);
+    for (const id of ['perm-asked', 'perm-terminal', 'perm-dismiss']) await expect(page.getByTestId(id), `${id} at ${size}`).toBeInViewport({ ratio: 1, timeout: 5000 });
+  }
+  await page.context().close();
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
 test('a conversation that does not load says so, and «Try again» brings it', async ({ page }) => {
   const s = await fleet.readyWorker('alpha', 'unread');
   await prompt(s, 'hello');
