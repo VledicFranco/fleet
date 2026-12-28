@@ -1,4 +1,4 @@
-/* A worker's conversation on its session's page (Chat.tsx), and the switch between it and the terminal. It takes the place the terminal has (terminal.css), and what the page shows there
+/* A worker's conversation on its session's page (Chat.tsx), and the switch between it, the terminal and the browser (ViewSwitch.tsx). It takes the place the terminal has (terminal.css), and what the page shows there
    keeps its height, so that the prompt box under both stands in the same place. */
 .session-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .view-switch { flex: none; display: inline-flex; padding: 2px; border-radius: 999px; background: var(--well); }
@@ -60,4 +60,15 @@
   .session-tools:has(> .session-set) > .view-switch { position: absolute; top: -2px; right: 0; }
   .chat-lines { height: calc(100vh - 354px); height: calc(100dvh - 354px); min-height: 240px; }
   .chat-told { max-width: 92%; }
+  /* Three views beside it: less air. On a narrower phone the settings' button is its word alone, and on the smallest its picture alone, so that wider letters have room too. */
+  .view-switch:has(> .view-browser) > .pill { padding-inline: 9px; }
+}
+@media (max-width: 380px) {
+  .session-tools:has(.view-browser) > .session-set > summary { padding-inline: 10px; }
+  .session-tools:has(.view-browser) > .session-set > summary > .icon { display: none; }
+}
+@media (max-width: 350px) {
+  .session-tools:has(.view-browser) > .session-set > summary > .icon { display: block; }
+  .session-tools:has(.view-browser) > .session-set > summary { width: max(34px, var(--press)); gap: 0; padding-inline: 0; justify-content: center; }
+  .session-tools:has(.view-browser) > .session-set > summary > .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

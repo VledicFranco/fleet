@@ -1,7 +1,7 @@
 // Where a session's browser shows (W-2): the chip on its page, which is live while the browser is open and opens the
 // view; whether the view is open, which this device remembers and nothing else decides (a browser that opens while the
-// owner is on the page moves nothing: the chip moves once); the switch between the browser and what the page shows (its
-// conversation or its terminal) where there is room for one; the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
+// owner is on the page moves nothing: the chip moves once); whether it stands in the place of the page's
+// conversation or its terminal, where there is room for one (the page's switch names it there: session/ViewSwitch.tsx); the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, ui, useLocal, useUi } from '../data/index.ts';
@@ -17,18 +17,23 @@ const takeAsked = (id: string): boolean => { const mine = asked === id; if (mine
 
 export interface Pane {
   open: boolean;
+  /** There is a browser to go to: one is open, or its view is. */
+  offered: boolean;
   /** The owner opens or closes it: that is what the next session's page starts from. */
   show(open: boolean): void;
   /** Beside what the page shows the picture has the larger share. */
   wide: boolean;
   setWide(wide: boolean): void;
-  /** It stands in the place of the conversation or the terminal, where a page has no room for both: the stylesheet decides, and the switch looks (PaneSwitch). */
+  /** It stands in the place of the conversation or the terminal, where a page has no room for both: the stylesheet decides, and the page's switch looks. */
   over: boolean;
   setOne(one: boolean): void;
 }
 
-/** Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here. */
-export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[]): Pane {
+/**
+ * Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here.
+ * One that closes by itself while it stands in the place of the rest leaves that place (`onGone`, just before): what was under it is there again.
+ */
+export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], onGone?: () => void): Pane {
   const [last, setLast] = useLocal('browser.open', false);
   const [wide, setWide] = useLocal('browser.wide', false);
   const [one, setOne] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
@@ -36,8 +41,15 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   const [at, setAt] = useState(() => ({ id: s?.id, open: first(s) }));
   let now = at;
   if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }
-  const open = now.open && !!s?.browser;
-  return { open, over: open && one, setOne, show: (o) => { setAt({ id: s?.id, open: o }); setLast(o); }, wide, setWide };
+  const open = now.open && !!s?.browser, live = !!s && browsingOf(s, sessions) !== null, over = open && one;
+  const was = useRef({ id: s?.id, live });
+  useLayoutEffect(() => {
+    const gone = was.current.id === s?.id && was.current.live && !live;
+    was.current = { id: s?.id, live };
+    // For this page alone: what the next one starts from is the owner's word.
+    if (gone && over) { onGone?.(); setAt({ id: s?.id, open: false }); }
+  }, [s?.id, live]);
+  return { open, offered: !!s?.browser && (open || live), over, setOne, show: (o) => { setAt({ id: s?.id, open: o }); setLast(o); }, wide, setWide };
 }
 
 /** A dot that moves while a browser is open, in the place of the globe. */
@@ -54,28 +66,6 @@ export function BrowserChip({ session: s, node, pane }: { session: SessionInfo; 
         <Mark live={c.live} held={c.held} /><span className="chip name">{c.text}</span>
       </button>
     </span>
-  );
-}
-
-/** Where a page has room for one, its browser or what it shows else (`under`): the two as one choice. The stylesheet shows it only there. */
-export function PaneSwitch({ session: s, pane, under }: { session: SessionInfo; pane: Pane; under: 'Chat' | 'Terminal' }) {
-  const { sessions } = useFleet();
-  const b = browsingOf(s, sessions);
-  const box = useRef<HTMLDivElement>(null), shown = !!s.browser && (pane.open || !!b), { setOne } = pane;
-  useLayoutEffect(() => {
-    const e = box.current;
-    if (!e) return;
-    const look = () => setOne(e.clientHeight > 0), watch = new ResizeObserver(look);
-    look();
-    watch.observe(e);
-    return () => watch.disconnect();
-  }, [shown]);
-  if (!shown) return null;
-  return (
-    <div ref={box} className="pills bv-switch" role="radiogroup" aria-label={`${under} or browser`} data-testid="pane-switch">
-      <button type="button" role="radio" aria-checked={!pane.open} className={`pill${pane.open ? '' : ' on'}`} onClick={() => pane.show(false)} data-testid="pane-terminal">{under === 'Terminal' && <Icon name="terminal" size={14} />} {under}</button>
-      <button type="button" role="radio" aria-checked={pane.open} className={`pill${pane.open ? ' on' : ''}`} onClick={() => pane.show(true)} data-testid="pane-browser"><Mark live={b !== null} held={b?.held ?? false} /> Browser</button>
-    </div>
   );
 }
 

@@ -77,7 +77,6 @@
 .modal > .bv { margin-inline: -4px; }
 
 /* ---- beside a session's conversation or its terminal ---- */
-.bv-switch { margin-bottom: var(--gap); }
 @container panel (min-width: 901px) {
   /* Side by side, in halves or with the larger share to the picture; what Claude said last and the timeline give way, and are back when it closes. */
   .session-main.with-browser { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -85,13 +84,13 @@
   .session-main.with-browser > .session-side { display: none; }
   .session-main.with-browser > .bv { min-height: 0; }
   .session-main.with-browser .bv-stage { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; align-items: start; }
-  .session-main > .bv-switch { display: none; }
+  /* Both are in sight: the page's switch has no word for the browser. */
+  .view-switch.no-chat, .view-switch > .view-browser { display: none; }
 }
 @container panel (max-width: 900px) {
   /* One at a time: the picture in the place of the conversation or the terminal, over the keys and the prompt box, which stay. */
-  .session-main > .bv-switch { order: -2; margin-bottom: 0; }
   .session-main.with-browser > .bv { order: -1; }
   .session-main.with-browser .session-term > :is(.term-pane, .chat) { display: none; }
-  /* The switch above is the way back: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
+  /* The page's switch is the way back: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
   .bv-size, .bv-close { display: none; }
 }

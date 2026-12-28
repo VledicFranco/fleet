@@ -1,5 +1,5 @@
 // A session's page as it opens: the conversation or the terminal, and what the conversation says of itself while it loads, where it did not load, where there is none, and where only
-// the terminal can answer. What stands where, on a phone and a wide screen: packages/e2e/tests/session-chat.spec.ts.
+// the terminal can answer. What stands where, on a phone and a wide screen: packages/e2e/tests/session-chat.spec.ts; the switch: view-switch.spec.ts.
 import { registerHooks } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -245,30 +245,68 @@ test('the hub is out of reach: nothing reads as going on now', async () => {
   await p.close();
 });
 
-test('its browser beside the chat or the terminal: where the page has room for one, «Chat», «Terminal» and «Open the terminal» bring back what they name; where it has room for both they leave the browser open', async () => {
-  const over = { browser: { profile: null }, browsing: { site: 'example.com', held: false } };
-  for (const one of [true, false]) {
-    const p = await open(session({ ...over, state: 'busy' })), watched = () => p.text('browser-view') !== null;
-    // The stylesheet draws the switch only where there is room for one (browser/browser.css).
-    const room = () => p.lay('pane-switch', { clientHeight: one ? 36 : 0 });
-    const browser = async () => { await p.tap('browser-chip'); await room(); assert.equal(watched(), true); };
-    await room();
-    assert.deepEqual([watched(), p.text('pane-terminal')?.trim(), p.props('pane-switch')['aria-label']], [false, 'Chat', 'Chat or browser']);
-    await browser();
-    await p.tap('view-chat');
-    assert.deepEqual([shown(p), watched()], ['chat', !one]);
-    if (!watched()) await browser();
-    await p.tap('view-terminal');
-    assert.deepEqual([shown(p), watched(), p.text('pane-terminal')?.trim()], ['terminal', !one, 'Terminal']);
-    await p.tap('view-chat');
-    if (!watched()) await browser();
-    await socket.says({ t: 'session', session: session({ ...over, state: 'gate', gate: 'other' }) });
-    await wait(1100);
-    await p.tap('chat-open-terminal');
-    assert.deepEqual([shown(p), watched()], ['terminal', !one]);
-    if (watched()) await p.tap('browser-chip');
-    await p.tap('view-chat');
-    await p.close();
-    await answered();
-  }
+const WEB = { browser: { profile: null }, browsing: { site: 'example.com', held: false } };
+/** The page's one switch: its views in their order, the one that stands in brackets. */
+const views = (p: Awaited<ReturnType<typeof open>>) => ['chat', 'terminal', 'browser'].filter((v) => p.text(`view-${v}`) !== null).map((v) => (p.props(`view-${v}`)['aria-pressed'] ? `[${p.text(`view-${v}`)}]` : p.text(`view-${v}`))).join(' | ');
+const watched = (p: Awaited<ReturnType<typeof open>>) => p.text('browser-view') !== null;
+/** Whether the stylesheet draws the browser's button: only where there is room for one view (browser/browser.css). */
+const room = (p: Awaited<ReturnType<typeof open>>, one: boolean) => p.lay('view-browser', { clientHeight: one ? 36 : 0 });
+
+test('where the page has room for one view its switch has the browser too: each brings what it names, «Open the terminal» as well, and the browser is never the view the next page opens on', async () => {
+  let p = await open(session({ ...WEB, state: 'busy' }));
+  await room(p, true);
+  assert.deepEqual([views(p), watched(p)], ['[Chat] | Terminal | Browser', false]);
+  await p.tap('view-browser');
+  assert.deepEqual([views(p), watched(p)], ['Chat | Terminal | [Browser]', true]);
+  await p.tap('view-terminal');
+  assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal] | Browser', false, 'terminal']);
+  await p.tap('view-browser');
+  await p.tap('view-chat');
+  assert.deepEqual([views(p), watched(p), shown(p)], ['[Chat] | Terminal | Browser', false, 'chat']);
+  await p.tap('view-browser');
+  assert.equal(localStorage.getItem('fleet.session.view'), '"chat"', 'what the next page opens on');
+  await socket.says({ t: 'session', session: session({ ...WEB, state: 'awaiting-permission', pendingPermission: { tool: 'AskUserQuestion', summary: 'Which login?', at: '2026-01-01T00:00:01Z' } }) });
+  assert.equal(views(p), 'Chat | Terminal | [Browser]', 'a question moves nothing under a finger');
+  await wait(1100);
+  await p.tap('perm-terminal');
+  assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal] | Browser', false, 'terminal']);
+  await p.close();
+  p = await open(session());
+  assert.equal(views(p), '[Chat] | Terminal', 'a session without a browser has no word for one');
+  await p.close();
+});
+
+test('the view under the browser is there again as the browser closes by itself or the window grows wider; one that closes beside it stays and says why', async () => {
+  const p = await open(session({ ...WEB }));
+  await room(p, true);
+  await p.tap('view-terminal');
+  await p.tap('view-browser');
+  await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
+  assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal]', false, 'terminal']);
+  await socket.says({ t: 'session', session: session({ ...WEB }) });
+  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false], 'one that opens again is offered, and moves nothing');
+  await room(p, true);
+  await p.tap('view-browser');
+  await room(p, false);
+  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', true], 'both are in sight now');
+  await p.tap('view-chat');
+  assert.deepEqual([shown(p), watched(p)], ['chat', true]);
+  await socket.says({ t: 'session', session: session({ browser: WEB.browser }) });
+  assert.equal(watched(p), true);
+  await p.close();
+  await answered();
+});
+
+test('a page without a chat: its terminal alone has no switch, and its terminal and its browser have one', async () => {
+  const p = await open(session({ role: 'supervisor' }));
+  assert.equal(p.text('view-switch'), null);
+  await socket.says({ t: 'session', session: session({ ...WEB, role: 'supervisor' }) });
+  await room(p, true);
+  assert.equal(views(p), '[Terminal] | Browser');
+  await p.tap('view-browser');
+  assert.deepEqual([views(p), watched(p)], ['Terminal | [Browser]', true]);
+  await p.tap('view-terminal');
+  assert.deepEqual([views(p), watched(p)], ['[Terminal] | Browser', false]);
+  await p.close();
+  await answered();
 });
