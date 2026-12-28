@@ -24,6 +24,7 @@
 .bv-tabs { flex: none; margin-left: 0; }
 /* As high as the round buttons a hold brings, also where none stands beside them (Lysica's dialog): the first line is as high looking as driving. */
 .bv-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 34px; margin-left: auto; }
+.bv-share > .bv-short { display: none; }
 /* The owner drives: the bar is theirs, in the colour of the one main action, and says who waits, or in how long they no longer do. */
 .bv-driving .bv-bar { margin: 0 -8px; padding: 8px 8px 8px 16px; border-radius: var(--radius) var(--radius) 0 0; background: rgba(255, 142, 99, .15); }
 .bv-says { color: var(--accent-2); font-weight: 600; }
@@ -58,8 +59,13 @@
   /* A phone, or half of a narrow window: the address in a line of its own too, for the buttons leave its site no room beside them. */
   .bv-where { order: 4; flex-basis: 100%; }
   .bv-tabs { display: none; }
-  .bv-share { padding-inline: 8px; }
-  .bv-share > span { display: none; }
+  /* The button that adds an agent keeps a word: a plus alone, beside a page's address, says «new tab». The short word, on every phone: the
+     long one fits some of them with nothing to spare for larger letters, and a bar that breaks in two is higher looking than driving. */
+  .bv-share > .bv-long { display: none; }
+  .bv-share > .bv-short { display: inline; }
+  /* Driving, the line holds back, forward, again and «Hand back». In Lysica's dialog on a phone 320 px wide, with letters as wide as a Linux
+     desktop's, it was 1 px too long: the bar broke in two and the picture went 48 px down under the finger that took it over. */
+  .bv-driving .bv-bar { column-gap: 4px; }
 }
 
 /* ---- the chip on a session's page, and Lysica's button ---- */
