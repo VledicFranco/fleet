@@ -8,6 +8,8 @@ const HELD_ENTER_MS = 10 * 60_000;
 const SHOWS_MS = 2000;
 /** Why it is not pressed where they never do. */
 const NOT_THERE = 'its prompt box came back without the words: they are not in it to be sent';
+/** And where the box has words that somebody typed there as it showed none: an Enter would send those, maybe half a sentence. */
+export const NOT_THESE = 'somebody typed into its prompt box, which did not show the words then: what stands there now has to be sent or cleared, in its terminal, before they are sent again';
 
 /** What the held Enter needs of its session. */
 export interface HeldEnter {
@@ -18,8 +20,8 @@ export interface HeldEnter {
   /** Whether an Enter can do no more than send what stands in the prompt, and whether something is asked, both as last read. */
   safe(): boolean;
   asking(): boolean;
-  /** What its prompt box shows as last drawn; `drawing`: a frame is half drawn, and tells nothing yet. */
-  shows(): 'words' | 'none' | 'drawing';
+  /** What its prompt box shows as last drawn; `theirs`: words that need not be those pasted, as somebody typed there while it had none; `drawing`: a frame is half drawn, and tells nothing yet. */
+  shows(): 'words' | 'theirs' | 'none' | 'drawing';
   /** Claude has those words, or they wait in its queue: somebody's own Enter sent them. */
   sent(): boolean;
   wait(until: () => boolean, ms: number): Promise<boolean>;
@@ -36,7 +38,8 @@ export async function pressWhenFree(s: HeldEnter): Promise<void> {
       await s.wait(() => s.gone() || s.sent() || s.shows() === 'words', SHOWS_MS);
       await s.look();
       if (s.sent()) return;
-      if (s.safe() && !s.gone() && s.shows() === 'none') { s.undelivered(NOT_THERE); return; }
+      const shows = s.shows();
+      if (s.safe() && !s.gone() && (shows === 'none' || shows === 'theirs')) { s.undelivered(shows === 'none' ? NOT_THERE : NOT_THESE); return; }
     }
     if (s.safe() && !s.gone() && s.shows() === 'words') { s.press(); return; }
     // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.

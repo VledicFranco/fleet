@@ -130,6 +130,63 @@ test('a held Enter is pressed into no frame that is half drawn: it waits until t
   }
 });
 
+/** The owner types this at the terminal, a key at a time, each drawn in the prompt box of `screen` as it comes. */
+const types = async (w: Typed, words: string, screen = BOX) => { for (let i = 1; i <= words.length; i++) { w.s.write(words[i - 1], { human: true }); await draws(w, holds(words.slice(0, i), screen)); } };
+
+test('what the owner types into a box that came back without their prompt is never sent as that prompt, however soon they type; they are told that it is gone', async (t) => {
+  for (const only of [{}, { emptyBox: true, wait: false }]) for (const after of [0, 100, 500, 1500, 2500, 5000]) {
+    const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`;
+    assert.deepEqual(await meets(w, dialog('Do you want to proceed?'), only), { accepted: false, queued: true }, what);
+    w.s.write('1', { human: true }); // its answer, which draws the box again, empty
+    await read(w);
+    await sleep(after);
+    await types(w, 'do not');
+    await sleep(10_000);
+    assert.deepEqual(w.written, [bracketedPaste(TASK), '1', ...'do not'], what);
+    assert.equal(unsent(w).length, 1, what);
+    assert.match(String(unsent(w)), after < 5000 ? /did not show the words then/ : /came back without the words/, what);
+    // Sent into the queue by them, it is theirs alone: that hint says nothing of the prompt.
+    const q = typed(t);
+    await meets(q, dialog('Do you want to proceed?'), only);
+    q.s.write('1', { human: true });
+    await read(q);
+    await types(q, 'stop');
+    q.s.write(KEYS.enter, { human: true });
+    await draws(q, QUEUED);
+    await sleep(10_000);
+    assert.match(String(unsent(q)), /came back without the words/, what);
+  }
+  // Behind words that stand there a key of theirs joins them, as at any prompt.
+  const v = typed(t);
+  await meets(v, dialog('Do you want to proceed?'));
+  v.s.write('1', { human: true });
+  await draws(v, holds(TASK));
+  v.s.write('!', { human: true });
+  await draws(v, holds(`${TASK}!`));
+  await sleep(5000);
+  assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', '!', KEYS.enter], []]);
+});
+
+test('nor is what they type under an offer that took it: the words are given back at once, with what stands there now', async (t) => {
+  for (const only of [{}, { hers: true }, { alone: true }, { emptyBox: true, wait: false }] as Array<{ hers?: true; alone?: true }>) for (const after of [400, 1500]) {
+    const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`, sent = meets(w, OVER, only);
+    await sleep(after);
+    await types(w, 'do n', OVER);
+    const { reason, ...told } = await sent;
+    assert.deepEqual([told, unsent(w)], [{ accepted: false }, [reason]], what);
+    assert.match(String(reason), only.hers || only.alone ? /^somebody typed into its prompt box before .*: what stands there now has to be sent or cleared/ : /did not show the words then: what stands there now has to be sent or cleared/, what);
+    await draws(w, holds('do not del'));
+    await sleep(10_000);
+    assert.equal(w.enters(), 0, what);
+  }
+});
+
+test('the hint of the queue in the box under it is no word of theirs: what it took is given back beside a message that waits', async (t) => {
+  const w = typed(t);
+  assert.deepEqual(await meets(w, OVER.replace(BOX, () => QUEUED)), { accepted: false, reason: TOOK });
+  assert.equal(w.enters(), 0);
+});
+
 test('words that are gone are told so beside the hint of another message in the queue, where a handoff takes that claude, and where the owner typed as it came', async (t) => {
   const w = typed(t);
   await meets(w, holds(TASK, OVER));
