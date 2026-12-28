@@ -63,6 +63,15 @@
   .session-tools { position: relative; width: 100%; }
   .session-tools:has(> .session-set) > .view-place { position: absolute; top: -2px; right: 0; }
 }
+/* On its side a phone has width to spare and no height: the browser's chip stands between the two, in their line, and shortens there before it takes a line of what is asked. */
+@media (min-width: 600px) and (max-height: 480px) {
+  .session-tools:has(> .session-set:not([open])) { flex-wrap: nowrap; }
+  .session-tools > .session-set:not([open]) { flex: none; width: auto; }
+  .session-tools > .session-set:not([open]) ~ .view-place { position: static; order: 1; margin: -2px 0 -2px auto; }
+  .session-tools > .session-set:not([open]) ~ span:has(> .bv-chip) { min-width: 0; }
+  .session-tools > .session-set:not([open]) ~ span > .bv-chip { max-width: 100%; }
+  .session-tools > .session-set:not([open]) ~ span > .bv-chip > .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 @media (max-width: 700px) {
   .chat-lines { height: calc(100vh - 354px); height: calc(100dvh - 354px); min-height: 240px; }
   .chat-told { max-width: 92%; }

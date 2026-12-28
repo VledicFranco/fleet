@@ -44,7 +44,7 @@ async function hears(page: Page): Promise<(of: SessionInfo, more: Partial<Sessio
 const gone = { browsing: null }, there = { browsing: { site: 'shop.example', held: false } };
 const PHONE = { reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 } as const;
 
-test('up to 700 px «Settings», «Chat» and «Terminal» stand where they stood as the browser opens, is chosen and closes by itself, with nothing cut, in wider letters too', async ({ browser }) => {
+test('up to 700 px, and on a phone on its side, «Settings», «Chat» and «Terminal» stand where they stood as the browser opens, is chosen and closes by itself, with nothing cut, in wider letters too', async ({ browser }) => {
   const ctx = await browser.newContext({ ...PHONE, viewport: { width: 375, height: 812 } }), page = await ctx.newPage(), say = await hears(page), button = page.getByTestId('view-browser');
   const places = () => page.locator('.session-tools').evaluate((e) => ['session-settings', 'view-chat', 'view-terminal'].map((id) => { const r = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.right, r.top - e.closest('.session-header')!.getBoundingClientRect().top].map((x) => Math.round(x * 10) / 10); }));
   await login(page, fleet);
@@ -69,6 +69,23 @@ test('up to 700 px «Settings», «Chat» and «Terminal» stand where they stoo
     say(s, gone);
     await expect(button).toHaveCount(0);
     expect(await places(), `it closes, ${at}`).toEqual(stood);
+  }
+  // On its side it has no height to spare: the chip stands between them, in their line, and what is under them does not move either.
+  const under = () => page.locator('.session-header').evaluate((e) => Math.round(e.getBoundingClientRect().height));
+  for (const letters of ['normal', '.09em']) for (const [width, height] of [[600, 360], [667, 360], [740, 360], [844, 390]] as const) for (const site of ['shop.example', 'a-long-name-of-a-site-that-no-phone-has-room-for-in-one-line.shop.example']) {
+    await page.setViewportSize({ width, height });
+    say(s, gone);
+    await expect(button).toHaveCount(0);
+    await page.addStyleTag({ content: `.session-tools * { letter-spacing: ${letters} !important; }` });
+    const stood = [await places(), await under()], at = `${width}x${height}, letters ${letters}, ${site}`;
+    say(s, { browsing: { site, held: false } });
+    await expect(button).toBeVisible();
+    expect([await places(), await under()], `it opens, ${at}`).toEqual(stood);
+    expect(await page.locator('.session-tools').evaluate((e) => {
+      const at = (what: string) => e.querySelector(what)!.getBoundingClientRect(), chip = at('.bv-chip');
+      return [chip.left >= at('.session-set > summary').right, chip.right <= at('.view-switch').left, chip.width >= 44, at('.view-browser').right <= e.getBoundingClientRect().right + .5];
+    }), `its chip between them, ${at}`).toEqual([true, true, true, true]);
+    if (letters === 'normal' && width !== 600) await page.screenshot({ path: test.info().outputPath(`on-its-side-${width}-${site.length}.png`) });
   }
   await ctx.close();
 });

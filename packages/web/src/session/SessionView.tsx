@@ -133,7 +133,7 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
   // On a phone, upright or on its side, what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
   // ended nothing is changed any more: what is left to do with it stands there. (chat.css has the same window.)
   const small = useMedia('(max-width: 700px), (max-height: 480px)');
-  // There its browser's chip, which comes and grows as the browser opens, stands under the switch, and moves nothing under a finger that is on its way to it.
+  // There its browser's chip, which comes and grows as the browser opens, stands under the switch, on a phone on its side before it (chat.css), and moves nothing under a finger that is on its way to it.
   const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
   // It is another element there: as the page crosses that width, whoever has the keys on it keeps them.
   const card = useRef<HTMLDivElement>(null), had = !!document.activeElement?.closest('.bv-chip');

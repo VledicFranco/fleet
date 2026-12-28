@@ -193,7 +193,7 @@ test('on a phone on its side what a worker asks is answered with nothing scrolle
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
-test('on a phone on its side both buttons of a question of Claude\'s own stand whole in sight as its session\'s page opens, on a larger one also under the chip of its browser', async ({ browser }) => {
+test('on a phone on its side both buttons of a question of Claude\'s own stand whole in sight as its session\'s page opens, with its browser open too', async ({ browser }) => {
   const s = await fleet.readyWorker('alpha', 'supplier'), summary = 'Which supplier shall the shop use from now on? It decides what the prices are read from.\n1. The one we have\n2. The cheaper one\n3. Both';
   const page = await (await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: 'reduce', serviceWorkers: 'block' })).newPage();
   let tell!: (more: object) => void;
@@ -206,7 +206,7 @@ test('on a phone on its side both buttons of a question of Claude\'s own stand w
   });
   await login(page, fleet);
   await expect(page.getByTestId('session-card-supplier'), 'what the hub says of everything is there first').toBeAttached();
-  for (const [width, height, chip] of [[740, 360, false], [667, 360, false], [844, 390, false], [844, 390, true], [740, 390, true], [1000, 360, false], [1000, 390, true]] as const) {
+  for (const [width, height, chip] of [[740, 360, false], [667, 360, false], [844, 390, false], [844, 390, true], [740, 390, true], [1000, 360, false], [1000, 390, true], [740, 360, true], [667, 360, true], [1000, 360, true]] as const) {
     const size = `${width}x${height}${chip ? ', its browser open' : ''}`;
     await page.goto(`${fleet.url}/#/`);
     await page.setViewportSize({ width, height });
