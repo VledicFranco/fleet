@@ -12,7 +12,7 @@
 // Code's queue, one per line. One that waited for its turn too long is refused by what it takes for the one ahead of it to go in, never by
 // which one that is (`held`): it goes in by itself, or it waits for a key at its terminal, which only someone there can press.
 import { boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen } from '@fleet/claude';
-import { KEYS, promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
+import { KEYS, keysCanAnswer, promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 
@@ -74,7 +74,8 @@ export class NoteGuard {
   inputAt = 0;
   /**
    * When one that can write or change words there was (an Enter or an Esc writes none); and when one was, on words of Fleet's on their way in, while the prompt
-   * box, that under a question of Claude Code's own too, was drawn without any: what it shows since can be that person's alone.
+   * box, that under a question of Claude Code's own too, was drawn without any, or a frame half drawn, which can show none yet (one that can answer
+   * a question counts as typed at that then): what it shows since can be that person's alone.
    */
   wroteAt = -Infinity;
   private blankAt = -Infinity;
@@ -93,10 +94,10 @@ export class NoteGuard {
     this.inputAt = this.keysAt;
     if (typed === KEYS.enter || typed === KEYS.esc) return;
     this.wroteAt = this.keysAt;
-    if (this.typing && (this.boxWithout() || this.underWithout())) this.blankAt = this.keysAt;
+    if (this.typing && (this.boxWithout() || this.underWithout() || (this.box() === BOX_DRAWING && !keysCanAnswer(typed)))) this.blankAt = this.keysAt;
   }
 
-  /** Whether what the prompt box shows need not be words pasted at `pastedAt`: somebody typed there since, as it was drawn without any. */
+  /** Whether what the prompt box shows need not be words pasted at `pastedAt`: somebody typed there since, as it was drawn without any, or half drawn. */
   typedInto(pastedAt: number): boolean { return this.blankAt >= pastedAt; }
 
   /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is in, or given up. */

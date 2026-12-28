@@ -167,6 +167,28 @@ test('what the owner types into a box that came back without their prompt is nev
   assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', '!', KEYS.enter], []]);
 });
 
+test('a letter that comes as the box is only half drawn counts as typed into one without the prompt: alone in it, it is not sent', async (t) => {
+  const w = typed(t);
+  await meets(w, dialog('Do you want to proceed?'));
+  w.s.write('1', { human: true });
+  w.draw(`\x1b[?2026h${BOX}`);
+  await w.s.screen();
+  w.s.write('d', { human: true });
+  w.draw(`${holds('d')}\x1b[?2026l`);
+  await sleep(10_000);
+  assert.deepEqual(w.written, [bracketedPaste(TASK), '1', 'd']);
+  assert.match(String(unsent(w)), /did not show the words then/);
+  // A question drawn anew, half of it, as its answer comes: that is no word in the box, where the prompt does stand.
+  const v = typed(t);
+  await meets(v, dialog('Do you want to proceed?'));
+  v.draw(`\x1b[?2026h${dialog('Do you want to proceed?')}`);
+  await v.s.screen();
+  v.s.write('1', { human: true });
+  v.draw(`${holds(TASK)}\x1b[?2026l`);
+  await sleep(10_000);
+  assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', KEYS.enter], []]);
+});
+
 test('nor is what they type under an offer that took it: the words are given back at once, with what stands there now', async (t) => {
   for (const only of [{}, { hers: true }, { alone: true }, { emptyBox: true, wait: false }] as Array<{ hers?: true; alone?: true }>) for (const after of [400, 1500]) {
     const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`, sent = meets(w, OVER, only);
