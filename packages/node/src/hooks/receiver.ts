@@ -3,7 +3,7 @@
 // session, then answers. A permission's dialog does not wait for the PermissionRequest hook's answer
 // (https://github.com/anthropics/claude-code/issues/12176). A permission (or a hook that does not say
 // what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
-// Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
+// A MessageDisplay is answered before the session hears of it (ADR-043). Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
 // /hold is asked before each browser tool of a session (a PreToolUse hook of its own, ADR-040) and tells the session nothing:
 // its answer waits while the owner holds that browser (`held`), and is `{}` or the refusal that says why.
 import http from 'node:http';
@@ -46,7 +46,11 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
         if (typeof p !== 'object' || p === null || Array.isArray(p)) throw new Error('not an object');
         j = p as Record<string, unknown>;
       } catch { if (asks()) s.hookLost(); answer(null); return; }
+      // Claude Code draws a paragraph only once it is answered, and never otherwise than as it was written: nothing the session does with it is waited for.
+      const drawn = m[1] === 'hook' && j.hook_event_name === 'MessageDisplay';
+      if (drawn) answer(null);
       try { if (m[1] === 'hook') s.handleHook(j); else s.handleStatusline(j); } catch { if (asks()) s.hookLost(); }
+      if (drawn) return;
       if (m[1] === 'hook' && j.hook_event_name === 'SessionStart') told(m[2], j).then(answer, () => answer(null));
       else answer(null);
     });

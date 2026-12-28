@@ -7,6 +7,7 @@ import type { BrowserToHub, DecisionCard, FleetEvent, FleetState, HubToBrowser, 
 import { decodeTermFrame } from '@fleet/protocol/browser';
 import { withPlugin } from './plugins.ts';
 import { ViewChannel } from './views.ts';
+import { WordsChannel } from './words.ts';
 
 export interface TermHandler {
   onSnapshot(s: TermSnapshot): void;
@@ -180,7 +181,7 @@ class WsManager {
     const ws = this.ws;
     this.ws = null;
     if (ws) ws.close();
-    this.set(EMPTY);
+    this.set(EMPTY); words.clear();
   }
 
   send(msg: BrowserToHub): boolean {
@@ -316,6 +317,7 @@ class WsManager {
     let msg: HubToBrowser;
     try { msg = JSON.parse(data) as HubToBrowser; } catch { return; }
     this.apply(msg);
+    words.heard(msg);
   }
 
   /** `late`: it had its time to open, which was wait enough. */
@@ -481,3 +483,5 @@ class WsManager {
 export const wsManager = new WsManager();
 /** The browsers the page watches (W-2), over that one socket. */
 export const views = new ViewChannel((msg) => wsManager.send(msg));
+/** What Claude writes in running turns (ADR-043). */
+export const words = new WordsChannel();

@@ -3,8 +3,11 @@ import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, t
 import type { ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
 
-/** What reading needs to know of a line: an answer (`her`) is gone to, a step (`act`) and the reader's own words (`you`) are no news, and any other is told. */
-export type ReadLine = Pick<ThreadItem, 'id' | 'kind'>;
+/** What reading needs to know of a line: an answer (`her`) is gone to, a step (`act`) and the reader's own words (`you`) are no news, and any other is told. Words that are still
+ *  written (`says`) are followed at their end like any growth; who reads further up is led to the first of them, and once they are done to their end. */
+export interface ReadLine { id: number; kind: ThreadItem['kind'] | 'says' }
+
+const isHers = (i: ReadLine): boolean => i.kind === 'her' || i.kind === 'says';
 
 /** How near its end the conversation still follows what comes. */
 const NEAR_PX = 80;
@@ -38,7 +41,7 @@ const first = (f: Fresh, next: Fresh): boolean => (f.hers === next.hers ? (f.to 
  */
 export function useReading(items: readonly ReadLine[], history: HistoryLoad, answer: number | null, mine: number, rest: string, drawn: boolean) {
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
-  const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
+  const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; /** Of these, what was still being written. */ says: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
   /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. */
   const seen = useRef<{ top: number; end: boolean; lines: [HTMLElement, number][] } | null>(null);
   /** A move of the page's own: over once it is `there` and `until` has passed, however long a slow phone or a hidden page takes for it, or at the
@@ -52,7 +55,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; lines: [HTMLElement, number][] } | null>(null);
   const live = useRef({ answer, drawn, empty: false });
   live.current = { answer, drawn, empty: items.length === 0 && mine === 0 };
-  const key = [items.length, items[0]?.id, items.at(-1)?.id, history, mine, rest].join(' ');
+  const key = [items.length, items[0]?.id, items.at(-1)?.id, items.at(-1)?.kind, history, mine, rest].join(' ');
   /** How far down the first line of the answer `id` is, or the end when that shows all of it. */
   const place = (id: number | null): number => {
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
@@ -140,7 +143,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
       if (!then || now !== null || mine > then.mine) away.current.news = true;
-      was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: then?.height ?? 0, view: then?.view ?? 0 };
+      was.current = { history: stage, ids: new Set(items.map((i) => i.id)), says: new Set(items.filter((i) => i.kind === 'says').map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: then?.height ?? 0, view: then?.view ?? 0 };
       if (!folded) back();
       return;
     }
@@ -155,7 +158,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const oldest = then?.ids.size ? Math.min(...then.ids) : 0, told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
     const isAbove = (i: ReadLine, top: number) => at.current.get(i.id)!.offsetTop - b.offsetTop < top;
     const unseen = (i: ReadLine | undefined, top: number) => {
-      const next = { to: i?.id ?? null, hers: i?.kind === 'her', above: i !== undefined && isAbove(i, top) };
+      const next = { to: i?.id ?? null, hers: i !== undefined && isHers(i), above: i !== undefined && isAbove(i, top) };
       setFresh((f) => (f && first(f, next) ? f : next));
     };
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
@@ -167,9 +170,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       const kept = under && !under.there && under.to !== null && at.current.has(under.to) ? under.to : null;
       go(kept ?? now ?? under?.to ?? null);
       const { top } = stood.current!, untold = told.filter((i) => isAbove(i, top) || (kept !== null && i.id > kept));
-      if (untold.length) unseen(untold.find((i) => i.kind === 'her') ?? untold.find((i) => isAbove(i, top)), top);
-    } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
-    was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
+      if (untold.length) unseen(untold.find(isHers) ?? untold.find((i) => isAbove(i, top)), top);
+      // (what was being written is done: its end came just now, under whoever reads further up)
+    } else if (told.length || items.some((i) => i.kind === 'her' && then.says.has(i.id))) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
+    was.current = { history: stage, ids: new Set(items.map((i) => i.id)), says: new Set(items.filter((i) => i.kind === 'says').map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [key]);
   // After the above, which has taken what came with the same drawing.
   useLayoutEffect(() => { if (!gone() && away.current) back(); }, [drawn]);

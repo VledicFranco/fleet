@@ -185,7 +185,7 @@ test('a page that asks its socket for a word gets one on it', async () => {
     await once(ws, 'open');
     ws.send(JSON.stringify({ t: 'ping' }));
     await until('the hub to answer the ping', () => said.includes('pong'));
-    assert.deepEqual(said, ['fleet', 'pong']);
+    assert.deepEqual(said, ['fleet', 'words', 'pong']);
     ws.close();
   } finally { await w.done(); }
 });

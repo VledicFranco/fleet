@@ -25,6 +25,7 @@ import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
 import { UnreadSessions } from './unread.ts';
 import { ViewRelay } from '../views/index.ts';
+import { LiveWords } from './words.ts';
 import { SessionWaits } from './waits.ts';
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -87,6 +88,7 @@ export class Hub {
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
   readonly views = new ViewRelay(this, (nodeId, m) => this.links.send(nodeId, m)); // sessions' browsers, watched (ADR-040)
+  private readonly words: LiveWords; // of the workers' running turns (ADR-043)
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
@@ -130,7 +132,7 @@ export class Hub {
     });
     this.links = new NodeLinks({
       hello: (m) => { this.views.hello(m.nodeId, m.views ?? false); this.nodeHello(m); },
-      message: (nodeId, m) => { this.onNodeMessage(nodeId, m); this.views.fromNode(nodeId, m); },
+      message: (nodeId, m) => { this.onNodeMessage(nodeId, m); this.views.fromNode(nodeId, m); this.words.fromNode(nodeId, m); },
       frame: (raw, nodeId) => { if (!this.views.frame(nodeId, raw)) this.relay.frame(raw); },
       closed: (nodeId) => { this.views.nodeGone(nodeId); this.nodeClosed(nodeId); },
     }, cfg.heartbeatMs, (id) => this.nodes.get(id)?.name ?? id, cfg.release ?? null);
@@ -141,6 +143,7 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
+    this.words = new LiveWords(this);
     this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, by) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(by === 'supervisor' ? { wait: false, by } : {}) }) });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));

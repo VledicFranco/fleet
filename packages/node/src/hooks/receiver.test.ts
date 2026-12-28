@@ -2,6 +2,7 @@
 // session could not take in is reported lost, a wrong secret reaches nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { startHookReceiver, type HookTarget } from './receiver.ts';
@@ -112,4 +113,24 @@ test('W-2 AC-3: the hook asked before a browser tool is answered only once the b
     assert.deepEqual(await refused, { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'held' } });
     assert.deepEqual(got, [], 'the session heard of no hook: its own PreToolUse hook tells it of the call');
   } finally { r.close(); }
+});
+
+test('a paragraph that Claude Code waits to draw is answered before its session does anything with it, with nothing that would change it; another hook is taken in first', async () => {
+  const order: string[] = [];
+  const t: HookTarget = { secret: 's3cret', hookLost: () => order.push('lost'), handleStatusline: () => undefined, handleHook: (p) => { order.push(`${String(p.hook_event_name)} ${answered() ? 'answered' : 'waits'}`); throw new Error('it failed'); } };
+  // What of its answer was handed over when the session heard of it.
+  let answered = () => false;
+  const real = http.ServerResponse.prototype.end;
+  let ended = 0;
+  http.ServerResponse.prototype.end = function (this: http.ServerResponse, ...a: unknown[]) { ended++; return (real as (...x: unknown[]) => http.ServerResponse).apply(this, a); } as typeof real;
+  const r = await startHookReceiver(() => t);
+  try {
+    for (const name of ['MessageDisplay', 'PreToolUse']) {
+      ended = 0;
+      answered = () => ended > 0;
+      const said = await fetch(`http://127.0.0.1:${r.port}/hook/abc`, { method: 'POST', headers: { authorization: 'Bearer s3cret' }, body: JSON.stringify({ hook_event_name: name, message_id: 'm', index: 0, final: true, delta: 'One.' }) });
+      assert.deepEqual([said.status, await said.text(), ended], [200, '{}', 1]);
+    }
+    assert.deepEqual(order, ['MessageDisplay answered', 'PreToolUse waits']);
+  } finally { http.ServerResponse.prototype.end = real; r.close(); }
 });

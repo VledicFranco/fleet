@@ -7,6 +7,7 @@ import type { Rules } from './rules.ts';
 import type { DomainBrief } from './domains.ts';
 import { VIEW_KEY_MAX, VIEW_TEXT_MAX } from './view.ts';
 import type { PluginState } from './plugin.ts';
+import { WORDS_AT_ONCE, WORDS_LIVE, type MoreWords } from './words.ts';
 import { ResourcesMessage } from './resources.ts';
 import type { ReleaseChanges } from './keeper.ts';
 
@@ -91,6 +92,14 @@ export const NodeToHub = z.discriminatedUnion('t', [
    * it answers.
    */
   z.object({ t: z.literal('digest.ask'), id: z.number(), sessionId: z.string(), source: z.string(), idleSeconds: z.number().nonnegative().optional() }),
+  /**
+   * What Claude writes in a worker's running turn (ADR-043), as it comes: the hub keeps it in memory alone, until its turn ends or it is filed as
+   * a `hook.MessageDisplay` event, and passes it to the owner's pages alone. Sent only to a hub whose `welcome` said it shows it, and whole again
+   * (`from: 0`) after each welcome.
+   */
+  z.object({ t: z.literal('words'), sessionId: z.string(), said: z.array(z.object({
+    id: z.string().min(1).max(100), at: z.string().max(40), from: z.number().int().min(0), text: z.string().max(WORDS_LIVE), cut: z.boolean().optional(), lost: z.boolean().optional(),
+  })).min(1).max(WORDS_AT_ONCE) }),
 ]);
 export type NodeToHub = z.infer<typeof NodeToHub>;
 export type DigestAsk = Extract<NodeToHub, { t: 'digest.ask' }>;
@@ -301,7 +310,8 @@ export const HubToNode = z.discriminatedUnion('t', [
   // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
   // `digest`: it answers `digest.ask`, and reads a supervisor's long prompt's `whole` (older hubs omit it: they are
   // neither asked nor sent it, which they would record).
-  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional(), digest: z.boolean().optional() }),
+  // `words`: it shows Claude's words as they come (ADR-043; older hubs omit it: they are sent none, and no `hook.MessageDisplay` event).
+  z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional(), digest: z.boolean().optional(), words: z.boolean().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),
@@ -388,6 +398,8 @@ export type HubToBrowser =
   | { t: 'term.error'; sessionId: string; message: string }
   /** What a watched browser shows, and why it cannot be watched (W-2). Picture frames come as binary (view.ts). Only a browser gets them. */
   | ViewState
+  /** What Claude writes in running turns (ADR-043), on connect all there is of it, then what comes of it. Only a browser gets it. */
+  | { t: 'words'; said: Array<{ sessionId: string; said: MoreWords[] }> }
   | { t: 'view.error'; sessionId: string; message: string }
   | { t: 'error'; message: string }
   | { t: 'pong' };

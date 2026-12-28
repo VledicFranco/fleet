@@ -4,9 +4,9 @@
 // the owner's word (trust.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { pasteable, promptWords, TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
+import { pasteable, promptWords, TRUSTS, WORDS_KEPT, type Asked, type MoreWords, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
-import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
+import { buildClaudeArgs, buildClaudeEnv, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
 import { Conversations, type Conversation } from './conversations.ts';
 import { cutOf, type Cut } from './cut.ts';
@@ -16,9 +16,11 @@ import { Marks } from './marks.ts';
 import { holdsWords, type NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { NO_WORDS, exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
+import { writeSettings } from './settings.ts';
 import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
+import { Words } from './words.ts';
 
 /** How many of the limits it went on after are known, and saved with it: a conversation that shows an older one is not looked for. */
 const PAST_LIMITS = 50;
@@ -49,6 +51,8 @@ export interface SessionHost {
   launch(extras: LaunchExtras, s: ManagedSession): ResolvedLaunch;
   /** Whether the owner holds the browser `s` works in now (ADR-040): no yes is typed to a browser tool's question then. Absent: it has none to hold. */
   browserHeld?(s: ManagedSession): boolean;
+  /** Where the words of a running turn go (words.ts). `told`: its Claude Code tells them. Absent: nowhere. */
+  words?: { readonly told: boolean; read(): boolean; live(s: ManagedSession, said: MoreWords[]): void };
 }
 
 export class ManagedSession {
@@ -100,6 +104,8 @@ export class ManagedSession {
   readonly marks = new Marks(() => path.join(this.dir, 'marks.json'), () => this.lastHumanInputAt);
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
+  /** What Claude writes in its running turn (words.ts); null: nobody is told, as of a sealed one or of any that is no worker. */
+  readonly words: Words | null;
 
   /** The conversations of Claude Code's it was in: a start goes on in the last one (conversations.ts). */
   readonly conversations: Conversations;
@@ -111,6 +117,8 @@ export class ManagedSession {
     this.mirror = new TerminalMirror(info.cols, info.rows);
     this.past = new Set(past);
     this.conversations = new Conversations(info.id, conversations);
+    const to = host.words;
+    this.words = to && info.role === 'worker' && !this.sealed ? new Words({ read: () => to.read(), live: (said) => to.live(this, said), file: (data) => host.event(this, WORDS_KEPT, data), conversation: () => this.conversations.last }) : null;
   }
 
   get id(): string { return this.info.id; }
@@ -148,22 +156,9 @@ export class ManagedSession {
       const hint = process.platform === 'win32' ? " to Claude Code's .exe; an npm .cmd or sh shim is refused" : '';
       throw new Error(`claude binary not found: ${this.host.claudeBin} (set FLEET_CLAUDE_BIN${hint})`);
     }
-    fs.mkdirSync(this.dir, { recursive: true });
-    const base = this.host.hookBaseUrl();
-    const settingsFile = path.join(this.dir, 'settings.json');
-    fs.writeFileSync(settingsFile, JSON.stringify(buildSessionSettings({
-      hookUrl: `${base}/hook/${this.id}`,
-      ...(launch.holdHookS ? { holdUrl: `${base}/hold/${this.id}`, holdTimeoutS: launch.holdHookS } : {}),
-      statuslineUrl: `${base}/statusline/${this.id}`,
-      secret: this.secret,
-      nodeBin: process.execPath,
-      chainStatusline: this.host.chainStatuslineFor(this.info.accountId),
-    }), null, 1));
-    let mcpConfigFile: string | undefined;
-    if (launch.mcpConfig) {
-      mcpConfigFile = path.join(this.dir, 'mcp.json');
-      fs.writeFileSync(mcpConfigFile, JSON.stringify(launch.mcpConfig, null, 1), { mode: 0o600 });
-    }
+    const settingsFile = writeSettings(this.dir, this.id, this.host.hookBaseUrl(), { secret: this.secret, holdTimeoutS: launch.holdHookS, chainStatusline: this.host.chainStatuslineFor(this.info.accountId), words: this.words !== null && this.host.words!.told });
+    const mcpConfigFile = launch.mcpConfig ? path.join(this.dir, 'mcp.json') : undefined;
+    if (mcpConfigFile) fs.writeFileSync(mcpConfigFile, JSON.stringify(launch.mcpConfig, null, 1), { mode: 0o600 });
     const args = buildClaudeArgs({
       sessionId: this.conversations.last,
       resume,
@@ -204,6 +199,7 @@ export class ManagedSession {
     p.onExit((e) => {
       if (this.pty !== p) return;
       this.pty = null;
+      this.words?.over();
       this.notes.ended();
       // It exited by itself (/exit, a crash): the session is over and nobody can reach what it left running,
       // so that goes too, as on a stop. (A stop does this itself, with a fresher view of the tree.)
@@ -336,6 +332,7 @@ export class ManagedSession {
 
   // ------------------------------------------------------------------ signals
   handleHook(p: Record<string, unknown>): void {
+    if (this.words?.took(p)) return;
     const o = hookOutcome(this.base, p, this.host.hubReadsWhole());
     if (!o) return;
     this.conversations.heard(p, () => this.host.configDirFor(this.info.accountId));
@@ -357,7 +354,7 @@ export class ManagedSession {
     if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited, new Date(Date.now() - HOOK_COMES_MS).toISOString());
     // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
     if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
-    this.host.event(this, `hook.${String(p.hook_event_name)}`, o.data);
+    this.host.event(this, `hook.${String(p.hook_event_name)}`, { ...o.data, ...this.words?.before(p) });
   }
 
   /** `patch`, and over the state it says what the session asks: while a question waits, it waits for that. */

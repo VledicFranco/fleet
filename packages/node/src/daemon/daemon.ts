@@ -29,6 +29,7 @@ import { cutOfLastRun, RESUMABLE_ROLES, savedSessions, stillToType, takenUp } fr
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
 import { Updater } from './update.ts';
 import { WatchedTerminals } from './watched.ts';
+import { WordsLine } from './words.ts';
 import { claudeRuns, Worktrees } from './worktrees.ts';
 
 export class Daemon implements RpcTarget {
@@ -60,12 +61,10 @@ export class Daemon implements RpcTarget {
   readonly resources: ResourceWatch;
   /** What Lysica is told as her conversation starts (A-17). The hub must know of her session before it is asked. */
   private readonly digests = new DigestDesk({ role: (id) => this.sessions.get(id)?.info.role, send: (ask) => { this.flushSessionUpdates(); this.send(ask); } });
+  private readonly words = new WordsLine({ version: () => this.claudeVersion, send: (m) => this.send(m), sessions: () => this.sessions.values() });
   /** The sessions this start resumed: a new release must have every one running (its canary, ADR-006). */
   private readonly resumed = new Set<string>();
-  /**
-   * On trial (cfg.onTrial): the saved record of each resumed session (renewed by a handoff), written back for one whose
-   * process dies before the commit.
-   */
+  /** On trial (cfg.onTrial): the saved record of each resumed session (renewed by a handoff), written back for one whose process dies before the commit. */
   private readonly held = new Map<string, PersistedSession>();
   /** A session started again: a revive, or a handoff to another account (restart.ts). */
   private readonly restarts = new Restarts({
@@ -251,7 +250,7 @@ export class Daemon implements RpcTarget {
   private send(m: NodeToHub): void { this.outbox.send(m); }
 
   private async onHubMessage(m: HubToNode): Promise<void> {
-    this.digests.heard(m);
+    for (const part of [this.digests, this.words]) part.heard(m);
     if (m.t === 'welcome') {
       this.updater.hubRuns(m.release);
       if (!this.saidUp) { this.saidUp = true; this.cfg.keeper?.up(); }
@@ -335,7 +334,7 @@ export class Daemon implements RpcTarget {
       exited: (s) => this.sessionExited(s),
       again: (s, why) => !this.shuttingDown && startAgain(s, why, () => this.accounts.must(s.info.accountId).configDir, this.sessions.values()),
       launch: (x, s) => resolveLaunch(this.browsers.starts(s.info, x, (patch) => s.set(patch)), (b) => this.browsers.server(s.id, b), vaultUrlFor(this.cfg.hubUrl), x.browser !== undefined, (why) => { console.error(`[fleet-node] session ${s.info.name} starts without a browser: ${why}`); s.set({ browser: null, browsing: null }); }), // the browser nobody asked for could not be made ready: it starts without one, and says so
-      browserHeld: (s) => this.browsers.held(s.id),
+      browserHeld: (s) => this.browsers.held(s.id), words: this.words,
     };
   }
 
@@ -412,8 +411,8 @@ export class Daemon implements RpcTarget {
     if (s.pty || (s.handingOff && s.info.state !== 'exited')) throw new Error('session is still running; kill it first'); // (between the two claudes of a handoff too)
     this.watched.leave(id);
     this.browsers.forget(id);
-    const pending = this.sendTimers.get(id);
-    if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
+    clearTimeout(this.sendTimers.get(id));
+    this.sendTimers.delete(id);
     this.lastScannedState.delete(id);
     s.dispose();
     this.sessions.delete(id);

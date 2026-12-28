@@ -21,6 +21,7 @@ export * from './view.ts'; // a session's browser as pictures, and the owner's h
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';
+export * from './words.ts'; // Claude's words while its turn runs (ADR-043)
 export * from './hers.ts'; // what of the supervisor's words and keys may be typed, by what a session shows (A-23)
 export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';

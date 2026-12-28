@@ -10,6 +10,7 @@ import { L, render } from './render.mjs';
 import { clearConversation, compactConversation, copyConversation, startConversation } from './context.mjs';
 import { COPY, EXIT, LOGIN, goOn, isAnothers } from './account.mjs';
 import { callTool, stopServers } from './mcp.mjs';
+import { tell, work } from './words.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -197,6 +198,7 @@ async function runTurn(text) {
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
+  const turn = crypto.randomUUID(), given = ANSWERS.find(([part]) => text.includes(part))?.[1], script = Array.isArray(given) ? given : null;
   let answer;
   if (r === 'interrupted') answer = '[interrupted]';
   else if (example !== null) answer = example;
@@ -208,11 +210,13 @@ async function runTurn(text) {
   else if (browse) answer = await doBrowse(browse[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
-  else answer = ANSWERS.find(([part]) => text.includes(part))?.[1] ?? `Echo: ${text}`;
+  else if (script) answer = await work(script, turn);
+  else answer = given ?? `Echo: ${text}`;
   S.busy = false;
   if (!opts.sealed && /\bthen offer$/.test(text)) S.offer = { sel: 0 };
-  if (answer === null) { S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
-  S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));
+  if (answer === null) { if (plan) S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
+  if (!script) await tell(answer, turn);
+  S.conv.push(...(script ? [] : [L(`⏺ ${answer}`)]), L('✻ Baked for 1s', COLOR.dim));
   appendTranscript('assistant', answer);
   S.lastReplyAt = Date.now();
   const nu = readUsage();

@@ -11,7 +11,7 @@ import { HttpError } from '../errors.ts';
 import { hostFacts, LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { answerRefusal, browserAsked, chooseRefusal, escIsNo, grantRefusal, handoffRefusal, heldAnswerRefusal, heldSecretsRefusal, joinRefusal, keysAreNo, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
-import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
+import { countUnfilteredRead, eventsFor, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
 import { inPlaceOfWords, Marks, recorded, type Send, type Told } from './marks.ts';
@@ -299,7 +299,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     return { asks: s.pendingPermission ?? null };
   });
   r.route('GET', '/api/sessions/:id/screen', async (c) => { const s = mustSession(hub, c.params[0]); return hub.rpc(s.nodeId, 'session.screen', { sessionId: s.id, scrollback: c.url.searchParams.has('scrollback') }); });
-  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100)) }));
+  r.route('GET', '/api/sessions/:id/events', (c) => ({ events: eventsFor(c.actor, hub.db.sessionEvents(mustSession(hub, c.params[0]).id, limitParam(c, 100))) }));
   r.route('POST', '/api/sessions/:id/wait', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const asked = waitRequest(c.body.until, c.body.timeoutMs);

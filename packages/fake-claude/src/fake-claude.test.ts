@@ -436,7 +436,7 @@ test('«/cd <folder>» asks whether to trust it in the place of the prompt box, 
     await s.type('\r');
     await s.waitFor(/⏺ Echo: hello/);
     await waitHook('cd', 'Stop');
-    assert.deepEqual(hooksFor('cd').map((h) => h.body.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'Stop']);
+    assert.deepEqual(hooksFor('cd').map((h) => h.body.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'MessageDisplay', 'Stop']);
   } finally { await s.kill(); }
 });
 

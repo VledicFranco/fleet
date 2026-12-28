@@ -938,11 +938,24 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   they said; so it does where the browser ends the recording (the microphone is unplugged, a call takes it), and where Space is held to talk and the page can no longer hear it let go of (its window or tab loses the keyboard, or Space goes down anew).
   Then nothing is sent, and what it heard waits in her line, with why, for the rest; where no line is on screen, as she takes nothing, a toast says so. A transcription that Gemini broke off is refused (422), never handed over as all that was said. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
-- **A worker's conversation**: its session's page builds one from the same events in the same way (`packages/web/src/session/turns.ts`, asked for and kept as hers is): `hook.UserPromptSubmit`, the tools between
+- **A worker's conversation**: its session's page builds one from the same events in the same way (`packages/web/src/session/turns.ts`, asked for and kept as hers is): `hook.UserPromptSubmit`, what Claude writes as it writes it («Claude's words» below), the tools between
   (`hook.PreToolUse`, `hook.PostToolUse`, `hook.PostToolUseFailure`, `hook.PermissionRequest`, and the owner's no, `audit.answer`), `hook.Stop` and `hook.StopFailure`; never from the transcript. The end of a tool names the tool and
   not the call: a failure is told of one step only where that tool had one under way, and one of a step before the oldest event is told as that. The owner's no is told of the call that asked in the words the answer's record
   has (`permission.summary`), and of none where they fit several or none. A tool of an MCP server has that server's name and its own, never Fleet's words for a tool, and characters that cannot be seen are spelled out. The newest prompt and answer are whole from the session (`lastPrompt`, `lastMessage`), older ones as far as the event holds them (2,000 and 4,000
-  characters). Not in it: words of Claude's before its turn ends, and what a tool gave back; the terminal, the other view of the same page, has both.
+  characters). Not in it: what a tool gave back; the terminal, the other view of the same page, has it.
+- **Claude's words** (ADR-043): what a worker's Claude writes, from Claude Code's `MessageDisplay` hook, which brings whole lines as they are drawn, about a batch a paragraph.
+  - **Who is asked:** a worker's Claude Code from 2.1.152 on (`tellsWords`, `packages/claude/src/launch.ts`), by a node whose Claude Code said its version. For an older one the page is as it was: the answer comes as the turn ends. The node
+    answers the hook with `{}` before its session hears of it, never with a text in place of Claude's, and the hook's timeout is 1 s: a node that is gone or hangs changes nothing of what the terminal shows.
+  - **Live:** the node gathers each message (`packages/node/src/session/words.ts`) and sends the hub what is new of it, at most every 100 ms, as `words {sessionId, said: [{id, at, from, text, cut?, lost?}]}` (`from`: how much of it was
+    sent before). It is no event: the hub holds it in memory (`packages/hub/src/fleet/words.ts`), tells the pages of it, and tells one that connects all there is. After each `welcome` the node sends all of it again from 0, so a hub that started anew, a page that was reloaded and a link that was
+    cut have it whole; what comes twice changes nothing, and what goes on from words that a side does not have waits for that.
+  - **Kept:** once something of its turn comes after a message, a call or another message, it is an event `hook.MessageDisplay {id, at, text, cut?, lost?, stopped?, last?}`. The turn's last one is the answer: `hook.Stop` brings it, with `said: {id, at}` for which message it was, and it is not kept twice.
+    A turn that ended without an answer keeps all it had said, `stopped` where no last batch came. One that was stopped with Esc fires no hook: its words stay live until the next prompt, or until its claude ends.
+  - **Its place** is `at`: when its first batch came, or, where a call began up to 500 ms before that, when the first of those began. A call's hook and the words before it are two requests and come in either order (3 and 18 ms apart, measured), and no model
+    answers what a call gave that soon. The page puts words before the first hook of their turn that is no earlier. Still on the wrong side: a line written between two calls of one message, words that come later than that after their call's hook, and those told as the computer's clock was set back.
+  - **Bounds:** 16,000 characters of a message live and 4,000 kept (`cut`), 8 messages of a session at once, 100 kept of a turn (the last says so, `last`). A batch that never came leaves «…» and `lost`. A node that is killed, not stopped, loses what was live and not yet kept.
+  - **Whose words they are not:** those of a helper (`agent_id`) and of another conversation of the same claude are dropped; Lysica, a login and the reader are not asked for any.
+  - **Lysica** is given none of them: `GET /api/sessions/:id/events` and the fleet's state leave `hook.MessageDisplay` out for anyone but the owner, `words` goes to pages alone, and memory, digest and tasks read neither. A worker's screen, which she may read, shows them as it always did.
 - **Her art** is static, one look per built-in persona, built by `scripts/looks/build.py` into
   `packages/web/assets/<look>/` (with `manifest.json`) and served under `/<look>/`: `/lysica/`, `/aurora/`. The page shows
   the look of the persona in force (`look` in `GET /api/lysica`). Her mood and her stickers are picked by code (`packages/web/src/lysica/mood.ts`).
@@ -1615,7 +1628,7 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 
 ## Browser WebSocket `/ws`
 
-- **On connect** the hub sends `{t:'fleet', ...FleetState}`, then deltas: `node`, `account`, `account.removed`, `session`, `session.removed`, `event`, `suggestion` (see `HubToBrowser`).
+- **On connect** the hub sends `{t:'fleet', ...FleetState}`, then deltas: `node`, `account`, `account.removed`, `session`, `session.removed`, `event`, `suggestion`, `words` (what Claude writes just now, «Claude's words»; on connect, one message with all of it) (see `HubToBrowser`).
 - **Attach a terminal:** send `{t:'attach', sessionId}`.
   - The hub replies with `{t:'term.snapshot', sessionId, seq, cols, rows, data}`.
   - Then it streams **binary** frames (`decodeTermFrame`) with seq > snapshot.seq.
@@ -1645,7 +1658,7 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 1. The node sends `hello`, and nothing else but answers until the hub said something: a hub that could not take it in says nothing (11).
    Then it sends `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none),
    and right behind it the events that waited, in their order. A node from before this sends all of it with its `hello`.
-2. The hub replies to a `hello` it kept with `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`; to a node whose `hello` says `views: true` also `view.sub` / `view.unsub` (the first page watches a session's browser, the last one left) and `view.input` (the owner's hand, only while they hold it), and never to another: there a watch, a hold, a read and a `join` are refused by the hub (ADR-040).
+2. The hub replies to a `hello` it kept with `welcome {hubVersion, release, digest?, words?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one; `words: true`: it shows Claude's words, and only then the node sends `words`, keeps `hook.MessageDisplay` and says `said` in `hook.Stop`), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`; to a node whose `hello` says `views: true` also `view.sub` / `view.unsub` (the first page watches a session's browser, the last one left) and `view.input` (the owner's hand, only while they hold it), and never to another: there a watch, a hold, a read and a `join` are refused by the hub (ADR-040).
 3. The node answers each `rpc` with `rpc.result` (same id): `{ok: true, result}` or `{ok: false, error, ownerError?}`. `error` is
    for anyone; `ownerError`, when there, is the same refusal with words a repository may have written (git's own line, a
    folder git named), which the hub gives the owner alone (N-7). An older node sends none; an older hub drops it.
@@ -2299,6 +2312,7 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
+- MessageDisplay the same, with `timeout: 1`, for a worker whose Claude Code is 2.1.152 or later («Claude's words»). An older one is not given it: before 2.1.101 an event that Claude Code did not know made it ignore the whole file.
 - A session with a browser: one more `PreToolUse` group, for `^mcp__playwright__.*` alone, to `/hold/<sid>` with the same header («Every session has one», the owner's hold).
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
   The relay prints what the node answers a SessionStart with, when it is `{hookSpecificOutput: {hookEventName: 'SessionStart',
@@ -2514,7 +2528,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - An `email` in `<configDir>/.fake-credentials.json` says whom that folder is logged in as. Then each line of a transcript names it (`account`), and a `--resume` of a conversation begun under another one asks whose it is
   (below), but not with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, which every session of Fleet's has: then it goes on in that conversation, under the login that is there. With `"asks": true` beside the `email` it asks all the same, for what Fleet does then. Without an `email`
   nothing asks: real Claude Code asks wherever the two logins differ. `<configDir>/.fake-goes-on.json` keeps the pairs it is not to ask about again.
-- `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_ANSWERS` (JSON, `{"words": "answer"}`: what it answers to a prompt that holds these words, in place of the echo), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
+- `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_ANSWERS` (JSON, `{"words": "answer"}`: what it answers to a prompt that holds these words, in place of the echo; a list in place of the answer is a turn step by step: `say <words>`, `write <words>` (not ended yet), `use <Tool>`, `early <Tool>` (its hook comes before the words that precede it), `wait <file>` (until it is in the working folder); the last words are the answer), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
 - Processes started by these switches exit on their own after 120 s.

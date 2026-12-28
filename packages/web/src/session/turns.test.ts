@@ -139,3 +139,59 @@ test('the newest prompt and answer are whole where the session has them whole; a
   assert.deepEqual(seen(withWhole(turns, { lastPrompt: asked, lastMessage: long })), [[2000, true], [4000, true], [3000, false], [5000, false]]);
   assert.deepEqual(seen(withWhole(turns, { lastPrompt: 'something else', lastMessage: null })), [[2000, true], [4000, true], [2000, true], [4000, true]]);
 });
+
+// ---- what Claude says between two steps, and just now (ADR-043) ----
+/** An event `ms` after the turn began, on the computer's clock. */
+const T = Date.parse('2026-01-01T00:00:00.000Z'), iso = (ms: number) => new Date(T + ms).toISOString();
+const on = (ms: number, e: FleetEvent): FleetEvent => ({ ...e, at: iso(ms) });
+const kept = (ms: number, id: string, text: string, more: object = {}) => ev('hook.MessageDisplay', { id, at: iso(ms), text, ...more });
+const live = (ms: number, id: string, text: string) => ({ id, at: iso(ms), text });
+const row = (turns: Turn[]) => turns.map((t) => (t.kind === 'steps' ? t.steps.map((s) => s.tool).join('+') : `${t.kind}${t.kind === 'says' && t.live ? ' now' : ''}: ${t.text}`));
+
+test('words stand among the steps where they were said, though their event came after the call\'s, and part the steps around them', () => {
+  const all = [on(0, told('go')), on(1000, pre('Read')), on(1000, kept(1000, 'a', 'First I look.')), on(1100, post('Read')), on(4000, pre('Edit')), on(4010, kept(3990, 'b', 'Now I write.')), on(4100, post('Edit')), on(4200, pre('Bash')), on(4300, post('Bash')), on(6000, stop('Done.'))];
+  assert.deepEqual(row(turnsFrom(all)), ['told: go', 'says: First I look.', 'Read', 'says: Now I write.', 'Edit+Bash', 'answer: Done.']);
+  assert.deepEqual(row(turnsFrom([...all].reverse().concat(all))), row(turnsFrom(all)));
+});
+
+test('what is written now stands at its place, and keeps its id once it is filed or is the answer: nothing of it is drawn anew, and it stands once', () => {
+  const ids = (t: Turn[]) => t.filter((x) => x.kind === 'says' || x.kind === 'answer').map((x) => x.id);
+  const all = [on(0, told('go')), on(1000, pre('Read')), on(1100, post('Read'))], a = live(1000, 'a', 'I look.'), b = live(3000, 'b', 'Do');
+  const first = turnsFrom(all, '', [a]);
+  assert.deepEqual(row(first), ['told: go', 'says now: I look.', 'Read']);
+  const filed = turnsFrom([...all, on(1101, kept(1000, 'a', 'I look.'))], '', [a, b]);
+  assert.deepEqual(row(filed), ['told: go', 'says: I look.', 'Read', 'says now: Do']);
+  assert.equal(ids(filed)[0], ids(first)[0]);
+  const end = [...all, on(1101, kept(1000, 'a', 'I look.')), on(3100, ev('hook.Stop', { lastMessage: 'Done.', said: { id: 'b', at: iso(3000) } }))];
+  for (const words of [[a, live(3000, 'b', 'Done.')], []]) {
+    assert.deepEqual(row(turnsFrom(end, '', words)), ['told: go', 'says: I look.', 'Read', 'answer: Done.']);
+    assert.deepEqual(ids(turnsFrom(end, '', words)), ids(filed));
+  }
+  assert.equal(new Set(turnsFrom(end).map((t) => t.id)).size, 4, 'each line has an id of its own');
+});
+
+test('words of a turn that is over are not said now; those of one that was stopped stand, and say so, over the next prompt', () => {
+  const w = live(1000, 'a', 'I began');
+  for (const end of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']) assert.equal(turnsFrom([on(0, told('go')), on(2000, ev(end))], '', [w]).some((t) => t.kind === 'says'), false, end);
+  assert.deepEqual(row(turnsFrom([on(0, told('go'))], '', [w])), ['told: go', 'says now: I began']);
+  const turns = turnsFrom([on(0, told('go')), on(9000, kept(1000, 'a', 'I began', { stopped: true })), on(9001, told('on'))]);
+  assert.deepEqual(row(turns), ['told: go', 'says: I began', 'told: on']);
+  assert.equal(turns[1].kind === 'says' && turns[1].stopped, true);
+});
+
+test('two that were said between the same two hooks stand in their order; words never stand before their own prompt', () => {
+  const all = [on(0, told('one')), on(500, stop('Yes.')), on(1000, told('go'))];
+  assert.deepEqual(row(turnsFrom([...all, on(2000, kept(1500, 'b', 'Second.')), on(2001, kept(1200, 'a', 'First.'))])), ['told: one', 'answer: Yes.', 'told: go', 'says: First.', 'says: Second.']);
+  assert.deepEqual(row(turnsFrom([...all, on(2000, kept(900, 'c', 'Its clock was set back.'))])), ['told: one', 'answer: Yes.', 'told: go', 'says: Its clock was set back.']);
+});
+
+test('a call that failed with one of its tool under way above the words says that it may be that one', () => {
+  const rows = turnsFrom([on(0, told('go')), on(1, pre('Bash', 'a')), on(1000, kept(1000, 'a', 'And')), on(1001, pre('Bash', 'b')), on(1100, fail('Bash'))]).filter((t) => t.kind === 'steps') as Steps[];
+  assert.deepEqual(rows.map((t) => [t.failed.length, t.wide ?? false]), [[0, false], [1, true]]);
+});
+
+test('a long answer does not become shorter as its turn ends: until its session is here with all of it, it is as long as it was while it was written', () => {
+  const text = 'word '.repeat(1200), end = [on(0, told('go')), on(9000, ev('hook.Stop', { lastMessage: text.slice(0, 4000), said: { id: 'a', at: iso(1000) } }))], words = [live(1000, 'a', text)];
+  const answer = (s: object, w = words) => { const t = withWhole(turnsFrom(end, '', w), s, w).at(-1)!; return t.kind === 'answer' ? [t.text.length, t.cut] : null; };
+  assert.deepEqual([answer({}), answer({ lastMessage: 'an older one' }), answer({ lastMessage: `${text}end` }), answer({}, [])], [[6000, false], [6000, false], [6003, false], [4000, true]]);
+});

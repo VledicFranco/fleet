@@ -96,6 +96,17 @@ export const HTTP_HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse'
 /** Real Claude Code (2.1.341) does not call HTTP hooks for these; they go through the command relay. */
 export const COMMAND_HOOK_EVENTS = ['SessionStart', 'SessionEnd'] as const;
 
+/**
+ * Whether this Claude Code tells what it writes as it writes it (the `MessageDisplay` hook, ADR-043): from 2.1.152 on, by its changelog. An older one
+ * is not given the hook: before 2.1.101 it left out a whole settings file for one hook it did not know, by the same changelog. Null: not known, so no.
+ */
+export function tellsWords(version: string | null): boolean {
+  const [a, b, c] = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number) ?? [0, 0, 0];
+  return a !== 2 ? a > 2 : b !== 1 ? b > 1 : c >= 152;
+}
+/** Claude Code draws each paragraph once this hook has answered, which the node does before anything else: one that does not answer in this (s, the least there is) is no use. */
+const WORDS_TIMEOUT_S = 1;
+
 /** Every tool of the `playwright` MCP server, as a hook's `matcher`: a regular expression, since a plain name would be compared whole and match none. */
 export const BROWSER_TOOLS = '^mcp__playwright__.*';
 
@@ -128,6 +139,8 @@ export interface SettingsInput {
    */
   holdUrl?: string;
   holdTimeoutS?: number;
+  /** What it writes is told as it writes it: for a worker, and a Claude Code that can (`tellsWords`). */
+  words?: boolean;
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -137,6 +150,7 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
   for (const ev of HTTP_HOOK_EVENTS) {
     hooks[ev] = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: 5 }] }];
   }
+  if (i.words) hooks.MessageDisplay = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: WORDS_TIMEOUT_S }] }];
   // A second hook of the browser's tools alone, at its own address (two with one address count as one hook), with a limit as long as its wait:
   // a hook that is cut off does not stop its tool (https://code.claude.com/docs/en/hooks, «HTTP response handling», read 2026-12-26).
   if (i.holdUrl) (hooks.PreToolUse as unknown[]).push({ matcher: BROWSER_TOOLS, hooks: [{ type: 'http', url: i.holdUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: i.holdTimeoutS ?? 600 }] });

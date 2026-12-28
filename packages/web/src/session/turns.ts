@@ -1,8 +1,9 @@
-// A worker's conversation from its session's events: what it was told (UserPromptSubmit), what it did (its tools' hooks) and what it answered (Stop). Fleet never parses
-// transcripts, so this is all there is: no words between two steps, no result of a step, and of a long prompt or answer the beginning. A hook names the tool that ended, not which
-// call of it: where several of one tool were under way together, or one never said that it ended, nobody can tell them apart, and this never guesses. Pure.
-import type { FleetEvent } from '@fleet/protocol';
-import { CHOOSES, spelledOut } from '@fleet/protocol/browser';
+// A worker's conversation from its session's events: what it was told (UserPromptSubmit), what it did (its tools' hooks), what it said between two steps (MessageDisplay, ADR-043) and
+// what it answered (Stop); and from what Claude writes just now (`words`), which no event has yet. Fleet never parses transcripts, so this is all there is: no result of a step, and
+// of a long prompt or answer the beginning. A hook names the tool that ended, not which call of it: where several of one tool were under way together, or one never said that it
+// ended, nobody can tell them apart, and this never guesses. Pure.
+import type { FleetEvent, Words, WordsMarks } from '@fleet/protocol';
+import { CHOOSES, spelledOut, WORDS_KEPT } from '@fleet/protocol/browser';
 import { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from '../lysica/index.ts';
 
 /**
@@ -13,11 +14,14 @@ export interface Step { id: number; tool: string; label: string; given: string; 
 export type Turn =
   /** Nobody is recorded to have sent a worker its prompts (docs/spec.md, «Who sent a prompt»), so nobody is named. `text` null: the words were not kept. */
   | { kind: 'told'; id: number; at: string; text: string | null; cut: boolean }
-  | { kind: 'answer'; id: number; at: string; text: string; cut: boolean }
+  /** `of`: the message it is, where its words came while it was written: it has their place, and began at `at`. */
+  | { kind: 'answer'; id: number; at: string; text: string; cut: boolean; of?: string }
+  /** What it said between two steps, or (`live`) says now: the last of a turn becomes the answer, with the same `id`. `stopped`: nothing says that it ended there. `last`: of this turn no more is kept. */
+  | ({ kind: 'says'; id: number; at: string; text: string; live?: true; stopped?: true; last?: true } & WordsMarks)
   | Steps
   | { kind: 'error'; id: number; at: string; text: string };
-/** What it did one after another. `failed`, `denied`: the tool of each call of these that failed, or was not allowed, where it is not known which it was. `before`: of each that failed and is none of these. */
-export interface Steps { kind: 'steps'; id: number; at: string; steps: Step[]; failed: string[]; denied: string[]; before: string[] }
+/** What it did one after another. `failed`, `denied`: the tool of each call of these that failed, or was not allowed, where it is not known which it was; `wide`: one in a row above may be meant too. `before`: of each that failed and is none of these. */
+export interface Steps { kind: 'steps'; id: number; at: string; steps: Step[]; failed: string[]; denied: string[]; before: string[]; wide?: true }
 
 /** What it is at while nothing says that it did it; of any other tool its name. */
 const DOING: Record<string, string> = {
@@ -54,9 +58,50 @@ type At = Pick<Steps, 'id' | 'at'>;
 interface Under { calls: Step[]; ended: number }
 const isOpen = (c: Step): boolean => c.state === 'open' || c.state === 'maybe';
 
+/** What ends the turn that words belong to: they are its answer then, or filed. */
+const OVER: ReadonlySet<string> = new Set(['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']);
+const isHook = (e: FleetEvent): boolean => e.kind.startsWith('hook.') && e.kind !== WORDS_KEPT;
+/** What stands before the event at `place`, right behind the hook before it: Claude's words, or an answer that came with them. */
+interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' }> }
+
+/**
+ * Claude's words, each with its place: before the first hook of its turn that is no earlier than they are, on its computer's clock (node session/words.ts says when that is). Its
+ * `id` is one between that of the hook before it and the next, and the same while it is written, once it is filed and as the answer: nothing of it is drawn anew.
+ */
+function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
+  const out: Placed[] = [], kept = new Set<unknown>(), taken = new Map<number, number>();
+  const put = (from: number, turn: Placed['turn']) => {
+    let k = from - 1;
+    while (k >= 0 && !(isHook(all[k]) && (all[k].kind === 'hook.UserPromptSubmit' || all[k].at < turn.at))) k--;
+    out.push({ place: k + 1, turn: { ...turn, id: k >= 0 ? all[k].id : turn.id } });
+  };
+  all.forEach((e, i) => {
+    const d = e.data ?? {}, said = d.said as { id?: unknown; at?: unknown } | undefined, text = str(d.text);
+    if (e.kind === WORDS_KEPT && text.trim()) {
+      kept.add(d.id);
+      put(i, { kind: 'says', id: e.id, at: str(d.at) || e.at, text, ...(d.cut === true && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true as const }), ...(d.last === true && { last: true as const }) });
+    } else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) {
+      const answer = { kind: 'answer' as const, id: e.id, at: e.at, text: str(d.lastMessage), cut: str(d.lastMessage).length >= REPLY_CAP };
+      if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of: str(said?.id) }); else out.push({ place: i, turn: answer });
+    }
+  });
+  for (const { id, at, text, cut, lost } of words) {
+    if (kept.has(id) || all.some((e) => OVER.has(e.kind) && e.at >= at)) continue;
+    put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, text, live: true, ...(cut && { cut }), ...(lost && { lost }) });
+  }
+  // Those between the same two hooks stand in the order they were said, and have a number each.
+  for (const { turn } of out.sort((a, b) => a.place - b.place || (a.turn.at < b.turn.at ? -1 : a.turn.at > b.turn.at ? 1 : 0))) {
+    if (turn.kind === 'answer' && turn.of === undefined) continue;
+    const n = (taken.get(turn.id) ?? 0) + 1;
+    taken.set(turn.id, n);
+    turn.id += n / 1000;
+  }
+  return out;
+}
+
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
-export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
-  const seen = new Set<number>(), out: Turn[] = [];
+export function turnsFrom(events: readonly FleetEvent[], cwd = '', words: readonly Words[] = []): Turn[] {
+  const out: Turn[] = [], all = [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => a.id - b.id), said = placed(all, words);
   let under = new Map<string, Under>();
   /** What takes back a no that the session's computer then refused, by the event that recorded it. */
   const takesBack = new Map<number, () => void>();
@@ -64,6 +109,12 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
     let last = out.at(-1);
     if (last?.kind !== 'steps') out.push(last = { kind: 'steps', ...at, steps: [], failed: [], denied: [], before: [] });
     return last;
+  };
+  /** The row of the last of these calls: what is not known of them is said there. */
+  const rowOf = (u: Under): Steps => {
+    const row = out.findLast((t): t is Steps => t.kind === 'steps' && t.steps.includes(u.calls.at(-1)!))!;
+    if (u.calls.some((c) => isOpen(c) && !row.steps.includes(c))) row.wide = true;
+    return row;
   };
   const begins = (step: Step) => { const u = under.get(step.tool); if (u) u.calls.push(step); else under.set(step.tool, { calls: [step], ended: 0 }); };
   /** As many ended as there were: all of them did. */
@@ -77,7 +128,7 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
   const ends = (at: At, tool: string, failed: boolean) => {
     const u = under.get(tool);
     if (!u) { if (failed) run(at).before.push(labelOf(tool)); return; }
-    if (failed) { if (u.calls.length === 1) u.calls[0].state = 'failed'; else run(at).failed.push(labelOf(tool)); }
+    if (failed) { if (u.calls.length === 1) u.calls[0].state = 'failed'; else rowOf(u).failed.push(labelOf(tool)); }
     oneOf(tool, u);
   };
   /** The one call that asked in these words was not allowed. Where none or several did, it was one of those under way, and which is not said. */
@@ -93,7 +144,7 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
       takesBack.set(at.id, () => { step.state = 'open'; if (under === then) begins(step); });
       return;
     }
-    const { denied } = run(at), label = labelOf(tool), were = u.calls.filter(isOpen);
+    const { denied } = rowOf(u), label = labelOf(tool), were = u.calls.filter(isOpen);
     denied.push(label);
     oneOf(tool, u);
     takesBack.set(at.id, () => {
@@ -106,19 +157,18 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
     });
   };
 
-  for (const e of [...events].sort((a, b) => a.id - b.id)) {
-    if (seen.has(e.id)) continue;
-    seen.add(e.id);
+  let next = 0;
+  const speaks = (place: number) => { for (; said[next]?.place === place; next++) out.push(said[next].turn); };
+  for (const [i, e] of all.entries()) {
+    speaks(i);
     const d = e.data ?? {}, tool = str(d.tool), given = str(d.input), at = { id: e.id, at: e.at };
     if (e.kind === 'hook.UserPromptSubmit') {
       const text = typeof d.prompt === 'string' ? d.prompt : null;
       under = new Map();
       out.push({ kind: 'told', ...at, text: text === null ? null : promptText(text), cut: (text?.length ?? 0) >= PROMPT_CAP });
     } else if (e.kind === 'hook.Stop' || e.kind === 'hook.StopFailure') {
-      under = new Map();
-      const text = str(d.lastMessage);
+      under = new Map(); // (its answer: `placed`)
       if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', ...at, text: str(d.message) || str(d.error) });
-      else if (text.trim()) out.push({ kind: 'answer', ...at, text, cut: text.length >= REPLY_CAP });
     } else if (e.kind === 'hook.PreToolUse' && tool) {
       const step: Step = { id: e.id, tool, label: labelOf(tool), given, detail: detailOf(tool, given, cwd), state: 'open' };
       run(at).steps.push(step);
@@ -132,6 +182,7 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = ''): Turn[] {
       denies(at, str(said?.tool), str(said?.summary));
     } else if (e.kind === 'audit.answer.refused') takesBack.get(Number(d.answer))?.();
   }
+  speaks(all.length);
   return out;
 }
 
@@ -141,11 +192,14 @@ export function reused(was: readonly Turn[], now: readonly Turn[]): Turn[] {
   return now.map((t) => { const old = before.get(t.id); return old && JSON.stringify(old) === JSON.stringify(t) ? old : t; });
 }
 
-/** The newest prompt and answer whole, from the session itself, where its events hold only their beginning. */
-export function withWhole(turns: Turn[], { lastPrompt, lastMessage }: { lastPrompt?: string | null; lastMessage?: string | null }): Turn[] {
+/** The newest prompt and answer whole, from the session itself, where its events hold only their beginning. Until the session is here with it, an answer is as long as its words were while it was written. */
+export function withWhole(turns: Turn[], { lastPrompt, lastMessage }: { lastPrompt?: string | null; lastMessage?: string | null }, words: readonly Words[] = []): Turn[] {
   const newest = (kind: 'told' | 'answer') => turns.findLastIndex((t) => t.kind === kind), told = newest('told'), answer = newest('answer');
   return turns.map((t, i) => {
     const whole = i === told ? lastPrompt && promptText(lastPrompt) : i === answer ? lastMessage : null;
-    return (t.kind === 'told' || t.kind === 'answer') && t.cut && whole && whole.startsWith(t.text!) ? { ...t, text: whole, cut: false } : t;
+    if ((t.kind !== 'told' && t.kind !== 'answer') || !t.cut) return t;
+    if (whole && whole.startsWith(t.text!)) return { ...t, text: whole, cut: false };
+    const written = t.kind === 'answer' && t.of !== undefined ? words.find((w) => w.id === t.of) : undefined;
+    return written?.text.startsWith(t.text!) ? { ...t, text: written.text, cut: written.cut === true } : t;
   });
 }

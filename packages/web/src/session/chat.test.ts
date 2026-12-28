@@ -318,3 +318,33 @@ test('a page without a chat: its terminal alone has no switch, and its terminal 
   await p.close();
   await answered();
 });
+
+test('what Claude writes is there as it comes, and is not read out until it is done; as the answer it stands once, in the same place on the page', async () => {
+  const at = (ms: number) => new Date(ms).toISOString(), ev = (id: number, ms: number, kind: string, data: object = {}) => ({ ...event(id, kind, data), at: at(ms) });
+  const says = (id: string, ms: number, from: number, text: string, more: object = {}) => socket.says({ t: 'words', said: [{ sessionId: 's', said: [{ id, at: at(ms), from, text, ...more }] }] });
+  const p = await open(session({ state: 'busy' }), [ev(1, 1000, 'hook.UserPromptSubmit', { prompt: 'go' })]);
+  await says('a', 2000, 0, 'I **look** <img src=x>');
+  assert.equal(p.text('chat-says'), 'I look <img src=x>', 'its Markdown is drawn, and a tag is only its letters');
+  assert.deepEqual([p.props('chat-says')['aria-live'], p.props('chat-says')['data-live']], ['off', true]);
+  await socket.says({ t: 'event', event: ev(2, 2000, 'hook.PreToolUse', { tool: 'Read', input: 'a.ts' }) });
+  await socket.says({ t: 'event', event: ev(3, 2001, 'hook.MessageDisplay', { id: 'a', at: at(2000), text: 'I **look** <img src=x>' }) });
+  assert.deepEqual([p.props('chat-says')['aria-live'], p.props('chat-says')['data-live'], p.text('chat')!.match(/I look/g)!.length], [undefined, undefined, 1]);
+  await says('b', 4000, 0, 'Do');
+  await says('b', 4000, 2, 'ne.');
+  assert.match(p.text('chat')!, /goI look <img src=x>1 step.*Done\./);
+  await socket.says({ t: 'event', event: ev(4, 5000, 'hook.Stop', { lastMessage: 'Done.', said: { id: 'b', at: at(4000) } }) });
+  await socket.says({ t: 'session', session: session({ lastMessage: 'Done.' }) });
+  assert.deepEqual([p.text('chat-answer'), p.text('chat')!.match(/Done\./g)!.length], ['Done.', 1]);
+  assert.equal(p.text('chat')!.match(/I look/g)!.length, 1, 'what was said on the way stays');
+  await p.close();
+});
+
+test('what is missing of the words between two steps is said beside them', async () => {
+  const said = (id: number, more: object) => event(id, 'hook.MessageDisplay', { id: `m${id}`, at: '', text: 'Words.', ...more });
+  for (const [more, mark, says] of [[{ cut: true }, 'chat-cut', /first 4,000 characters/], [{ lost: true }, 'chat-lost', /did not reach Fleet/], [{ stopped: true }, 'chat-stopped', /cut short/], [{ last: true }, 'chat-last', /keeps no more/]] as const) {
+    const p = await open(session(), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' }), said(2, more)]);
+    assert.match(p.text(mark)!, says);
+    assert.deepEqual(['chat-cut', 'chat-lost', 'chat-stopped', 'chat-last'].filter((x) => p.text(x) !== null), [mark]);
+    await p.close();
+  }
+});

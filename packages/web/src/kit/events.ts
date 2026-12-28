@@ -180,6 +180,7 @@ const EVENT_TEXT: Record<string, string> = {
   'hook.Stop': 'Claude finished its turn',
   'hook.StopFailure': 'Turn stopped with an error',
   'hook.Notification': 'Notification',
+  'hook.MessageDisplay': 'Said something between two steps',
   'hook.SessionEnd': 'Claude Code closed',
   'audit.release': 'Asked for a release',
   'audit.release.supervisor': 'Changed whether Lysica may release',

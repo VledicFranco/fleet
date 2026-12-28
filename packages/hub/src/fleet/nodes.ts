@@ -106,7 +106,7 @@ export class NodeLinks {
         this.conns.set(msg.nodeId, conn);
         if (!kept(msg.nodeId, 'its hello could not be kept', () => this.events.hello(msg))) return;
         this.failing.delete(msg.nodeId);
-        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release, digest: true } satisfies HubToNode));
+        ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release, digest: true, words: true } satisfies HubToNode));
         for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
         this.helloWaiters.delete(msg.nodeId);
         return;

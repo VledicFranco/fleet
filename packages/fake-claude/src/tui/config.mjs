@@ -39,7 +39,7 @@ const settings = opts.settings || {};
 const modelId = opts.model || 'claude-opus-5-5';
 const modelDisplay = /haiku/i.test(modelId) ? 'Haiku 5.5' : /sonnet/i.test(modelId) ? 'Sonnet 5.5' : 'Opus 5.5';
 const DELAY = Number(process.env.FAKE_CLAUDE_DELAY_MS ?? 400);
-/** What it answers, in place of the echo, to a prompt that holds these words. */
+/** What it answers, in place of the echo, to a prompt that holds these words; a list is a turn, step by step (words.mjs). */
 const ANSWERS = Object.entries(JSON.parse(process.env.FAKE_CLAUDE_ANSWERS ?? '{}'));
 const PCT_PER_PROMPT = Number(process.env.FAKE_CLAUDE_PCT_PER_PROMPT ?? 1);
 let mcpLine = null;

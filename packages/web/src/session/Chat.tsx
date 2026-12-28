@@ -1,9 +1,9 @@
 // A worker's conversation, as its session's page opens (UX.md, «A session's page is a conversation»): what it was told on the right, what Claude answered on the left, and between
-// them what it did, folded, one row for the steps that came one after another. Its words are only text to the page (Rich): no HTML of theirs reaches it, and a link says its host.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+// them what it did, folded, one row for the steps that came one after another, and what Claude says between two of them, or writes just now (ADR-043). Its words are only text to the page (Rich): no HTML of theirs reaches it, and a link says its host.
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { asksToChoose } from '@fleet/protocol/browser';
-import { useOnItsWay } from '../data/index.ts';
+import { asksToChoose, WORDS_LIVE } from '@fleet/protocol/browser';
+import { useOnItsWay, words } from '../data/index.ts';
 import { asksItsFolder, choosing, Icon, useLost, whenText } from '../kit/index.ts';
 import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
 import { QUESTION, reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
@@ -13,8 +13,9 @@ export interface Talk { turns: Turn[]; load: ReturnType<typeof useHistory>['show
 /** What the page has of its conversation while that is on show (`on`). */
 export function useTalk(s: SessionInfo, on: boolean): Talk {
   const { shown, live, again } = useHistory(on ? s.id : null);
-  const made = useMemo(() => turnsFrom([...shown.events, ...shown.came, ...live], s.cwd), [shown.events, shown.came, live, s.cwd]);
-  const had = useRef<Turn[]>([]), turns = useMemo(() => reused(had.current, withWhole(made, s)), [made, s.lastPrompt, s.lastMessage]);
+  const now = useSyncExternalStore(words.subscribe, () => words.of(s.id));
+  const made = useMemo(() => turnsFrom([...shown.events, ...shown.came, ...live], s.cwd, now), [shown.events, shown.came, live, s.cwd, now]);
+  const had = useRef<Turn[]>([]), turns = useMemo(() => reused(had.current, withWhole(made, s, now)), [made, s.lastPrompt, s.lastMessage]);
   had.current = turns;
   return { turns, load: shown.load, more: shown.events.length >= HISTORY, again };
 }
@@ -40,6 +41,7 @@ function Steps({ t, now }: { t: Run; now: boolean }) {
   const { steps, failed, before } = t, of = (state: Step['state']) => steps.filter((s) => s.state === state);
   const no = of('denied').map((s) => s.label), dismissed = [...no, ...t.denied].filter((x) => x === QUESTION).length, denied = t.denied.filter((x) => x !== QUESTION);
   const bad = of('failed').length + failed.length, maybe = of('maybe');
+  const oneOf = t.wide ? 'One of these, or of the steps above,' : 'One of these';
   const old = before.length ? <span className="chat-bad">{steps.length ? ' · ' : ''}{before.length} from before failed</span> : null;
   return (
     <details className="chat-steps" data-testid="chat-steps">
@@ -47,8 +49,8 @@ function Steps({ t, now }: { t: Run; now: boolean }) {
       <ul>
         {steps.map((s) => { const says = known(s, now); return <li key={s.id}>{stepText(s)}{s.detail && <> <code>{s.detail}</code></>}{says && <span className={s.state === 'failed' ? 'chat-bad' : 'muted'}> · {says}</span>}</li>; })}
         {maybe.length > 0 && <li className="muted">Nothing says which of these ended: {each(maybe.map((s) => s.label))}.</li>}
-        {failed.map((label, i) => <li key={`f${i}`} className="chat-bad">One of these failed: {label}. Which one, nothing says.</li>)}
-        {denied.map((label, i) => <li key={`d${i}`}>One of these was not allowed: {label}. Which one, nothing says.</li>)}
+        {failed.map((label, i) => <li key={`f${i}`} className="chat-bad">{oneOf} failed: {label}. Which one, nothing says.</li>)}
+        {denied.map((label, i) => <li key={`d${i}`}>{oneOf} was not allowed: {label}. Which one, nothing says.</li>)}
         {before.map((label, i) => <li key={`b${i}`} className="chat-bad">A step from before {steps.length ? 'these' : 'this'} failed: {label}.</li>)}
       </ul>
     </details>
@@ -70,19 +72,32 @@ const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean;
       <div className="chat-bubble">{t.text === null ? <span className="muted">Its words are not kept.</span> : t.text}{t.cut && <Cut of="a prompt" cap={PROMPT_CAP} />}</div>
     </div>
   );
+  // While it is written nothing of it is read out. Once it is done it stands there anew, for whoever hears the page: all of it at once.
+  const writes = t.kind === 'says' && t.live === true;
   return (
-    <div ref={own} className="chat-answer" role="group" aria-label="Claude" data-testid="chat-answer">
+    <div ref={own} className="chat-answer" role="group" aria-label="Claude" aria-live={writes ? 'off' : undefined} data-testid={t.kind === 'answer' ? 'chat-answer' : 'chat-says'} data-live={writes || undefined}>
       {dated && <Said at={t.at} />}
-      <div className="rich"><Rich text={t.text} manifest={null} />{t.cut && <Cut of="an answer" cap={REPLY_CAP} />}</div>
+      <div key={writes ? 'writes' : 'done'} className="rich"><Rich text={t.text} manifest={null} />{t.kind === 'says' ? <Marks t={t} /> : t.cut && <Cut of="an answer" cap={REPLY_CAP} />}</div>
     </div>
   );
 });
+/** What is not whole of words that are no answer. */
+function Marks({ t }: { t: Extract<Turn, { kind: 'says' }> }) {
+  return (
+    <>
+      {t.cut && (t.live ? <p className="muted small" data-testid="chat-cut">… it goes on. Fleet shows the first {WORDS_LIVE.toLocaleString('en')} characters while Claude writes.</p> : <Cut of="what Claude says between two steps" cap={REPLY_CAP} />)}
+      {t.lost && <p className="muted small" data-testid="chat-lost">Some of these words did not reach Fleet.</p>}
+      {t.stopped && <p className="muted small" data-testid="chat-stopped">It may have been cut short here.</p>}
+      {t.last && <p className="muted small" data-testid="chat-last">Fleet keeps no more of what Claude says between the steps of this turn.</p>}
+    </>
+  );
+}
 
-/** The lines that say when: each prompt and answer, but for the time that the one before it says already. */
+/** The lines that say when: each prompt, and all that Claude says, but for the time that the one before it says already. */
 function datedOf(turns: readonly Turn[]): Set<number> {
   const out = new Set<number>();
   let said = '';
-  for (const t of turns) if (t.kind === 'told' || t.kind === 'answer') { const when = whenText(t.at); if (when !== said) out.add(t.id); said = when; }
+  for (const t of turns) if (t.kind === 'told' || t.kind === 'answer' || t.kind === 'says') { const when = whenText(t.at); if (when !== said) out.add(t.id); said = when; }
   return out;
 }
 /** What stands in an empty one, or null. */
@@ -113,7 +128,8 @@ function useSends(id: string): number {
 export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
   const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
-  const reading = useReading(lines, load, turns.findLast((t) => t.kind === 'answer' || t.kind === 'told')?.kind === 'answer' ? turns.findLast((t) => t.kind === 'answer')!.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
+  const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
+  const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
   // What was said before is not read out as it loads: only what comes after.
   const [heard, setHeard] = useState(false);
   useEffect(() => setHeard(load !== 'loading'), [load]);
@@ -127,7 +143,7 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
             {load === 'failed' && <div className="chat-note" data-testid="chat-failed">The conversation {turns.length ? 'before this ' : ''}did not load. <button className="btn btn-small" onClick={again} data-testid="chat-retry">Try again</button></div>}
             {more && turns.length > 0 && <div className="chat-note" data-testid="chat-more">What came before this is not shown here.</div>}
             {empty && <div className="chat-note" data-testid="chat-empty">{empty}</div>}
-            {turns.map((t) => <Line key={t.id} t={t} dated={dated.has(t.id)} now={live && t === last && (s.state === 'busy' || s.state === 'awaiting-permission')} row={reading.row} today={today} />)}
+            {turns.map((t, i) => <Line key={t.id} t={t} dated={dated.has(t.id)} now={live && i > turn && (s.state === 'busy' || s.state === 'awaiting-permission')} row={reading.row} today={today} />)}
             {shown && <div className="chat-now muted" data-testid="chat-now">{shown}{shown === ASKS && <> <button type="button" className="link-btn" onClick={onAsked} data-testid="chat-to-asked">Show it</button></>}</div>}
           </div>
         </div>

@@ -4,7 +4,7 @@
 // supervisor can be trusted now, the reads of hers that count against that (kept facts; the fleet's state served to an MCP
 // server from before A-3, which also shows her each question in it), and the provenance gate in shadow mode
 // (rules/supervisor-gate.ts, RFC 002 §2).
-import { MCP_STATES_ONLY, promptRefusal, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { MCP_STATES_ONLY, promptRefusal, WORDS_KEPT, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { replacedSessions, type Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
@@ -36,8 +36,9 @@ export function mustTakePrompt(hub: Hub, s: SessionInfo, by: Actor, hers: string
 /**
  * Events as `actor` may read them. A start in its own worktree that was refused for another is on record with the words
  * for the owner alone (git's own line, HttpError.forOwner; sessions.ts): anyone else reads that it failed (ADR-025).
+ * What a worker's Claude wrote between two steps is for the owner's page alone (ADR-043).
  */
-export const eventsFor = (actor: Actor, events: FleetEvent[]): FleetEvent[] => (actor === 'human' ? events : events.map((e) =>
+export const eventsFor = (actor: Actor, events: FleetEvent[]): FleetEvent[] => (actor === 'human' ? events : events.filter((e) => e.kind !== WORDS_KEPT).map((e) =>
   (e.kind === 'audit.spawn' && 'failed' in e.data ? { ...e, data: { ...e.data, failed: 'the reason is on the owner\'s page' } } : e)));
 
 export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });
