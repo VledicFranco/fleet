@@ -1642,6 +1642,7 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 - **Attach a terminal:** send `{t:'attach', sessionId}`.
   - The hub replies with `{t:'term.snapshot', sessionId, seq, cols, rows, data}`.
   - Then it streams **binary** frames (`decodeTermFrame`) with seq > snapshot.seq.
+  - Without the snapshot (its node refused it, or said nothing for 30 s) it replies `{t:'term.error', sessionId, message}` and streams nothing. While the node is linked and the viewer stays, the hub asks again by itself after 1 s, then twice as long each time, 30 s at the most; a node that is not linked is asked as it is back. The `term.snapshot` that comes then ends the error.
   - The client does `term.resize(cols, rows)` and `term.write(data)`, then writes the frames for that sessionId in order.
 - **Input:** `{t:'input', sessionId, data}`. This marks human activity. A message may be at most 1 MiB: a larger one closes the socket with 1009 (the hub stays up), so the web UI sends input in pieces of at most 32 KiB (`chunkInput`). Nothing answers it: keys sent less than 1 s before the socket closed, or with nothing heard since, may not have arrived, and the page sends none that are typed after them to that session until the owner goes on.
 - **Resize:** `{t:'resize', sessionId, cols, rows}`, sent by the viewer that is driving.

@@ -1,6 +1,7 @@
 // The browsers (/ws) and the terminal relay. Every browser gets the fleet state, then deltas. A viewer attaching to a
 // session gets the node's snapshot, then exactly the frames after it (sequence splice, RFC §4.2); a viewer whose
-// socket backs up past 8 MiB is resynced instead of buffered forever. Browser input marks the owner as typing.
+// socket backs up past 8 MiB is resynced instead of buffered forever; one whose snapshot fails is told, and it is asked
+// for again while they stay. Browser input marks the owner as typing.
 import type { WebSocket } from 'ws';
 import type { FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
 import { BrowserToHub, decodeTermFrame, DropLog } from '@fleet/protocol';
@@ -8,6 +9,9 @@ import { guardSocket } from './sockets.ts';
 
 interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> }
 interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment> }
+
+/** How long after the `failed`th snapshot in a row that did not come the next is asked for. */
+const againMs = (failed: number): number => Math.min(1000 * 2 ** (failed - 1), 30_000);
 
 /** What the relay needs from the hub. */
 export interface RelayHost {
@@ -109,8 +113,11 @@ export class TermRelay {
     await this.startStream(b, sessionId);
   }
 
-  /** Subscribe the node, then splice: snapshot(seq=N) + buffered/live frames with seq > N. */
-  private async startStream(b: BrowserConn, sessionId: string): Promise<void> {
+  /**
+   * Subscribe the node, then splice: snapshot(seq=N) + buffered/live frames with seq > N. A snapshot that fails while the node is linked is asked for again: nothing else would,
+   * and no output reaches its viewer until it is there. `failed`: how many did so far. A node that is not linked is waited for (`reattach`).
+   */
+  private async startStream(b: BrowserConn, sessionId: string, failed = 0): Promise<void> {
     const s = this.host.session(sessionId);
     if (!s) return;
     const att: Attachment = { live: false, lastSeq: 0, buffer: [] };
@@ -125,7 +132,10 @@ export class TermRelay {
       att.buffer = [];
       att.live = true;
     } catch (e) {
+      if (b.attached.get(sessionId) !== att) return; // they left, or a newer ask took its place
+      att.buffer = [];
       this.sendTo(b, { t: 'term.error', sessionId, message: e instanceof Error ? e.message : String(e) });
+      setTimeout(() => { if (b.attached.get(sessionId) === att) void this.startStream(b, sessionId, failed + 1); }, againMs(failed + 1)).unref();
     }
   }
 
