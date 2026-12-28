@@ -76,3 +76,6 @@ const pastTrust = (s: State): boolean => showing(s) === 'box' || s.state === 'aw
 /** Why she hands it off to no other account, or null: a node of an older release says yes to its folder there, whatever was answered here. */
 export const handoffRefusal = (actor: Actor, s: State, node: Guards): string | null =>
   (actor !== 'supervisor' || node?.guardsTrust || pastTrust(s) ? null : `It is not known to be past the question whether to trust its folder. ${OLDER}`);
+
+/** What a session does that asks a question of Claude's own (`asksToChoose`), wherever the commander reads why it waits: no permission. */
+export const CHOOSING = 'asks to choose among answers of its own';

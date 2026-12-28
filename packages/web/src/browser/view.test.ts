@@ -7,7 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { answered, calls, draw, frames, happens, hub, newPage, refusal, seen, sleeps, wait } from '../page.testkit.ts';
-import { BrowserChip, BrowserView, HerBrowserButton, HerBrowserView, PaneSwitch, usePane, watchBrowser, type Pane } from './index.ts';
+import { BrowserChip, BrowserView, HerBrowserButton, HerBrowserView, usePane, watchBrowser, type Pane } from './index.ts';
 import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf } from './view.testkit.ts';
 
 beforeEach(newPage);
@@ -270,11 +270,11 @@ test('«Add an agent to this browser» opens New session on that computer with t
   } finally { ui.close(); await p.close(); stop(); }
 });
 
-/** A session's page as far as its browser goes: the chip, the switch, and whether the view is open. */
+/** A session's page as far as its browser goes: the chip, and whether the view is open. The page's switch: session/chat.test.ts. */
 function Probe({ onPane }: { onPane: (p: Pane) => void }) {
   const { sessions } = useFleet(), s = sessions.find((x) => x.id === 's1'), pane = usePane(s, sessions);
   onPane(pane);
-  return s ? createElement('div', null, createElement(BrowserChip, { session: s, node: 'laptop', pane }), createElement(PaneSwitch, { session: s, pane, under: 'Terminal' }), pane.open ? createElement('i', { 'data-testid': 'open' }, 'open') : null) : null;
+  return s ? createElement('div', null, createElement(BrowserChip, { session: s, node: 'laptop', pane }), pane.open ? createElement('i', { 'data-testid': 'open' }, 'open') : null) : null;
 }
 
 test('W-2 AC-1: the chip on a session\'s page is live while its browser is open and opens the view; a browser that opens meanwhile moves nothing', async () => {
@@ -284,20 +284,20 @@ test('W-2 AC-1: the chip on a session\'s page is live while its browser is open 
   const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
   try {
     assert.equal(p.text('session-browser'), null, 'a browser nobody opened asks no room on the page');
-    assert.equal(p.text('pane-switch'), null, 'nothing to switch to yet');
+    assert.equal(pane.offered, false, 'nothing to switch to yet');
     assert.equal(pane.open, false);
     await socket.says({ t: 'session', session: session(BROWSING) });
     assert.equal(p.text('session-browser'), 'example.com');
     assert.equal(p.props('session-browser')['data-site'], 'example.com');
     assert.match(String(p.props('browser-chip').className), /\blive\b/, 'it moves once, and offers');
     assert.equal(p.text('open'), null, 'the page is as the owner left it');
-    assert.notEqual(p.text('pane-switch'), null);
+    assert.equal(pane.offered, true);
     await p.tap('browser-chip');
     assert.equal(p.text('open'), 'open');
     assert.equal(p.props('browser-chip')['aria-pressed'], true);
-    await p.tap('pane-terminal');
+    await p.tap('browser-chip');
     assert.equal(p.text('open'), null);
-    await p.tap('pane-browser');
+    await p.tap('browser-chip');
     assert.equal(p.text('open'), 'open');
   } finally { await p.close(); await answered(); stop(); }
 });
@@ -316,7 +316,7 @@ test('the view opens by itself only where this device left it open last and a br
   await opened(session(BROWSING), undefined, 'browser-chip');
   assert.equal((await opened(session(BROWSING))).open, true, 'left open last time, and something is in it');
   assert.equal((await opened(session())).open, false, 'left open last time, but its browser is not open: the terminal has the room');
-  await opened(session(BROWSING), undefined, 'pane-terminal');
+  await opened(session(BROWSING), undefined, 'browser-chip');
   assert.equal((await opened(session(BROWSING))).open, false);
   assert.equal((await opened(session(BROWSING), () => watchBrowser('s1'))).open, true, 'the mark on the map leads to the picture');
   assert.equal((await opened(session(BROWSING))).open, false, 'once');

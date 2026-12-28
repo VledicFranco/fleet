@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { asksToChoose } from '@fleet/protocol/browser';
 import { useOnItsWay } from '../data/index.ts';
-import { AnswerButton, asksItsFolder, choosing, Icon, useLost, whenText } from '../kit/index.ts';
+import { asksItsFolder, choosing, Icon, useLost, whenText } from '../kit/index.ts';
 import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
 import { QUESTION, reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
 
@@ -95,7 +95,7 @@ const ASKS = 'It waits for your answer, above.';
 /** What it is at, at the end of the conversation, or null: the header has its state in every case. */
 function atNow(s: SessionInfo, last: Turn | undefined): string | null {
   if (s.state === 'exited') return 'This session has ended.';
-  if (atItsGate(s)) return null; // that is said over the conversation
+  if (atItsGate(s)) return null; // that is said above (Asks.tsx)
   if (s.state === 'awaiting-permission' || (s.state === 'gate' && asksItsFolder(s))) return ASKS;
   if (s.state !== 'busy') return null;
   const step = last?.kind === 'steps' ? last.steps.findLast((x) => x.state === 'open') : undefined;
@@ -110,7 +110,7 @@ function useSends(id: string): number {
   return n.current;
 }
 
-export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onTerminal, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; onTerminal: () => void; /** To what it asks, over the conversation. */ onAsked: () => void }) {
+export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
   const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
   const reading = useReading(lines, load, turns.findLast((t) => t.kind === 'answer' || t.kind === 'told')?.kind === 'answer' ? turns.findLast((t) => t.kind === 'answer')!.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
@@ -119,12 +119,8 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
   useEffect(() => setHeard(load !== 'loading'), [load]);
   const empty = turns.length ? null : emptyText(s, load), today = new Date().toDateString(), dated = useMemo(() => datedOf(turns), [turns, today]);
   return (
-    <Before on={reading.key} tell={reading.before}>
+    <Before on={`${reading.key} ${drawn}`} tell={reading.before}>
       <div className="chat">
-        {online && atItsGate(s) && (
-          <div className="chat-asks" data-testid="chat-asks"><span className="grow min0">Only its terminal can answer what it asks.</span>
-            <AnswerButton answers="its terminal" className="btn btn-primary btn-small" onClick={onTerminal} data-testid="chat-open-terminal"><Icon name="terminal" size={13} /> Open the terminal</AnswerButton></div>
-        )}
         <div ref={reading.box} className="chat-lines" tabIndex={0} role="log" aria-live={heard ? undefined : 'off'} aria-label="The conversation" data-testid="chat" data-history={load}
           onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
           <div ref={reading.lines} className="chat-column">

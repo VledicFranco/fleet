@@ -231,7 +231,14 @@ test('F13: a menu that no hook told of, and whether to trust another folder, say
     const p = await draw(view(session({ state: 'gate', ...at })));
     assert.match(p.text('gate-banner') ?? '', says);
     assert.match(p.text('gate-banner') ?? '', /Answer it in the terminal/);
-    assert.deepEqual([p.text('trust-folder'), p.text('trust-refuse')], [null, null]);
+    assert.deepEqual([p.text('trust-folder'), p.text('trust-refuse'), p.text('gate-terminal')], [null, null, null]);
+    // Its chat or its browser stands there: no word of keys that are not drawn, and the way to them.
+    let went = 0;
+    await p.show(createElement(Asks, { s: session({ state: 'gate', ...at }), online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, terminal: false, onTerminal: () => { went++; } }));
+    assert.match(p.text('gate-banner') ?? '', /Only its terminal can answer that\.\s*Open the terminal$/);
+    await wait(1100);
+    await p.tap('gate-terminal');
+    assert.equal(went, 1);
     await p.close();
   }
 });

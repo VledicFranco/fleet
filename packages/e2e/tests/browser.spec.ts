@@ -135,43 +135,6 @@ test('W-2 AC-1: the session\'s page says where its browser is and shows it live,
   await expect(page.getByTestId('browser-view')).toHaveAttribute('data-phase', 'live');
 });
 
-for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 375, 812], ['the smallest phone', 320, 568]] as const) {
-  test(`ADR-040: on ${on} a session's conversation and its browser are on one page: side by side where there is room, else one behind the other, and «Chat», «Terminal» and «Browser» each bring what they name`, async ({ browser }) => {
-    const small = width < 700, ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...(small ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) });
-    const page = await ctx.newPage(), chat = page.getByTestId('chat'), view = page.getByTestId('browser-view'), sort = page.getByTestId('pane-switch');
-    try {
-      await login(page, fleet);
-      await page.goto(`${fleet.url}/#/session/${host.id}`);
-      await expect(page.locator('.arriving')).toHaveCount(0);
-      await expect(chat, 'it opens on its conversation, and watches nothing').toBeVisible();
-      await expect(view).toHaveCount(0);
-      await expect(page.getByTestId('chat-answer').last()).toContainText('Opened');
-      await expect(sort).toBeVisible({ visible: small });
-      if (small) await expect(sort).toHaveText(/^\s*Chat\s*Browser\s*$/);
-      await (small ? page.getByTestId('pane-browser') : page.getByTestId('browser-chip')).click();
-      await expect(view).toHaveAttribute('data-phase', 'live');
-      await expect(chat).toBeVisible({ visible: !small });
-      if (!small) {
-        const c = (await chat.boundingBox())!;
-        expect(c.x + c.width, 'the browser is at its right').toBeLessThanOrEqual((await view.boundingBox())!.x);
-      }
-      await picture(page, `browser-chat-${width}.png`);
-      expect(await page.locator('.panel-body').evaluate((e) => e.scrollWidth - e.clientWidth), 'how far the page goes sideways').toBeLessThanOrEqual(0);
-      await page.getByTestId('view-terminal').click();
-      await expect(page.locator('.term-pane')).toBeVisible();
-      await expect(view).toHaveCount(small ? 0 : 1);
-      if (small) await expect(sort).toHaveText(/^\s*Terminal\s*Browser\s*$/);
-      await picture(page, `browser-terminal-${width}.png`);
-      if (small) await page.getByTestId('pane-browser').click();
-      await expect(view).toHaveAttribute('data-phase', 'live');
-      await page.getByTestId('view-chat').click();
-      await expect(chat).toBeVisible();
-      await expect(page.getByTestId('chat-answer').last(), 'read to its last answer, as it opens').toBeInViewport();
-      await expect(view).toHaveCount(small ? 0 : 1);
-    } finally { await ctx.close(); }
-  });
-}
-
 test('W-2 AC-3: the owner takes the browser over, clicks and types in the page while the session\'s own browser tools wait, and hands it back; closing the view hands it back too', async ({ page }) => {
   await openSession(page, fleet, host.id);
   const view = page.getByTestId('browser-view');
@@ -244,7 +207,7 @@ test('W-2 AC-3: on the smallest phone a finger up the picture scrolls Fleet\'s p
     // A panel takes no tap as it arrives. Playwright would try again and scroll the page between its tries (seen on a
     // calm computer: the page stood 174 px further down in 7 runs of 8): the journey waits for the panel instead.
     await expect(page.locator('.arriving')).toHaveCount(0);
-    await page.getByTestId('pane-browser').tap();
+    await page.getByTestId('view-browser').tap();
     const view = page.getByTestId('browser-view'), canvas = page.getByTestId('view-canvas'), place = page.getByTestId('view-place');
     await expect(view).toHaveAttribute('data-phase', 'live');
     await expect.poll(() => colourAt(page, 0.5, 0.4), { message: 'the button, in the middle of the picture' }).toBe('yellow');
