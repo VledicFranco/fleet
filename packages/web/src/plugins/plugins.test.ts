@@ -59,6 +59,18 @@ test('what a plugin asks about before it does it cannot be undone: its question 
   ui.close();
 });
 
+test('each press of a plugin\'s button, and each «Undo» of one, has a mark of its own: what the browser sends twice counts once', async () => {
+  newPage();
+  hub.set('/api/plugins/act/mail', () => ({ message: 'Archived', undo: 'n1' }));
+  const archive = () => press({ plugin: 'mail', instance: 'i', card: 'c', item: 'm', action: 'archive' } as never, 'Archive');
+  await archive();
+  await archive();
+  await ui.get().toasts.at(-1)!.undo!();
+  assert.deepEqual(calls.map((c) => c.path), ['/api/plugins/act/mail', '/api/plugins/act/mail', '/api/plugins/undo/n1']);
+  assert.ok(calls.every((c) => /^[0-9a-f]{32}$/.test(c.body.mark as string)));
+  assert.equal(new Set(calls.map((c) => c.body.mark)).size, 3);
+});
+
 test('an answer to a plugin\'s card that was refused, or that nothing came back for, says so in the words of every answer; so does trying its connection again', async () => {
   const was = globalThis.fetch, says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
   try {

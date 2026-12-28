@@ -107,7 +107,7 @@ function SuggestionRow({ id, text, sending, gone, asks, lost }: { id: number; te
     setError(null);
     setBusy(true);
     try {
-      const { reason } = await post<Partial<RpcResults['session.submit']>>(`/api/suggestions/${id}/${what}`);
+      const { reason } = await give<Partial<RpcResults['session.submit']>>(`/api/suggestions/${id}/${what}`);
       if (reason) ui.toast('warn', 'Nothing says that it was sent', reason); // this card is gone by now: somebody typed behind it (F12)
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };

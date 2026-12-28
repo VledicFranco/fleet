@@ -23,8 +23,8 @@ function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | n
     rpc: async (_n: string, _m: string, params: unknown) => { seen.push(`rpc while ${db.suggestion(1)!.status}`); sent.push(params); return submit(); },
   } as unknown as Hub;
   const r = apiRouter(hub);
-  const accept = (id: number) => r.match('POST', `/api/suggestions/${id}/accept`)!.route.h({ actor: 'human', params: [String(id)], body: {}, url: new URL('http://x/'), res: { on() {} } } as unknown as Ctx);
-  return { db, seen, audits, sent, accept, done: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  const settle = (what: 'accept' | 'dismiss', id: number, body: object = {}) => r.match('POST', `/api/suggestions/${id}/${what}`)!.route.h({ actor: 'human', params: [String(id)], body, countOnce: () => () => undefined, url: new URL(`http://x/api/suggestions/${id}/${what}`), res: { on() {} } } as unknown as Ctx);
+  return { db, seen, audits, sent, settle, accept: (id: number) => settle('accept', id), done: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('accepting: sending while the node types it, accepted after; a refused submit goes back to pending, a timeout counts as accepted and is audited unknown; a double click is refused', async () => {
@@ -112,4 +112,20 @@ test('accepting while the session must not be typed into (Lysica restarting): 40
     assert.equal(w.db.suggestion(s.id)!.status, 'pending');
     assert.deepEqual([w.seen, w.audits], [[], []], 'nothing sent, nothing audited');
   } finally { w.done(); }
+});
+
+test('a suggestion that the browser sends twice is accepted, or dismissed, once: the second is told as the first was, a warning and a refusal too', async () => {
+  const reply = { accepted: false, reason: 'somebody typed behind it' };
+  let refuse = false;
+  const x = setup(async () => { if (refuse) throw new HttpError(400, 'words stand in its prompt box', true); return reply; });
+  try {
+    const [first, second, third] = ['run the tests', 'commit', 'push'].map((text) => x.db.addSuggestion('s1', text).id), twice = async (f: () => unknown) => [await f(), await f()];
+    assert.deepEqual(await twice(() => x.settle('accept', first, { mark: 'm1' })), [{ ok: true, ...reply }, { ok: true, ...reply }]);
+    assert.deepEqual(await twice(() => x.settle('dismiss', second, { mark: 'm2' })), [{ ok: true }, { ok: true }]);
+    assert.deepEqual([x.sent.length, x.audits.map((a) => a.action)], [1, ['suggestion.accept', 'suggestion.delivered', 'suggestion.dismiss']]);
+    refuse = true;
+    const refused = { status: 400, message: 'words stand in its prompt box' };
+    for (let i = 0; i < 2; i++) await assert.rejects(async () => x.settle('accept', third, { mark: 'm3' }), refused);
+    assert.deepEqual([x.sent.length, x.db.suggestion(third)!.status], [2, 'pending'], 'it waits for the next tap');
+  } finally { x.done(); }
 });

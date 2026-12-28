@@ -1,10 +1,14 @@
 // The plugins' routes: where a login may come back to, what is audited and what never is, and the gate on Lysica's writes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Actor } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { PluginHost } from '../plugins/index.ts';
+import { Db } from '../store/index.ts';
 import { apiRouter } from './features.ts';
 import { pageOf } from './plugins.ts';
 import type { Ctx } from './router.ts';
@@ -18,13 +22,13 @@ test('a login comes back only to the address this request was sent to, over http
   assert.throws(() => pageOf('http://fleet:7300', 'fleet:7300'), refuses(409));
 });
 
-function ground(host: Partial<PluginHost> | null) {
+function ground(host: Partial<PluginHost> | null, db: object = { setting: () => null }) {
   const audits: Array<[Actor, string, unknown]> = [];
-  const hub = { sessions: new Map(), cfg: {}, db: { setting: () => null }, audit: (a: Actor, action: string, _r: unknown, d: unknown) => { audits.push([a, action, d]); } } as unknown as Hub;
+  const hub = { sessions: new Map(), cfg: {}, db, audit: (a: Actor, action: string, _r: unknown, d: unknown) => { audits.push([a, action, d]); } } as unknown as Hub;
   const router = apiRouter(hub, { plugins: { host: host as PluginHost | null, problem: 'switched off' } });
   const call = async (actor: Actor, method: string, path: string, body: Record<string, unknown> = {}) => {
     const hit = router.match(method, path)!;
-    return hit.route.h({ actor, body, params: hit.raw, req: { headers: { host: 'fleet.tail.example' } }, url: new URL(`http://x${path}`) } as unknown as Ctx);
+    return hit.route.h({ actor, body, params: hit.raw, req: { headers: { host: 'fleet.tail.example' } }, countOnce: () => () => undefined, url: new URL(`http://x${path}`) } as unknown as Ctx);
   };
   return { call, audits };
 }
@@ -75,4 +79,18 @@ test('taking a button back is audited as whose it was, also when it fails; one t
   await assert.rejects(call('human', 'POST', '/api/plugins/undo/broken'), refuses(502));
   await assert.rejects(call('human', 'POST', '/api/plugins/undo/late'), refuses(409));
   assert.deepEqual(audits, [['human', 'plugin.undo', of], ['human', 'plugin.undo', of]]);
+});
+
+test('a card\'s button, and its «Undo», that the browser sent twice are pressed once: the second is told what the first was, with the same way back; another hub knows only that it counted', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-press-')), db = new Db(dir), done: string[] = [];
+  const once = (what: string) => { if (done.includes(what)) throw new HttpError(409, 'that is no longer there: it changed meanwhile'); done.push(what); };
+  const host = { act: async () => { once('act'); return { message: 'Archived', undo: 'n1' }; }, undo: async () => once('undo') };
+  try {
+    const { call, audits } = ground(host, db), next = ground(host, db), press = { instance: 'c1', card: 'waiting', item: 'm', action: 'archive', mark: 'p1' };
+    const act = (c = call, more: object = {}) => c('human', 'POST', '/api/plugins/act/slack', { ...press, ...more }), undo = () => call('human', 'POST', '/api/plugins/undo/n1', { mark: 'u1' });
+    assert.deepEqual([await act(), await act(), await act(next.call)], [{ message: 'Archived', undo: 'n1' }, { message: 'Archived', undo: 'n1' }, {}]);
+    await assert.rejects(act(call, { mark: 'p2' }), refuses(409), 'another tap is another press');
+    assert.deepEqual([await undo(), await undo(), done], [{ ok: true }, { ok: true }, ['act', 'undo']]);
+    assert.deepEqual([...audits, ...next.audits].map((a) => a[1]), ['plugin.act', 'plugin.act'], 'one for each tap: what was sent again is no other');
+  } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

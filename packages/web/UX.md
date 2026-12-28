@@ -265,7 +265,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   line would hold two letters, and under her none of it would be in sight.
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
-  the tray, on that card elsewhere, in a session's panel, to her folder in her conversation. One that the browser sends twice by itself counts once; a plugin's card and a suggestion have no mark, so there the second reply is told, which can be a refusal though the first counted. One whose reply was
+  the tray, on that card elsewhere, in a session's panel, to her folder in her conversation. One that the browser sends twice by itself counts once, a button of a plugin's card, its «Undo» and a suggestion too; only where another hub took over in between is what such a button said, with its «Undo», not shown. One whose reply was
   lost stands as given until the hub and the computer it was for are both back: no longer asked there, it counted, and nothing is
   said; still asked after 6 s more, it says so (a folder's yes after 7 s, for its computer takes no second one before; a move to another account after 20 s). A rule taken back and «Start again» are judged the same way, in words of their own, the second by whether the worker is still ended after 20 s, and a yes to a rule by whether one in those words stands: that it is offered no more is no sign of it. That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
   meanwhile: every other button works.

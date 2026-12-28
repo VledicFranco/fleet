@@ -2,7 +2,7 @@
 // item, a link (opened in a tab of its own, with no way back to this page), and the one button that mends a connection.
 import { useSyncExternalStore } from 'react';
 import type { CardAction, PluginCard } from '@fleet/protocol';
-import { errorText, notAnswered, pluginsApi, ui, unanswered, type Press } from '../data/index.ts';
+import { errorText, newMark, notAnswered, pluginsApi, ui, unanswered, type Press } from '../data/index.ts';
 import { connectionPath, navigate, type Fix } from '../kit/index.ts';
 
 export const openLink = (href: string): void => { window.open(href, '_blank', 'noopener,noreferrer'); };
@@ -34,8 +34,8 @@ export async function press(p: Press, label: string, confirm?: string): Promise<
     if (going.has(of)) return;
     mark(of, p.action);
     try {
-      const { message, undo } = await pluginsApi.press(p);
-      if (undo) ui.undoable(message ?? `${label}: done`, () => pluginsApi.undo(undo)); else if (message) ui.toast('ok', message);
+      const { message, undo } = await pluginsApi.press(p, newMark());
+      if (undo) ui.undoable(message ?? `${label}: done`, () => pluginsApi.undo(undo, newMark())); else if (message) ui.toast('ok', message);
     } finally { mark(of, null); }
   };
   if (confirm) { ui.open({ kind: 'confirm', danger: true, title: `${label}?`, body: confirm, confirmLabel: label, onConfirm: run }); return; }

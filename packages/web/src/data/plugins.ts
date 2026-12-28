@@ -22,9 +22,10 @@ export const pluginsApi = {
   /** The provider's page to log in at, or null when this account needs none. */
   login: (id: string) => post<{ url: string | null }>(`${at(id)}/login`, { page: location.origin }),
   finish: (state: string, code: string) => post<{ id: string }>('/api/plugins/login', { state, code }),
-  press: ({ plugin, ...target }: Press) => post<{ message?: string; undo?: string }>(`/api/plugins/act/${enc(plugin)}`, target),
+  /** `mark`: this tap's own (`newMark`), by which it counts once also where the browser sends it twice; so has its «Undo». */
+  press: ({ plugin, ...target }: Press, mark: string) => post<{ message?: string; undo?: string }>(`/api/plugins/act/${enc(plugin)}`, { ...target, mark }),
   /** Takes back what a press just did, while the hub still can. */
-  undo: (name: string) => post(`/api/plugins/undo/${enc(name)}`),
+  undo: (name: string, mark: string) => post(`/api/plugins/undo/${enc(name)}`, { mark }),
   zone: (zone: string) => put('/api/plugins/zone', { zone }),
 };
 

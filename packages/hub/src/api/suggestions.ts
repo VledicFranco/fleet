@@ -1,14 +1,17 @@
 // What an observe-only supervisor (Lysica, ADR-008) leaves for the owner: a prompt for a worker that waits for the
-// owner to accept it (it is then typed as the owner, but only where a prompt of hers may go: A-23) or dismiss it. Owner only.
+// owner to accept it (it is then typed as the owner, but only where a prompt of hers may go: A-23) or dismiss it. Owner only. Either is an
+// answer of theirs (answers.ts): sent again with its mark it is told what it was the first time.
 import type { RpcResults } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
+import { Answers } from './answers.ts';
 import { mustSession, mustTakePrompt, refs } from './common.ts';
 import type { Router } from './router.ts';
 
 export function suggestionRoutes(r: Router, hub: Hub): void {
+  const answers = new Answers(hub);
   r.route('GET', '/api/suggestions', () => ({ suggestions: hub.db.pendingSuggestions() }));
-  r.route('POST', '/api/suggestions/:id/accept', async (c) => {
+  r.route('POST', '/api/suggestions/:id/accept', (c) => answers.once(c, async (): Promise<{ ok: boolean } & Partial<RpcResults['session.submit']>> => {
     // A note of Fleet's on its way in goes first, before anything is decided, as for any prompt (fleet/hub.ts `telling`).
     await hub.telling.get(hub.db.suggestion(Number(c.params[0]))?.sessionId ?? '');
     const sug = hub.db.suggestion(Number(c.params[0]));
@@ -42,8 +45,8 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     // Typed: whether Claude took the prompt, and whether its task withdrew it meanwhile (it stays dismissed, yet was typed).
     hub.audit('system', 'suggestion.delivered', refs(s), { suggestion: sug.id, ...r, withdrawn: done === null });
     return { ok: true, ...r };
-  }, true);
-  r.route('POST', '/api/suggestions/:id/dismiss', async (c) => {
+  }, (first) => first ?? { ok: true }), true);
+  r.route('POST', '/api/suggestions/:id/dismiss', (c) => answers.once(c, () => {
     const sug = hub.db.suggestion(Number(c.params[0]));
     if (!sug || sug.status !== 'pending') throw new HttpError(404, 'no pending suggestion');
     const done = hub.db.resolveSuggestion(sug.id, 'dismissed');
@@ -51,5 +54,5 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     hub.suggestionChanged(done);
     hub.audit(c.actor, 'suggestion.dismiss', { sessionId: sug.sessionId });
     return { ok: true };
-  }, true);
+  }, () => ({ ok: true })), true);
 }
