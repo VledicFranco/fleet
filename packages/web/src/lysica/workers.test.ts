@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { WorkersPage } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
-import { brought, calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, hubSocket, newPage, refusal, scrolls, wait } from '../page.testkit.ts';
 import { actOf } from './chat.ts';
 import { useWorkerWishes, WorkerWishes } from './Workers.tsx';
 
@@ -103,19 +103,18 @@ test('an offer that comes in front, or reads otherwise, takes no tap that was me
   wsManager.stop();
 });
 
-test('a proposal that comes in over the field they write in leaves that field in sight; without the keyboard in it nothing is moved', async () => {
+test('a proposal that comes in scrolls nothing, also over a field they write in: what asks would move under a finger that is on its way, and take the tap (UX.md rule 2)', async () => {
   const mine = page().offers[0];
   let offers: typeof mine[] = [];
   hub.set('/api/idle/page', () => page({ offers }));
-  const line = hubSocket(), comes = async (id: number) => { brought.length = 0; offers = [...offers, { ...mine, id: String(id) }]; await line.says({ t: 'event', event: { id, at: '1970-01-01T00:00:00Z', kind: 'audit.preference.link', actor: 'system', data: {} } }); await wait(20); return brought.length; };
+  const line = hubSocket(), comes = async (id: number) => { offers = [...offers, { ...mine, id: String(id) }]; await line.says({ t: 'event', event: { id, at: '1970-01-01T00:00:00Z', kind: 'audit.preference.link', actor: 'system', data: {} } }); await wait(20); assert.equal(p.text('lys-workers-waits'), `${id} to confirm`); return [...brought, ...scrolls]; };
   wsManager.start();
   await line.opens({});
   const p = await open();
-  assert.equal(await comes(1), 0);
+  assert.deepEqual(await comes(1), []);
   await p.focus('preference-text');
-  assert.equal(await comes(2), 1);
   await p.fire('preference-text', 'onChange', { target: { value: 'Keep' } });
-  assert.equal(brought.length, 1, 'a letter moves nothing');
+  assert.deepEqual(await comes(2), []);
   await p.close();
   wsManager.stop();
 });
