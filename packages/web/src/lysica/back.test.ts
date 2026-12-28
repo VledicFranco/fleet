@@ -2,7 +2,9 @@
 // there still, for a card's answers that wait over it would else drop and rise under the finger, and nothing else comes. What is laid and counted once it is answered: over.test.ts, marked.test.ts.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
 import { answered, cut, hub, seen as looked, wait } from '../page.testkit.ts';
+import { LysicaView } from './LysicaView.tsx';
 import { fleet, fresh, her, open, OUTSIDE, press, says, stop, takes } from './pane.testkit.ts';
 
 const AT = '2026-01-01T00:00:00Z', NEW = 'New from Lysica', DOCS = 'The docs are stale.';
@@ -84,6 +86,24 @@ test('the mark stays the same way, leads where it led, and goes only where anoth
     await tells(theirs);
     await wait(1000);
     assert.deepEqual([p.text('lys-unread'), seen.now()], pressed ? [null, 45] : [then, theirs]);
+    await p.close();
+  }
+});
+
+test('the mark does not wait for the hub where her conversation opens, or a page comes to lie over it: it is gone at once', async () => {
+  for (const props of [{ alone: false }, { alone: true, covered: true }]) {
+    fresh();
+    holds(45, 'A build failed on main.', false, [took(44, OUTSIDE, 'system'), stop(45, 'A build failed on main.')]);
+    seen.is(39);
+    const p = await open({ alone: true });
+    await wait(50);
+    await looked(false);
+    late();
+    await looked(true);
+    await answered();
+    assert.equal(p.text('lys-unread'), NEW);
+    await p.show(createElement(LysicaView, props));
+    assert.deepEqual([p.text('lys-unread'), seen.now()], [null, 39], JSON.stringify(props));
     await p.close();
   }
 });
