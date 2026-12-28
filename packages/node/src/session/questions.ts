@@ -164,7 +164,7 @@ export class Questions {
     if (o.turnEnded || (o.promptTaken && this.screen?.menu)) for (const q of this.all) q.ended = true;
     else if (o.promptTaken) for (const q of this.waiting) this.leave(q, now);
     if (o.turnEnded || o.promptTaken) this.then = o.turnEnded ? 'idle' : 'busy';
-    this.turnOpen = !o.turnEnded && (this.turnOpen || o.promptTaken || o.asked !== null || o.patch?.state === 'busy');
+    this.turnOpen = !o.turnEnded && (this.turnOpen || o.asked !== null || o.patch?.state === 'busy');
   }
 
   private ask(asked: Asked, given: Given): void {

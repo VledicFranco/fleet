@@ -5,7 +5,7 @@ import { bracketedPaste, KEYS, MENU_OPEN } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { test } from './clock.testkit.ts';
 import { TOOK } from './typing.ts';
-import { answer, ASKS, asks, bash, BOX, dialog, holds, menu, OVER, read, runs, typed, type Typed } from './typed.testkit.ts';
+import { answer, ASKS, asks, bash, BOX, CONNECTS, dialog, holds, menu, OVER, read, runs, typed, type Typed } from './typed.testkit.ts';
 
 const MINUTE = 60_000, TASK = 'build the login page', IN = [bracketedPaste(TASK), KEYS.enter];
 const draws = async (w: Typed, screen: string) => { w.draw(screen); await read(w); };
@@ -278,17 +278,21 @@ test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is
   }
 });
 
-test('nor where it is told to be at rest by its screen alone: a turn that no hook ended can still wait at a permission whose dialog never came, or work with its spinner off the screen, however long ago that was; once a hook ended it, or another claude runs, their Enter goes in', async (t) => {
+for (const only of [{ hers: true }, { alone: true }]) test(`nor where it is told to be at rest by its screen alone: a turn that no hook ended can still wait at a permission whose dialog never came, or work with its spinner off the screen, however long ago that was; once a hook ended it, or another claude runs, their Enter goes in (${Object.keys(only)[0]})`, async (t) => {
   const escs: Array<(w: Typed) => unknown> = [(w) => w.s.hers.type(KEYS.esc), (w) => w.s.interrupt(), (w) => w.s.write(KEYS.esc, { human: true })];
-  const nothing = () => {}, begins = (w: Typed) => w.hook('UserPromptSubmit', { prompt: 'an earlier one' }), waits = (w: Typed) => w.hook('PermissionRequest', bash('ls'));
+  const nothing = () => {}, begins = (w: Typed) => w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
+  /** Claude Code sends a Notification behind a permission it asks for: that one says nothing of the turn. */
+  const waits = (w: Typed) => { w.hook('PermissionRequest', bash('ls')); w.hook('Notification', { notification_type: 'permission_prompt' }); };
   const answered = async (w: Typed) => { begins(w); waits(w); await draws(w, runs('ls')); w.s.write('1', { human: true }); await read(w); await sleep(3000); };
+  /** Its prompt's hook was lost: a call's alone told of the turn, and none tells of the sandbox's question. */
+  const called = async (w: Typed) => { w.hook('PreToolUse', bash('ls')); await draws(w, CONNECTS); await sleep(3000); w.s.write('1', { human: true }); await read(w); await sleep(3000); };
   const another = async (w: Typed) => { begins(w); waits(w); await w.s.stop(); w.s.start(true); w.hook('SessionStart'); await draws(w, BOX); };
   const turns: Array<[string, before: (w: Typed) => unknown, under: (w: Typed) => unknown, open: boolean]> = [
-    ['at a permission, a while later', begins, waits, true], ['at one that alone told of the turn', nothing, waits, true], ['at what the owner allowed in the terminal', answered, nothing, true],
+    ['at a permission, a while later', begins, waits, true], ['at one that alone told of the turn', nothing, waits, true], ['at what the owner allowed in the terminal', answered, nothing, true], ['told of by a call alone, behind the sandbox\'s question', called, nothing, true],
     ['ended beside the permission', begins, (w) => { waits(w); w.hook('Stop'); }, false], ['ended', (w) => { begins(w); w.hook('Stop'); }, nothing, false], ['of a claude that is gone', another, nothing, false],
   ];
-  for (const only of [{ hers: true }, { alone: true }]) for (const [i, esc] of escs.entries()) for (const [turn, before, under, open] of turns) {
-    const w = typed(t), what = `${i}, ${JSON.stringify(only)}, ${turn}`;
+  for (const [i, esc] of escs.entries()) for (const [turn, before, under, open] of turns) {
+    const w = typed(t), what = `${i}, ${turn}`;
     await before(w);
     assert.deepEqual(await meets(w, holds(TASK, OVER), only), { accepted: false, queued: true }, what);
     await under(w);
