@@ -1,9 +1,9 @@
 // What the owner sees of work that ended (A-25, ADR-041), on a phone and on a desk, pages of one Fleet: solved and not solved on the map in two shapes, what Lysica said of it over her line
-// alone and in her open conversation, each of two and whatever she answered since, and once for all of their devices. She is told in turns of her own that wait out the real times (30 s,
-// 15 s), about five minutes in all, so it is a file of its own. The hub's half: supervisor.spec.ts.
+// alone and in her open conversation, each of two and whatever she answered since, and once for all of their devices; a sentence that a decision card folds to one line is seen on none. She is told in turns of her own that wait out the real times (30 s,
+// 15 s), about six minutes in all, so it is a file of its own. The hub's half: supervisor.spec.ts.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import crypto from 'node:crypto';
-import { EVENTS_NOTE, type EndedWork, type TaskInfo } from '@fleet/protocol';
+import { EVENTS_NOTE, type DecisionCard, type EndedWork, type TaskInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, picture, turn } from '../src/ui.ts';
 
@@ -13,9 +13,10 @@ interface Size { width: number; height: number }
 const PHONE: Size = { width: 390, height: 844 }, DESK: Size = { width: 1440, height: 900 }, LOW: Size = { width: 844, height: 390 };
 /** Phones on which the opened conversation has little more than a hundred pixels. */
 const SMALL: readonly Size[] = [{ width: 390, height: 664 }, { width: 360, height: 640 }];
-/** What she says to each note on ended work, the first of them first. The third takes more lines than two of them have. */
+/** What she says to each note on ended work, the first of them first. The third takes more lines than two of them have, the fourth more than one. */
 const SAYS = ['The login page is done. The shop tests did not pass: I look into why.', 'The prices page is done.',
-  `The stock page did not pass its check: ${'it counts what was sold a second time, and what came back not at all; '.repeat(5)}I try it again with the numbers of last week.`];
+  `The stock page did not pass its check: ${'it counts what was sold a second time, and what came back not at all; '.repeat(5)}I try it again with the numbers of last week.`,
+  'The invoices page is done, and all of its tests passed. What you had written there in the old form is in the new one as well, line by line.'];
 const key = crypto.randomBytes(32);
 let f: Fleet, her: string, solved: number, failed: number;
 
@@ -253,4 +254,37 @@ test('A-25 AC-8: words cut over her line are given to the next device as well, u
   for (const moment of [0, 1500]) { await desk.waitForTimeout(moment); await expect(ones(desk)).toHaveText([/^Permission denied for deeper/]); }
   await expect(desk.getByTestId('task-card')).toHaveCount(0);
   await desk.context().close();
+});
+
+test('A-25 AC-8: her sentence on ended work that a waiting decision card folds to one line counts as seen on none of two pages that stand open, and the next has it too; once the card is answered it stands whole and was seen, and no page opened after that has it', async ({ browser }) => {
+  test.setTimeout(240_000);
+  await f.ok('PUT', '/api/state/lysica.seen', { value: await lastReply() });
+  const invoices = await f.taskOfHers('alpha', 'invoices', 'create file INVOICES.md', 'INVOICES.md'), [{ id }] = await says(1);
+  const card = await f.ok<DecisionCard>('POST', '/api/cards', { what: 'Send the first invoices tonight?', why: 'They are due tomorrow.', recommend: 'yes', undo: 'A corrected invoice can follow.', options: [{ id: 'yes', label: 'Send them', cost: 'nothing' }, { id: 'no', label: 'Leave them', cost: 'a day' }] });
+  const lines = (page: Page) => ones(page).evaluate((e) => [Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), e.scrollHeight > e.clientHeight + 2]);
+  const pages = [await open(browser, SMALL[1]), await open(browser, SMALL[0])];
+  const folded = async (page: Page, what: string) => {
+    await expect(page.getByTestId('needs-you').getByTestId('decision-card')).toBeVisible();
+    await expect(ones(page), what).toHaveText([SAYS[3]]);
+    await expect.poll(() => lines(page), { message: `${what}: one line, and cut` }).toEqual([1, true]);
+    await over(page).dispatchEvent('wheel'); // a hand on it: somebody is at this page
+  };
+  for (const [k, page] of pages.entries()) await folded(page, `page ${k + 1}`);
+  await pages[0].waitForTimeout(2_000);
+  expect([await saw() < id, await unseen()], 'folded on both, it was seen on neither').toEqual([true, [invoices]]);
+  pages.push(await open(browser, SMALL[0]));
+  await folded(pages[2], 'the next page, with both still open');
+  await picture(pages[2], 'folded-under-a-card.png');
+  await pages[2].waitForTimeout(2_000);
+  expect([await saw() < id, await unseen()], 'nor on the next').toEqual([true, [invoices]]);
+  await f.ok('POST', `/api/cards/${card.id}/answer`, { option: 'no' });
+  for (const page of pages) await expect.poll(async () => { const [n, cut] = await lines(page); return Number(n) > 1 && !cut; }, { message: 'the card is answered: whole' }).toBe(true);
+  await expect.poll(saw).toBe(id);
+  await expect.poll(unseen).toEqual([]);
+  for (const page of pages) await page.context().close();
+  const after = await open(browser, SMALL[0]);
+  await expect(after.getByTestId('lys-input')).toBeVisible();
+  await expect(after.getByTestId('map-lysica')).toBeAttached();
+  for (const moment of [0, 1500]) { await after.waitForTimeout(moment); await expect(over(after)).toHaveCount(0); }
+  await after.context().close();
 });

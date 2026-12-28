@@ -140,10 +140,11 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
     let was = 0;
     const read = () => { const now = Math.ceil(e.getBoundingClientRect().height); if (was && now !== was) lifted.current = Date.now(); was = now; onHigh(now); };
     read();
-    const seen = new ResizeObserver(read);
+    // What comes into it or goes (her words, why she is not there), and what a rule folds in it with nothing coming or going (her words under a card
+    // that waits, lysica/pane.css), is known before anything else looks at the page: the sheet that stands on it has moved by then, and a tap that
+    // was on its way finds a button that knows it moved (kit/moved.ts).
+    const seen = new ResizeObserver(() => flushSync(read));
     seen.observe(e);
-    // What comes into it or goes (her words, why she is not there) is known before anything else looks at the page: the sheet that stands
-    // on it has moved by then, and a tap that was on its way finds a button that knows it moved (kit/moved.ts).
     const grew = new MutationObserver(() => flushSync(read));
     grew.observe(e, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', read);

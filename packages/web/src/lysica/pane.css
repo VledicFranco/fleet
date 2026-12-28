@@ -94,7 +94,8 @@ button .lys-said-one { overflow: hidden; display: -webkit-box; -webkit-line-clam
   .lys:has(textarea:not(:placeholder-shown)) .several .lys-said-one { -webkit-line-clamp: 1; }
   .lys:has(textarea:not(:placeholder-shown)) button :is(.lys-said-one:nth-child(n + 4), .lys-said-more) { display: none; }
 }
-/* On a small phone seven lines leave three answers or more, folded over them, no room to be whole (pane-phone.spec.ts): while such a question waits there they have three lines in all:
+/* On a small phone seven lines leave three answers or more, folded over them, no room to be whole (pane-phone.spec.ts): while such a question waits there, and is no decision card
+   (one line, below), they have three lines in all:
    one thing has them, two or three have one each, and of more the first two stand there and the last line counts the others (while the owner writes the first three do, as above). A tap
    shows the rest, as ever, and cut words count as seen by nobody. */
 @media (max-height: 680px) {
@@ -188,6 +189,19 @@ div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh +
   body:has(.hud-notes > .hud-note) :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
   [data-short] .lys-composer:has(> .error) textarea, body:has(.hud-notes > .hud-note) [data-short] textarea { max-height: calc(2lh + 11px); }
   [data-short] .lys-composer > .error { max-height: 2.5lh; }
+}
+/* Under a decision card that waits folded over her line (decisions/decisions.css, .tray-sheet) they are one line too, the first one's, on a screen
+   no higher than 800 px: at 640 px seven of hers put the card's last answer under the sheet's end and at 732 px they left its words no room, as a
+   note under the bar does to a higher one; where both would fit, the map has the 103 px. An answer is worth more room than what she said, and a tap
+   leads to all of it as ever; cut, or not drawn, it counts as seen by nobody. The one line has its height as a limit too: Safari cuts nothing by a
+   clamp on a button, and showed all her lines 44 px apart, so the clamp is on what stands in it. Opened, the tray lies over the conversation and
+   takes nothing from it, and where the conversation is open her words take nothing from the tray; a mark of news or of what is on its way is one
+   line as it is. Under a question of another kind with three answers or more they are three lines on a small phone (above). */
+@media (max-height: 800px) {
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) .lys-said:where(:not(.lys-news, .lys-going)) { align-items: center; padding-block: 0; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short] .lys-said:not(.lys-news, .lys-going)) .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) .lys-said-one { -webkit-line-clamp: 1; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
 }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) { [data-short] .lys-composer > .error { max-height: 5.5lh; } }
 /* ---- what she asked on a decision card (decisions/AskedHere.tsx): first in her conversation, one at a time (H-21). The card takes no more than `--most` of the

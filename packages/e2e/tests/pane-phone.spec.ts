@@ -205,12 +205,12 @@ test('the folded tray\'s answers are whole first: a conversation dragged up give
   await page?.context().close();
 });
 
-test('A-25: a long answer of hers that nobody has seen, over her line under a question with four answers, leaves these their room on a small phone, three lines of it instead of seven until that is answered; what still has none is the last, and the folded sheet scrolls to it', async ({ browser }) => {
+test('A-25: a long answer of hers that nobody has seen, over her line under a question with four answers, leaves these their room on a small phone, one line of it instead of seven until that is answered; what still has none is the last, and the folded sheet scrolls to it', async ({ browser }) => {
   await says(long('Sixth report'));
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.includes('Sixth report')), 60_000, 'her long answer');
   const card = await asks(4);
   // How many are whole there, with nothing over them that takes a tap: ADR-041 (Consequences) names the size that has no room for all.
-  for (const [width, height, room, lines] of [[360, 720, 4, 7], [375, 667, 4, 3], [390, 664, 4, 3], [360, 640, 4, 3], [375, 553, 3, 3]]) {
+  for (const [width, height, room, lines] of [[360, 720, 4, 1], [375, 667, 4, 1], [390, 664, 4, 1], [360, 640, 4, 1], [375, 553, 3, 1]]) {
     const page = await phone(browser, { width, height }), answers = page.getByTestId('needs-you').locator('.decision-options .btn'), words = page.getByTestId('lys-said-one');
     await expect(answers).toHaveCount(4);
     await expect(words).toContainText('Sixth report');

@@ -3,7 +3,7 @@
 // low as a phone's too. And under a question folded over her line they leave its answers their room, however many they are, and as they come no tap that was meant for one of these is the line's.
 // The hub's answers are made up here, so that one conversation has it all: what she said of ended work comes in real turns in tasks-told.spec.ts.
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { TASKS_NOTE, type DecisionCard } from '@fleet/protocol';
+import { TASKS_NOTE, type DecisionCard, type PluginState } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, picture } from '../src/ui.ts';
 
@@ -31,12 +31,12 @@ const conversation = (since: boolean, login: string) => {
   return { newest, all: [...talk(10), note(200), said(201, login), note(210), said(211, SHOP), ...(since ? talk(300) : []), ...newest] };
 };
 /** A page of the owner's whose hub says all this. `unread`: which of the two sentences no device has shown. `work`: these instead of the two. `keeper`: she is not there, and why. `told`: the hub says nothing of them until then, and the page's own clock is the
- *  test's to move. `come`: her earlier conversation is there. `seen`: the newest reply this page took for seen. */
-async function opens(browser: Browser, viewport: Size, { since, unread, address = '/', login: first = LOGIN, work, keeper, told }: { since: boolean; unread: 1 | 2; address?: '/' | '/lysica'; login?: string; work?: readonly string[]; keeper?: object; told?: Promise<void> }) {
+ *  test's to move. `calendar`: a question of a calendar's waits there. `come`: her earlier conversation is there. `seen`: the newest reply this page took for seen. */
+async function opens(browser: Browser, viewport: Size, { since, unread, address = '/', login: first = LOGIN, work, keeper, told, calendar }: { since: boolean; unread: 1 | 2; address?: '/' | '/lysica'; login?: string; work?: readonly string[]; keeper?: object; told?: Promise<void>; calendar?: PluginState }) {
   const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage(), { newest, all } = conversation(since, first);
   let come = () => undefined as void;
   const late = new Promise<void>((r) => { come = r; });
-  await page.routeWebSocket('**/ws', (ws) => { ws.connectToServer().onMessage((m) => { const x = JSON.parse(String(m)) as { t: string }; if (x.t !== 'event') ws.send(JSON.stringify(x.t === 'fleet' ? { ...x, events: newest } : x)); }); });
+  await page.routeWebSocket('**/ws', (ws) => { ws.connectToServer().onMessage((m) => { const x = JSON.parse(String(m)) as { t: string }; if (x.t !== 'event') ws.send(JSON.stringify(x.t === 'fleet' ? { ...x, events: newest } : x.t === 'plugins' && calendar ? { ...x, plugins: [calendar] } : x)); }); });
   await page.route('**/api/sessions/*/events*', async (r) => { await late; await r.fulfill({ json: { events: all } }); });
   await page.route('**/api/state', async (r) => { const a = await r.fetch(), { values } = await a.json() as { values: object }; await r.fulfill({ response: a, json: { values: { ...values, 'lysica.seen': unread === 2 ? 150 : 205 } } }); });
   await page.route('**/api/state/lysica.seen', (r) => r.fulfill({ json: { ok: true } }));
@@ -154,35 +154,84 @@ test('A-25 AC-6: while she is not there her words on ended work come first in th
 const OPTIONS = [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }, { id: 'no', label: 'Leave it', cost: 'no dinner out' }, { id: 'ask', label: 'Ask the others first', cost: 'an evening of messages' }];
 /** A card with so many answers, which waits folded over her line. */
 const asks = (answers: number) => fleet.ok<DecisionCard>('POST', '/api/cards', { what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow. The other two places you like are full.', recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.', options: OPTIONS.slice(0, answers) });
-const taken = (id: string) => fleet.ok('POST', `/api/cards/${id}/answer`, { option: 'no' });
+/** A question that is no decision card, with as many answers and the way to its card: Google's, before a calendar is read (plugin-calendar, `askItems`). */
+const CALENDAR: PluginState = {
+  id: 'calendar', info: { title: 'Calendar', icon: 'calendar', summary: '', multiple: true, place: 'life', fields: [], oauth: true, tools: [] },
+  instances: [{ id: 'family', title: 'Family', enabled: true, words: 'kept', health: 'ok', detail: null, at: null, nextAt: null, config: {}, secrets: [] }],
+  cards: [{ id: 'day', title: 'Your day', tone: 'needs-you', at, blocks: [{ type: 'list', items: [{ id: 'cal.family.partners', instance: 'family', title: 'Google asks before Fleet may read «Partner projects»', detail: 'Shared by an account outside your organization', tone: 'needs-you', at,
+    actions: [{ id: 'allow-once', label: 'Allow once' }, { id: 'allow-resource-always', label: 'Always allow this calendar' }, { id: 'allow-tool-always', label: 'Always allow every calendar' }, { id: 'deny-once', label: 'Do not allow' }] }] }] }],
+};
+const taken = (id: string, option = 'no') => fleet.ok('POST', `/api/cards/${id}/answer`, { option });
 const WORK = ['The login page is done.', 'The shop is done too.', 'The docs are done.', 'The tests are done.', 'The prices are done.', 'The search did not pass.', 'The menu is done.'];
 
-test('A-25 AC-6: however many of her words on ended work wait under a question with three answers or more, on a small phone they take three lines over her line, the last of which counts those that have none, and the answers keep the room that three lines leave them', async ({ browser }) => {
-  for (const [answers, size, whole] of [[4, SMALL, 4], [4, { width: 390, height: 664 }, 4], [4, LOWER, 3], [3, LOWER, 3]] as const) {
-    const card = await asks(answers);
-    for (const [n, stand, more] of [[5, 2, 'and 3 more'], [7, 2, 'and 5 more'], [4, 2, 'and 2 more'], [3, 3, null]] as const) {
-      const { page } = await opens(browser, size, { since: false, unread: 2, work: WORK.slice(0, n) }), what = `${answers} answers and ${n} sentences at ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
-      const buttons = '[data-testid="needs-you"] .decision-options .btn';
-      await expect(page.locator(buttons)).toHaveCount(answers);
-      await expect(ones, what).toHaveCount(n);
+const BUTTONS = '[data-testid="needs-you"] .decision-options .btn';
+/** The answers that wait there, from the first on: whether each is whole, with nothing over it. */
+const wholes = async (page: Page) => (await found(page, BUTTONS)).map(([there, all]) => there >= all - 3);
+/** What is drawn of her words over her line: how many sentences, the count of the others, and how many lines all of that is. */
+const drawn = (page: Page) => page.getByTestId('lys-said').evaluate((e) => {
+  const there = [...e.querySelectorAll<HTMLElement>('.lys-said-one, .lys-said-more')].filter((x) => x.getBoundingClientRect().height > 0), more = there.filter((x) => x.matches('.lys-said-more'));
+  return { sentences: there.length - more.length, more: more.map((x) => x.textContent), lines: there.reduce((n, x) => n + Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight)), 0) };
+});
+
+test('A-25 AC-6: however many of her words on ended work wait under a question with three answers or more that is no decision card, on a small phone they take three lines over her line, the last of which counts those that have none, and the answers keep the room that three lines leave them', async ({ browser }) => {
+  for (const size of [SMALL, { width: 390, height: 664 }, LOWER]) {
+    for (const [work, sentences, more] of [[WORK.slice(0, 5), 2, ['and 3 more']], [WORK, 2, ['and 5 more']], [WORK.slice(0, 4), 2, ['and 2 more']], [WORK.slice(0, 3), 3, []], [[LONGER], 1, []]] as const) {
+      const { page } = await opens(browser, size, { since: false, unread: 2, work, calendar: CALENDAR }), what = `${work.length} sentences at ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
+      await expect(page.locator(BUTTONS)).toHaveCount(5);
+      await expect(ones, what).toHaveCount(work.length);
       await page.waitForTimeout(1_200); // the conversation gave way
-      const free = await found(page, buttons);
-      expect(free.map(([there, all]) => there >= all - 3), `${what}: whole from the first on: ${free.join(' | ')}`).toEqual(OPTIONS.slice(0, answers).map((_, k) => k < whole));
-      expect(await ones.evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().height > 0).length), `${what}: so many stand there`).toBe(stand);
-      const count = page.locator('.lys-said-more').filter({ visible: true });
-      if (more) await expect(count, what).toHaveText([more]); else await expect(count, what).toHaveCount(0);
-      if (n === 5) await picture(page, `five-under-${answers}-answers-${size.width}x${size.height}.png`);
-      if (n === 7 && answers === 4 && size === SMALL) {
+      expect(await wholes(page), `${what}: whole from the first on`).toEqual([true, true, true, true, true]);
+      expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences, more, lines: 3 });
+      if (work.length === 5) await picture(page, `five-under-a-calendar-${size.width}x${size.height}.png`);
+      if (work === WORK && size === SMALL) {
         // Those in sight are seen and go with the one ×; the next then stand there, and no other counted as seen.
         await expect(page.getByTestId('lys-said-close')).not.toHaveAttribute('aria-disabled', 'true');
         await page.getByTestId('lys-said-close').tap();
         await expect(ones).toHaveText(WORK.slice(2));
-        await expect(count).toHaveText(['and 3 more']);
+        expect(await drawn(page)).toEqual({ sentences: 2, more: ['and 3 more'], lines: 3 });
       }
+      await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
+    }
+  }
+});
+
+test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ended work are one line, of the first sentence alone, however many wait, and the answers have the rest; cut there, or not drawn, a sentence counts as seen once it was opened or closed, and not before; the open conversation gives the card nothing of them', async ({ browser }) => {
+  for (const [answers, size, whole] of [[4, SMALL, 4], [4, { width: 390, height: 664 }, 4], [4, LOWER, 3], [3, LOWER, 3]] as const) {
+    const card = await asks(answers);
+    for (const work of [[LONGER], [LONGER, ...WORK.slice(0, 4)]]) {
+      const { page, seen } = await opens(browser, size, { since: false, unread: 2, work }), what = `${answers} answers and ${work.length} sentences at ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
+      await expect(page.locator(BUTTONS)).toHaveCount(answers);
+      await expect(ones, what).toHaveCount(work.length);
+      await page.waitForTimeout(1_200); // the conversation gave way
+      expect(await wholes(page), `${what}: whole from the first on`).toEqual(OPTIONS.slice(0, answers).map((_, k) => k < whole));
+      expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences: 1, more: [], lines: 1 });
+      if (work.length > 1) await picture(page, `one-line-under-${answers}-answers-${size.width}x${size.height}.png`);
+      // A hand on the page says that somebody is at it.
+      await page.getByTestId('lys-said').dispatchEvent('wheel');
+      await page.waitForTimeout(600);
+      expect(await seen(), `${what}: cut, it is seen by nobody`).toBeLessThan(160);
+      if (work.length > 1) {
+        await page.getByTestId('lys-said-close').tap();
+        await expect(ones, `${what}: closed, it goes, and it alone`).toHaveText(work.slice(1));
+        expect(await drawn(page)).toEqual({ sentences: 1, more: [], lines: 1 });
+      } else await page.getByTestId('lys-said').getByTitle('Open the conversation').tap();
+      await expect.poll(seen, { message: `${what}: ${work.length > 1 ? 'closed' : 'opened'}, it is seen` }).toBeGreaterThanOrEqual(160);
       await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
     }
     await taken(card.id);
   }
+  // Where the conversation is open over the map under such a card, that takes nothing from her words: all of them stand there, as they do with nothing waiting.
+  const card = await asks(2), { page } = await opens(browser, { width: 390, height: 800 }, { since: false, unread: 2, keeper: ASLEEP, work: [LONGER, LONGER] });
+  await expect(page.getByTestId('lys-said-one')).toHaveCount(2);
+  await stands(page);
+  expect((await drawn(page)).sentences, 'over her line alone').toBe(1);
+  await page.getByTestId('chat-grip').tap();
+  await expect(page.getByTestId('chat-pane')).not.toHaveAttribute('data-short', 'true');
+  await expect(page.locator('.tray-sheet:not(.open) .decision-card'), 'the card waits folded over it').toBeVisible();
+  const there = await drawn(page);
+  expect([there.sentences, there.more, there.lines > 6], `in the open conversation while she sleeps: ${there.lines} lines`).toEqual([2, [], true]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
+  await taken(card.id, 'later');
 });
 
 test('A-25 AC-6: her words come over the line under a question with four answers just as a finger comes down on the last of them at 360x640: where that stood is the line between the two by then, which takes no tap for half a second, so that nothing is opened, answered or seen', async ({ browser }) => {
