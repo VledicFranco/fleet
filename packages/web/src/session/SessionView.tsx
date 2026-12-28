@@ -9,7 +9,7 @@ import { BrowserChip, BrowserView, usePane, type Pane } from '../browser/index.t
 import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
-import { Chat, useTalk } from './Chat.tsx';
+import { asksInTerminal, Chat, useTalk } from './Chat.tsx';
 import { Composer } from './Composer.tsx';
 import { Remove, StartAgain } from './Ended.tsx';
 import { FirstPrompt } from './FirstPrompt.tsx';
@@ -43,7 +43,7 @@ function Page({ s }: { s: SessionInfo }) {
   const { view, choose, show } = useView(s), chat = view === 'chat';
   const talk = useTalk(s, chat);
   // A browser that closes by itself leaves whoever had the keys in it, or on its button, on the view that is there again.
-  const pane = usePane(s, fleet.sessions, () => { if (document.activeElement?.closest('.bv, .view-browser')) toView.current?.focus({ preventScroll: true }); });
+  const pane = usePane(s, fleet.sessions, () => { if (document.activeElement?.closest('.bv, .view-browser')) toView.current?.focus({ preventScroll: true }); }, asksInTerminal(s));
   const node = fleet.nodes.find((n) => n.id === s.nodeId);
   const account = fleet.accounts.find((a) => a.id === s.accountId);
   const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId), free = canTake(s, fleet.accounts);

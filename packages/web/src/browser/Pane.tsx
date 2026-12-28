@@ -31,13 +31,14 @@ export interface Pane {
 
 /**
  * Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here.
+ * Not from what is remembered where it would lie over what the page has to open on (`needed`: its terminal alone can answer).
  * One that closes by itself while it stands in the place of the rest leaves that place (`onGone`, just before): what was under it is there again.
  */
-export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], onGone?: () => void): Pane {
+export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], onGone?: () => void, needed = false): Pane {
   const [last, setLast] = useLocal('browser.open', false);
   const [wide, setWide] = useLocal('browser.wide', false);
   const [one, setOne] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
-  const first = (x: SessionInfo | undefined): boolean => !!x && (takeAsked(x.id) || (last && browsingOf(x, sessions) !== null));
+  const first = (x: SessionInfo | undefined): boolean => !!x && (takeAsked(x.id) || (last && !(needed && one) && browsingOf(x, sessions) !== null));
   const [at, setAt] = useState(() => ({ id: s?.id, open: first(s) }));
   let now = at;
   if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }

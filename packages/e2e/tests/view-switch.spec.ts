@@ -71,6 +71,30 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 375, 
   });
 }
 
+test('on a phone a page opened for what only its terminal can answer is on its terminal, also where this device left the browser open last; the next page has the browser again', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('view-browser').click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await page.goto(`${fleet.url}/#/`);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: '/cd /w/some-cloned-repo' });
+  const card = page.getByTestId('needs-you').getByTestId('need-shop');
+  await expect(card).toContainText('trust');
+  await expect(card.getByTestId('need-open')).toBeEnabled();
+  await expect(async () => { await card.getByTestId('need-open').click({ timeout: 1000 }); await expect(page.getByTestId('view-switch')).toBeVisible({ timeout: 1000 }); }, 'a tap on what has just come does not count').toPass();
+  await expect(page.locator('.term-pane')).toBeVisible();
+  await expect(view).toHaveCount(0);
+  await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
+  await picture(page, 'opened-for-its-terminal.png');
+  await page.goto(`${fleet.url}/#/`);
+  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'that question is gone');
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(view, 'what this device remembers is still the owner\'s word').toBeVisible();
+  await ctx.close();
+});
+
 test('on a phone a question that comes while the browser stands there is in sight over it and answered there; as the browser closes by itself the view under it is there again, and so is the keyboard', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage();
   await login(page, fleet);
