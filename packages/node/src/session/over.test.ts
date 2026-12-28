@@ -224,6 +224,20 @@ test('a key the owner types while it stands keeps the Enter of the supervisor\'s
   }
 });
 
+test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is no word typed behind the supervisor\'s that wait under it: their Enter goes in as the box is back; not while a turn runs, which it stops', async (t) => {
+  const escs: Array<[string, (w: Typed) => unknown]> = [['hers', (w) => w.s.hers.type(KEYS.esc)], ['the page\'s', (w) => w.s.interrupt()], ['the owner\'s', (w) => w.s.write(KEYS.esc, { human: true })]];
+  for (const only of [{ hers: true }, { alone: true }]) for (const [whose, esc] of escs) for (const works of [false, true]) {
+    const w = typed(t), what = `${whose}, ${JSON.stringify(only)}${works ? ', at work' : ''}`, over = works ? OVER.replace('✻ Baked for 3s', '✻ Baking… (3s · esc to interrupt)') : OVER;
+    assert.deepEqual(await meets(w, holds(TASK, over), only), { accepted: false, queued: true }, what);
+    assert.equal(w.s.lastClass?.busy, works, what);
+    await esc(w);
+    await draws(w, holds(TASK));
+    await sleep(10_000);
+    assert.equal(w.enters(), works ? 0 : 1, what);
+    assert.match(String(unsent(w)), works ? /^somebody typed into its prompt box before/ : /^$/, what);
+  }
+});
+
 test('no answer to a permission goes to it: one whose dialog it proves gone is over, and one whose dialog did not come yet types nothing', async (t) => {
   const w = typed(t);
   await draws(w, BOX);

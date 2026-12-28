@@ -120,6 +120,8 @@ export class Hers {
     // (At a question that stands over the box it is not known which of the two takes a key.)
     const over = this.s.notes.under() !== undefined;
     if (box === BOX_NOT_DRAWN && !over && !this.s.notes.inShell()) return;
+    // (An Esc writes nothing in either; only while a turn runs can it bring words back into the box, `put`.)
+    if (over && keys === KEYS.esc && this.s.questions().screen?.busy === false) return;
     this.own = null;
     if (over) { this.theirs = 'joined'; return; }
     if (this.theirs === 'sent') this.theirs = 'went on';
