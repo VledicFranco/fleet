@@ -53,6 +53,15 @@ test('an address is a link, without the marks of the sentence around it', () => 
   assert.match(html('https://example.com/a'), /^<p><a href="https:\/\/example\.com\/a" target="_blank" rel="noopener noreferrer">/);
 });
 
+test('code, a link and leaning words inside bold words are set as such, and no mark of theirs is left', () => {
+  assert.equal(html('**Done: `npm test` passes.** Next'), '<p><b>Done: <code>npm test</code> passes.</b> Next</p>');
+  assert.match(html('**[the notes](https://example.com/n)**'), /^<p><b><a href="https:\/\/example\.com\/n"[^>]*>the notes<.*<\/a><\/b><\/p>$/);
+  assert.equal(html('**it is _done_** and *`x` too*'), '<p><b>it is <em>done</em></b> and <em><code>x</code> too</em></p>');
+  assert.equal(words(inline('**Done: `npm test` passes** at **[the notes](https://example.com/n)**')), 'Done: npm test passes at the notes', 'over her line too');
+  assert.deepEqual(inline('**my_config_file.ts** `**as it is**`'), [{ t: 'b', v: 'my_config_file.ts' }, { t: 'text', v: ' ' }, { t: 'code', v: '**as it is**' }], 'what is no mark stays');
+  assert.doesNotMatch(html('**<img src=x onerror=alert(1)> `<b>`**'), /<img|<code><b>/);
+});
+
 test('a table has its head and its rows, and each cell carries its column\'s name for a narrow panel', () => {
   const said = 'Now:\n| Worker | State |\n|---|:-:|\n| shop-api | **waits** |\n| a \\| b | `x` |\nThat is all.';
   assert.deepEqual(blocks(said).map((x) => (x.t === 'table' ? [x.head.map(words), x.rows.map((r) => r.map(words))] : x.t)), ['p', [['Worker', 'State'], [['shop-api', 'waits'], ['a | b', 'x']]], 'p']);
