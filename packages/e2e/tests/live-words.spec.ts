@@ -102,7 +102,8 @@ test('who reads part-way up in what is written as it is done has «New» to its 
   await prompt(s, 'write at length');
   const chat = page.getByTestId('chat'), fresh = page.getByTestId('chat-new'), top = () => chat.evaluate((e) => Math.round(e.scrollTop)), end = () => chat.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
   await expect(chat.getByText('Paragraph 40 of a long answer')).toBeInViewport();
-  await expect.poll(end).toBeLessThanOrEqual(2);
+  // (At the end and still there a while later: the page's own smooth move to it is over.)
+  await expect.poll(async () => { const was = await top(); await page.waitForTimeout(300); return await end() <= 2 && await top() === was; }).toBe(true);
   const foot = await top(), half = await chat.evaluate((e) => Math.round(e.clientHeight / 2));
   await chat.hover();
   await page.mouse.wheel(0, -half);

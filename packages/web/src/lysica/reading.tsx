@@ -218,11 +218,12 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     setFresh((f) => (f && f.to !== null && !at.current.has(f.to) ? null : f)); // it is there no more (an older log of the hub's)
     const told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
     const isAbove = (i: ReadLine, top: number) => at.current.get(i.id)!.offsetTop - b.offsetTop < top;
+    /** What led to a line of the turn that is done now, whose answer begins above them, leads to its end from here on: they came from there, or went by it. (One of an earlier turn, which they may never have seen, stays.) */
+    const over = ({ to }: Fresh, top: number) => to !== null && done.some((d) => to <= d.id && isAbove(d, top) && items.every((i) => i.id < to || i.id >= d.id || i.kind === 'says' || i.kind === 'act'));
     const unseen = (i: ReadLine | undefined, top: number) => {
       const next = { to: i?.id ?? null, hers: i !== undefined && isHers(i), above: i !== undefined && isAbove(i, top) };
       // (A browser tells of a scroll a frame later: what they are back up at by now is seen, or it would stand for this one and be gone with that.)
-      // (And what led up to the beginning of what is done now leads to its end from here on: they came from there, or went by it.)
-      setFresh((f) => (f && !reached(f, top) && !done.some((d) => d.id === f.to && isAbove(d, top)) && first(f, next) ? f : next));
+      setFresh((f) => (f && !reached(f, top) && !over(f, top) && first(f, next) ? f : next));
     };
     if (sends || (then && came.some((i) => i.id > last) && stage !== 'loading' && then.history === stage)) opening.current = false;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }

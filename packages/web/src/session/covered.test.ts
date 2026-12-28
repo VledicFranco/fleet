@@ -231,6 +231,57 @@ test('they read down by hand into what Claude writes, past the first line «New�
   await p.close();
 });
 
+/** A turn with a sentence before its step and an answer after it, which is written yet or done; and the reader's own hand. */
+const sentence: Turn = { kind: 'says', id: 11.001, at: '', text: writing('it looks', 12) }, step: Turn = { ...did, id: 12 };
+const writes: Turn = { kind: 'says', id: 12.001, at: '', text: writing('it begins', 12), live: true }, wrote: Turn = { kind: 'answer', id: 12.001, at: '', text: writing('it begins', 24), cut: false };
+const goes = async (p: Drawn, top: number) => { await p.fire('chat', 'onWheel'); await p.lay('chat', { scrollTop: top } as never, false); await scrolled(p); };
+
+test('a sentence, a step and an answer come under what they read, and they read down into the answer as it is done: «New» leads to its end, not back up to the sentence', async () => {
+  const p = await draw(of([long(10)], true));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await goes(p, 0);
+  await p.show(of([long(10), sentence], true));
+  await p.show(of([long(10), sentence, step, writes], true));
+  await goes(p, stands(p, 'it begins') + 100);
+  assert.ok(stands(p, 'it begins') < 0 && p.text('chat-new') !== null, 'into the answer, and short of its end');
+  await p.show(of([long(10), sentence, step, wrote], true));
+  await p.tap('chat-new');
+  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
+  await p.close();
+});
+
+test('they followed a sentence, a step and an answer at the foot, went part-way up in the answer, and it is done: at the top «New» is still there, and leads to its end', async () => {
+  const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, p = await draw(of([asked], true));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.show(of([asked, sentence], true));
+  await scrolled(p);
+  await p.show(of([asked, sentence, step, writes], true));
+  await scrolled(p);
+  await goes(p, box(p).scrollTop - 100);
+  assert.ok(stands(p, 'it begins') < 0 && box(p).scrollHeight - 60 - box(p).scrollTop > 80, 'part-way up in the answer');
+  await p.show(of([asked, sentence, step, wrote], true));
+  await goes(p, 0);
+  assert.notEqual(p.text('chat-new'), null);
+  await p.tap('chat-new');
+  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
+  await p.close();
+});
+
+test('an answer of an earlier turn that was missed comes in above what Claude writes, and that is done: «New» still leads to the one they never saw', async () => {
+  const asked: Turn = { kind: 'told', id: 11, at: '', text: 'go', cut: false }, missed: Turn = { kind: 'answer', id: 10.5, at: '', text: writing('the missed one', 12), cut: false };
+  const p = await draw(of([answer(10), asked, writes], true));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await goes(p, box(p).scrollTop + stands(p, 'it begins') + 100);
+  await p.show(of([answer(10), missed, asked, writes], true));
+  await p.show(of([answer(10), missed, asked, wrote], true));
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'the missed one') >= 0 && stands(p, 'the missed one') < 60, String(stands(p, 'the missed one')));
+  await p.close();
+});
+
 test('they are back up at the first line of what «New» led to, and an answer comes before their browser told the page of that: «New» stays, and leads to the answer', async () => {
   const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, says: Turn = { kind: 'says', id: 10.001, at: '', text: writing('it begins', 12) };
   const p = await draw(of([asked], true));
