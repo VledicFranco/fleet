@@ -1,7 +1,8 @@
 // The canvas has an edge (UX.md, «Moving about»): scrolled or dragged on and on, in each of four directions, a small fleet still
-// shows in what nothing covers; and the edge takes neither what is under the pointer nor a move of the camera's own from the owner.
-// The rest of the camera: mission.spec.ts; every other layout, by geometry alone: mission/layout.test.ts.
-import { test, expect } from '@playwright/test';
+// shows in what nothing covers, and so it does flung with a wheel turned meanwhile or pinched down over the conversation; the edge
+// takes neither what is under the pointer nor a move of the camera's own from the owner. The rest of the camera: mission.spec.ts;
+// every other layout, by geometry alone: mission/layout.test.ts.
+import { test, expect, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { atRest, camera, login } from '../src/ui.ts';
 
@@ -15,22 +16,24 @@ test.afterAll(async () => { await fleet?.stop(); });
 
 const SIZES = [{ name: 'desktop', width: 1440, height: 900, touch: false }, { name: 'phone', width: 390, height: 844, touch: true }];
 
+/** Of the canvas nothing lies over, by the page itself: how much shows Lysica or a zone (in squares of 10 px), and a bare spot in it. */
+const lookAt = (page: Page) => page.getByTestId('fleet-map').evaluate((map) => {
+  const b = map.getBoundingClientRect(), bare: Array<{ x: number; y: number }> = [];
+  let shown = 0;
+  for (let y = b.top + 5; y < b.bottom; y += 10) for (let x = b.left + 5; x < b.right; x += 10) {
+    const el = document.elementFromPoint(x, y);
+    if (el?.closest('.react-flow__node')) shown++; else if (el?.classList.contains('react-flow__pane')) bare.push({ x, y });
+  }
+  return { shown, bare: bare[Math.floor(bare.length / 2)] };
+});
+
 for (const s of SIZES) {
   test(`${s.name}: scrolled or dragged as far as one likes, any way, a part of the map stays in view, and the camera never moves back by itself`, async ({ browser }) => {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: s.width, height: s.height }, ...(s.touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : {}) });
     const page = await ctx.newPage();
     await login(page, fleet);
     await atRest(page);
-    /** Of the canvas nothing lies over, by the page itself: how much shows Lysica or a zone (in squares of 10 px), and a bare spot in it. */
-    const look = () => page.getByTestId('fleet-map').evaluate((map) => {
-      const b = map.getBoundingClientRect(), bare: Array<{ x: number; y: number }> = [];
-      let shown = 0;
-      for (let y = b.top + 5; y < b.bottom; y += 10) for (let x = b.left + 5; x < b.right; x += 10) {
-        const el = document.elementFromPoint(x, y);
-        if (el?.closest('.react-flow__node')) shown++; else if (el?.classList.contains('react-flow__pane')) bare.push({ x, y });
-      }
-      return { shown, bare: bare[Math.floor(bare.length / 2)] };
-    });
+    const look = () => lookAt(page);
     const cdp = await ctx.newCDPSession(page);
     /** One stroke of the hand, a finger's where there is no mouse. It may leave the window. */
     const drag = async (dx: number, dy: number) => {
@@ -83,6 +86,46 @@ for (const s of SIZES) {
     await ctx.close();
   });
 }
+
+test('scrolled with the button down and then flung in one move, a part of the map stays in view', async ({ page }) => {
+  await login(page, fleet);
+  await atRest(page);
+  const { x, y } = (await lookAt(page)).bare;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.wheel(0, 120);
+  await atRest(page);
+  await page.mouse.move(x + 3000, y);
+  await atRest(page);
+  await page.mouse.up();
+  await atRest(page);
+  expect((await lookAt(page)).shown).toBeGreaterThan(30);
+});
+
+test('on a phone, two fingers on Lysica that go down over the conversation as they open leave a part of the map in view, and so does a drag after it', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await atRest(page);
+  const her = (await page.getByTestId('map-lysica').boundingBox())!, pane = (await page.getByTestId('chat-pane').boundingBox())!;
+  const x = her.x + her.width / 2, from = her.y + her.height / 2, to = pane.y + pane.height - 10;
+  expect(to - from, 'the conversation is under the map').toBeGreaterThan(200);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type: string, points: Array<{ x: number; y: number; id: number }>) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: points });
+  const fingers = (i: number) => [-1, 1].map((side, id) => ({ x: x + side * (30 + i / 4), y: from + (to - from) * i / 30, id }));
+  await touch('touchStart', fingers(0));
+  for (let i = 1; i <= 30; i++) await touch('touchMove', fingers(i));
+  await touch('touchEnd', []);
+  await atRest(page);
+  expect((await lookAt(page)).shown).toBeGreaterThan(30);
+  const spot = (await lookAt(page)).bare;
+  await touch('touchStart', [{ ...spot, id: 0 }]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [{ x: spot.x, y: spot.y + 30 * i, id: 0 }]);
+  await touch('touchEnd', []);
+  await atRest(page);
+  expect((await lookAt(page)).shown, 'dragged on').toBeGreaterThan(30);
+  await ctx.close();
+});
 
 test('with zones placed far apart, nearer with the wheel keeps what is under the pointer there, and the way to what waits, asked for right after the wheel, is gone to its end', async ({ browser }) => {
   const places: Record<string, { x: number; y: number }> = { [`n.${await fleet.nodeId('alpha')}`]: { x: 1621, y: -1261 }, life: { x: 810, y: -375 }, machine: { x: 1051, y: 678 } };

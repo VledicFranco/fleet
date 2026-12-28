@@ -261,17 +261,19 @@ function away(placed: Placed, ways: PlacedZone[], room: Room, v: View): number {
  * The view the owner's move from `before` to `v` comes to, so that the map is not lost. (The corners of `bounds` may be empty, so
  * it is not the bounds that hold it.) The middle of the room stays no farther than a quarter of the room from Lysica or a zone.
  * A drag may also go along the straight way from her to a zone, so every card can be brought to the middle; where that way is
- * longer than the room, no zone may show until its end. A view that is farther out already, because a zone went or the room
- * changed, is not pulled back: it only goes no farther. So a move is never answered with a larger one of the camera's own.
- * `at`: where on the screen the fingers or the pointer are. Nearer and farther about a point of hers or of a zone is held by
- * nothing: the map is in sight under them, and that point stays there.
+ * longer than the room, no zone may show until its end, and a zoom that begins where none shows stays on the way too. A view that
+ * is farther out already, because a zone went or the room changed, is not pulled back by a drag: it only goes no farther.
+ * `at`: where on the screen the fingers or the pointer are. While they are in the room, on her or on a zone, nearer and farther
+ * is held by nothing: the map is in sight under them, and that point stays there. Over what the page covers it is held.
  */
 export function heldTo(placed: Placed, room: Room, before: View, v: View, at?: Point): View {
-  const boxes = [placed.lysica, ...placed.zones], zooms = v.zoom !== before.zoom, ways = zooms ? [] : placed.zones;
-  if (at && zooms) {
+  const boxes = [placed.lysica, ...placed.zones], zooms = v.zoom !== before.zoom;
+  if (at && zooms && at[0] >= room.left && at[0] <= room.width - room.right && at[1] >= room.top && at[1] <= room.height - room.bottom) {
     const on: Point = [(at[0] - v.x) / v.zoom, (at[1] - v.y) / v.zoom];
     if (boxes.some((b) => apart(nearest(b, on), on) === 0)) return v;
   }
+  // Half the room away none of them shows. As long as one does, a zoom does not leave them for the way.
+  const ways = zooms && away(placed, [], room, before) < 0.5 ? [] : placed.zones;
   const reach = Math.max(REACH, away(placed, ways, room, before));
   if (away(placed, ways, room, v) <= reach) return v;
   const p = middleOf(room, v), { w, h } = roomIn(room), r = reach / v.zoom, wide = r * Math.min(w, h);

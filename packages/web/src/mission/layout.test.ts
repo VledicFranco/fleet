@@ -272,7 +272,7 @@ function drag(p: Placed, room: Room, from: View, [dx, dy]: readonly [number, num
   return v;
 }
 
-test('however far the owner drags the map, at any zoom and in any window, a part of it stays in the room the controls leave, and there it stops', () => {
+test('however far the owner drags a small fleet away from her, at any zoom and in any window, a part of it stays in the room the controls leave, and there it stops', () => {
   for (const [shape, room] of ROOMS) for (const fleet of [FLEET, FLEET.slice(2)]) {
     const p = arrange(fleet, shape, new Map());
     for (const zoom of [farthest(p.bounds, room), 0.46, 1, 2]) for (const [x, y] of WAYS) {
@@ -330,7 +330,7 @@ test('a view that is outside already, because zones went or the window changed, 
   assert.ok(inSight(few, room, drag(few, room, v, [30, 0], 200)));
 });
 
-test('nearer and farther about a point of her or a zone keeps it under the fingers, wherever the owner placed the zones; about bare ground it still ends with a part of the map in sight, and no drag after it jumps', () => {
+test('nearer and farther about a point of her or a zone keeps it under the fingers, wherever the owner placed the zones, while they are in the room the controls leave; about bare ground it still ends with a part of the map in sight, and no drag after it jumps', () => {
   // The three the review found it with, then others by chance, the same each time.
   let seed = 7;
   const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -355,7 +355,35 @@ test('nearer and farther about a point of her or a zone keeps it under the finge
   }
 });
 
-test('nearer and farther about any point is as smooth as the fingers, and never loses the map', () => {
+test('fingers that go down over the conversation as they open do not take the map with them out of the room it leaves, and no drag after it does', () => {
+  const room: Room = { width: 390, height: 844, top: 64, right: 20, bottom: 371, left: 20 }, p = arrange(FLEET, 'tall', new Map()), f = freeOf(room);
+  const shows = (v: View) => boxes(p).some((b) => overlap(onScreen(b, v), f));
+  for (const by of [1.004, 1 / 1.004]) for (const step of [6, 60, 500]) for (const x of [60, 195, 330]) {
+    let v: View = viewOf(p.bounds, room, { fill: true }), at = [x, onScreen(p.lysica, v).y + 60] as const;
+    while (at[1] < 820) {
+      const to = [x, at[1] + step] as const, zoom = v.zoom * by;
+      v = heldTo(p, room, v, { zoom, x: to[0] - (at[0] - v.x) * by, y: to[1] - (at[1] - v.y) * by }, to);
+      at = to;
+      assert.ok(shows(v), `the fingers at ${at}, ${step} px at a time`);
+    }
+    for (const [dx, dy] of WAYS) assert.ok(shows(drag(p, room, v, [dx * 30, dy * 30], 20)), `then a drag ${dx}:${dy}`);
+  }
+});
+
+test('a zoom that begins half-way to a zone placed far away, where none shows, does not pull the view to either', () => {
+  for (const [shape, room] of ROOMS) {
+    const p = arrange(FLEET, shape, new Map(), { two: { x: 2500, y: -1800 } }), far = p.zones.find((z) => z.id === 'two')!;
+    const half = { x: (p.lysica.x + p.lysica.w / 2 + far.x + far.w / 2) / 2, y: (p.lysica.y + p.lysica.h / 2 + far.y + far.h / 2) / 2, w: 0, h: 0 };
+    for (const zoom of [0.8, 1, 1.5]) for (const by of [1.25, 1 / 1.25]) {
+      // As the keys do it: about the middle of the window, which is not the middle of the room.
+      const v = middle(half, room, zoom), x = room.width / 2, y = room.height / 2, free = { zoom: zoom * by, x: x + (v.x - x) * by, y: y + (v.y - y) * by };
+      assert.equal(boxes(p).some((b) => overlap(onScreen(b, v), freeOf(room))), false, 'nothing shows there');
+      assert.deepEqual(heldTo(p, room, v, free), free, `${shape} ${room.width}, zoom ${zoom} by ${by}`);
+    }
+  }
+});
+
+test('nearer and farther about any point is as smooth as the fingers, and never loses the map where Fleet puts the zones', () => {
   for (const [shape, room] of ROOMS) {
     const p = arrange(FLEET, shape, new Map()), least = farthest(p.bounds, room);
     for (const [px, py] of [[0, 0], [room.width, room.height], [room.width / 2, room.height / 2]]) for (const [x, y] of WAYS.slice(4)) {
