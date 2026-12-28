@@ -2,10 +2,11 @@
 // when more came in above it meanwhile. Lysica's, folded to her line: lysica/folded.test.ts. And what hers does for replies the owner has yet to read (lysica/unread.test.ts) a worker's does not.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { act, createElement } from 'react';
+import { sendPrompt, wsManager } from '../data/index.ts';
+import { draw, hub, hubSocket, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { Chat } from './Chat.tsx';
-import { session } from './lost.testkit.ts';
+import { fleet, session } from './lost.testkit.ts';
 import type { Talk } from './Chat.tsx';
 import type { Turn } from './turns.ts';
 
@@ -70,4 +71,43 @@ test('its history comes at the second try, with a newer answer than the long one
   assert.equal(stands(p, 'answer 20'), stood);
   assert.notEqual(p.text('chat-new'), null);
   await p.close();
+});
+
+/** An answer higher than the view. */
+const long = (id: number): Turn => ({ kind: 'answer', id, at: '', text: [`answer ${id}`, ...Array.from({ length: 12 }, (_, i) => `line ${i}`)].join('\n\n'), cut: false });
+
+test('it opened with nothing said yet, and two long answers came before its history did, or did not: they stay at the first, which they read, and «New» leads to the other', async () => {
+  for (const load of ['loaded', 'failed'] as const) {
+    const p = await draw(of([], true, 'loading'));
+    await p.lay('chat', scrolls(60));
+    await wait(1000);
+    await p.show(of([long(10)], true, 'loading'));
+    await wait(1000);
+    const stood = stands(p, 'answer 10');
+    assert.ok(stood >= 0 && stood < 60, 'at its first line');
+    await p.show(of([long(10), long(20)], true, 'loading'));
+    assert.deepEqual([stands(p, 'answer 10'), p.text('chat-new') !== null], [stood, true]);
+    await p.show(of([long(10), long(20)], true, load));
+    // What says that it did not load stands above it, and moves nobody either.
+    assert.deepEqual([stands(p, 'answer 10'), p.text('chat-new') !== null], [stood, true], load);
+    await p.close();
+  }
+});
+
+test('they sent something while its history was on its way: as that comes they go on to the end, where their words will stand, and not back to its newest answer', async () => {
+  const socket = hubSocket();
+  hub.set('/api/sessions/s/prompt', () => new Promise(() => undefined)); // on its way for as long as the test lasts
+  wsManager.start();
+  await socket.opens(fleet());
+  const p = await draw(of([answer(10), long(20)], true, 'loading')), end = () => box(p).scrollHeight - 60;
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  assert.ok(end() - box(p).scrollTop > 80, 'it opened at the first line of its newest answer');
+  await act(async () => { void sendPrompt('s', 's', 'go on').catch(() => undefined); });
+  await p.show(of([answer(10), long(20)], true, 'loading'));
+  assert.equal(box(p).scrollTop, end(), 'on the way to the end');
+  await p.show(of([answer(5), answer(10), long(20)], true));
+  assert.equal(box(p).scrollTop, end());
+  await p.close();
+  wsManager.stop();
 });

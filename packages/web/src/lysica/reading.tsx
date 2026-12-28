@@ -72,7 +72,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   /** It opened, and what it opens at may still come (hers alone): the hub says what is unread after her history, or before it. Over at the reader's hand, once they stand elsewhere than the page put them or sent something, once something new
    * came, where they pressed what led there, once the reply it opened at counts as seen (they are at it), or where it opened so with all that was there. Known limit: who has read on in sight for as long, and touched nothing, is
    * taken there. `owed`: the unread reply it opened at; null: at her newest answer. */
-  const opening = useRef(true), owed = useRef<number | null>(null);
+  const opening = useRef(!!hers), owed = useRef<number | null>(null);
   /** The one way it opens, as the page draws it first and out of her line alone: at what is unread, else at her newest answer. */
   const opens = (stage: HistoryLoad) => { const { answer, unread: { to, led } } = live.current; go(to ?? answer, true); owed.current = to; opening.current = !!hers && !led && (to === null || stage === 'loading'); };
   /** It stays at the reply the page put them at, where that is now. */
