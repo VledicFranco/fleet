@@ -133,6 +133,11 @@ const writing = (words: string, lines: number): string => [words, ...Array.from(
 /** The view told of its own scrolling as a browser does it, a frame later. */
 const scrolled = (p: Drawn) => p.fire('chat', 'onScroll');
 
+/** Events of a session and words of Claude's, minute by minute, as its page has them. */
+const minute = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+const event = (id: number, kind: string, data: object, at = id) => ({ id, at: minute(at), kind, sessionId: 's', data }) as never;
+const HISTORY = [event(1, 'hook.UserPromptSubmit', { prompt: 'first' }), event(2, 'hook.Stop', { lastMessage: 'the oldest answer' }), event(20, 'hook.UserPromptSubmit', { prompt: 'second' })];
+
 test('they went up in what Claude writes, and it is done before their browser told the page of that: «New» stays, and leads to its end', async () => {
   const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, says = (lines: number): Turn => ({ kind: 'says', id: 10.001, at: '', text: writing('it begins', lines), live: true });
   const p = await draw(of([asked], true));
@@ -155,8 +160,7 @@ test('they went up in what Claude writes, and it is done before their browser to
 });
 
 test('a page opened while Claude writes, and they read further up in that before the history came: the line they read stays where it is, and nothing of the history is new', async () => {
-  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(), event = (id: number, kind: string, data: object) => ({ id, at: at(id), kind, sessionId: 's', data }) as never;
-  const words = [{ id: 'm', at: at(30), text: writing('it begins', 24) }], before = [event(1, 'hook.UserPromptSubmit', { prompt: 'first' }), event(2, 'hook.Stop', { lastMessage: 'the oldest answer' }), event(20, 'hook.UserPromptSubmit', { prompt: 'second' })];
+  const words = [{ id: 'm', at: minute(30), text: writing('it begins', 24) }];
   const p = await draw(of(turnsFrom([], '', words), true, 'loading'));
   await p.lay('chat', scrolls(60));
   await wait(1000);
@@ -164,11 +168,133 @@ test('a page opened while Claude writes, and they read further up in that before
   await p.lay('chat', { scrollTop: 100 } as never, false);
   await scrolled(p);
   const stood = stands(p, 'line 3');
-  await p.show(of(turnsFrom(before, '', words), true));
+  await p.show(of(turnsFrom(HISTORY, '', words), true));
   await scrolled(p);
   assert.deepEqual([stands(p, 'line 3'), p.text('chat-new')], [stood, null]);
   // What comes after it is new, and is led to.
-  await p.show(of(turnsFrom([...before, event(40, 'hook.Stop', { lastMessage: words[0].text, said: { id: 'm', at: at(30) } })], '', words), true));
+  await p.show(of(turnsFrom([...HISTORY, event(40, 'hook.Stop', { lastMessage: words[0].text, said: { id: 'm', at: minute(30) } })], '', words), true));
   assert.deepEqual([stands(p, 'line 3'), p.text('chat-new') !== null], [stood, true]);
+  await p.close();
+});
+
+test('they are part-way up in what Claude writes as it is done: «New» leads to its end, also once they went on up to its first line, and is gone as they read down to it', async () => {
+  const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, says: Turn = { kind: 'says', id: 10.001, at: '', text: writing('it begins', 12), live: true }, done: Turn = { kind: 'answer', id: 10.001, at: '', text: writing('it begins', 24), cut: false };
+  const wrong: string[] = [];
+  for (const then of ['press', 'go up', 'read down'] as const) {
+    const p = await draw(of([asked], true)), end = () => box(p).scrollHeight - 60, goes = async (top: number) => { await p.fire('chat', 'onWheel'); await p.lay('chat', { scrollTop: top } as never, false); await scrolled(p); };
+    await p.lay('chat', scrolls(60));
+    await wait(1000);
+    await p.show(of([asked, says], true));
+    await scrolled(p);
+    await goes(120);
+    assert.ok(stands(p, 'it begins') < 0 && end() - 120 > 80, 'between its first line and its end');
+    await p.show(of([asked, done], true));
+    assert.equal(box(p).scrollTop, 120, 'they are where they read');
+    if (then === 'read down') { await goes(end()); if (p.text('chat-new') !== null) wrong.push(then); await p.close(); continue; }
+    if (then === 'go up') await goes(0);
+    if (p.text('chat-new') === null) wrong.push(`${then}: gone`);
+    else { await p.tap('chat-new'); if (box(p).scrollTop !== end()) wrong.push(`${then}: to ${box(p).scrollTop}`); }
+    await p.close();
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('Claude wrote and was done under what they read, and they saw nothing of it: «New» leads to its first line, as to any answer', async () => {
+  const p = await draw(of([long(10), answer(11)], true)), says: Turn = { kind: 'says', id: 11.001, at: '', text: writing('it begins', 12), live: true };
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await scrolled(p);
+  await p.show(of([long(10), answer(11), says], true));
+  await p.show(of([long(10), answer(11), { kind: 'answer', id: 11.001, at: '', text: writing('it begins', 24), cut: false }], true));
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'it begins') >= 0 && stands(p, 'it begins') < 60, String(stands(p, 'it begins')));
+  await p.close();
+});
+
+test('they read down by hand into what Claude writes, past the first line «New» led to, and it is done: «New» leads to its end, not back up', async () => {
+  const p = await draw(of([long(10)], true)), says: Turn = { kind: 'says', id: 11.001, at: '', text: writing('it begins', 12), live: true };
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await scrolled(p);
+  await p.show(of([long(10), says], true));
+  const into = stands(p, 'it begins') + 100;
+  await p.lay('chat', { scrollTop: into } as never, false);
+  await scrolled(p);
+  assert.ok(stands(p, 'it begins') < 0 && p.text('chat-new') !== null, 'into it, and short of its end');
+  await p.show(of([long(10), { kind: 'answer', id: 11.001, at: '', text: writing('it begins', 24), cut: false }], true));
+  await p.tap('chat-new');
+  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
+  await p.close();
+});
+
+test('they are back up at the first line of what «New» led to, and an answer comes before their browser told the page of that: «New» stays, and leads to the answer', async () => {
+  const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, says: Turn = { kind: 'says', id: 10.001, at: '', text: writing('it begins', 12) };
+  const p = await draw(of([asked], true));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.show(of([asked, says], true));
+  await scrolled(p);
+  await p.fire('chat', 'onKeyDown');
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await p.show(of([asked, says, long(20)], true));
+  await scrolled(p);
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'answer 20') >= 0 && stands(p, 'answer 20') < 60, String(stands(p, 'answer 20')));
+  await p.close();
+});
+
+test('«New» leads to what Claude began to say before the history came, also once that is there', async () => {
+  const one = { id: 'm', at: minute(30), text: writing('it begins', 12) }, two = { id: 'n', at: minute(31), text: writing('and goes on', 12) };
+  const p = await draw(of(turnsFrom([], '', [one]), true, 'loading'));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 40 } as never, false);
+  await scrolled(p);
+  await p.show(of(turnsFrom([], '', [one, two]), true, 'loading'));
+  assert.notEqual(p.text('chat-new'), null);
+  await p.show(of(turnsFrom(HISTORY, '', [one, two]), true));
+  assert.notEqual(p.text('chat-new'), null, 'the history is there');
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'and goes on') >= 0 && stands(p, 'and goes on') < 60, String(stands(p, 'and goes on')));
+  await p.close();
+});
+
+test('behind the browser the history comes and Claude is done with what they had begun to read: uncovered, the line they read stands where it stood', async () => {
+  const words = [{ id: 'm', at: minute(30), text: writing('it begins', 24) }], before = turnsFrom([], '', words), done = [...HISTORY, event(40, 'hook.Stop', { lastMessage: words[0].text, said: { id: 'm', at: minute(30) } })];
+  const p = await draw(of(before, true, 'loading'));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 100 } as never, false);
+  await scrolled(p);
+  const stood = stands(p, 'line 3');
+  await p.show(of(before, false, 'loading'));
+  await p.show(of(turnsFrom(HISTORY, '', words), false));
+  await p.show(of(turnsFrom(done, '', words), false));
+  await p.show(of(turnsFrom(done, '', words), true));
+  assert.equal(stands(p, 'line 3'), stood);
+  await p.close();
+});
+
+test('the end of a step that was missed comes, and gives the sentence after it another number between lines that stay: «New» still leads to it', async () => {
+  const said = event(5, 'hook.MessageDisplay', { id: 'm', at: minute(4), text: writing('it begins', 12) }), first = [event(1, 'hook.UserPromptSubmit', { prompt: writing('go', 12) }), event(2, 'hook.PreToolUse', { tool: 'Read', input: 'a' })];
+  const all = [...first, said, event(9, 'hook.PreToolUse', { tool: 'Edit', input: 'b' })];
+  const p = await draw(of(turnsFrom(first), true)), late = [...all, event(3, 'hook.PostToolUse', { tool: 'Read' })];
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await scrolled(p);
+  await p.show(of(turnsFrom(all), true));
+  const [was, is] = [turnsFrom(all), turnsFrom(late)].map((t) => t.map((x) => x.id));
+  assert.deepEqual([was.length, was[0], was.at(-1), was[2] === is[2]], [is.length, is[0], is.at(-1), false], 'only a number in the middle is another');
+  await p.show(of(turnsFrom(late), true));
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'it begins') >= 0 && stands(p, 'it begins') < 60, String(stands(p, 'it begins')));
   await p.close();
 });

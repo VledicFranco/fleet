@@ -96,6 +96,32 @@ test('who is at the foot follows what is written; who reads further up stays, an
   await expect(page.getByTestId('chat-new')).toHaveCount(0);
 });
 
+test('who reads part-way up in what is written as it is done has «New» to its end, also from its first line', async ({ page }) => {
+  const s = await worker('half-way');
+  await open(page, s);
+  await prompt(s, 'write at length');
+  const chat = page.getByTestId('chat'), fresh = page.getByTestId('chat-new'), top = () => chat.evaluate((e) => Math.round(e.scrollTop)), end = () => chat.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
+  await expect(chat.getByText('Paragraph 40 of a long answer')).toBeInViewport();
+  await expect.poll(end).toBeLessThanOrEqual(2);
+  const foot = await top(), half = await chat.evaluate((e) => Math.round(e.clientHeight / 2));
+  await chat.hover();
+  await page.mouse.wheel(0, -half);
+  await expect.poll(top).toBe(foot - half);
+  goOn(s, 'long.go');
+  await expect(chat.getByText('Paragraph 40 of a long answer')).toHaveCount(2);
+  goOn(s, 'end.go');
+  await expect(page.getByTestId('chat-answer')).toContainText('The end.');
+  expect(await top(), 'the reader is left where they are').toBe(foot - half);
+  await expect(fresh).toBeVisible();
+  await page.mouse.wheel(0, -foot);
+  await expect.poll(top).toBe(0);
+  await expect(fresh, 'at its first line its end is still to be read').toBeVisible();
+  await fresh.click();
+  await expect(chat.getByText('The end.')).toBeInViewport();
+  await expect(fresh).toHaveCount(0);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`); // (a node has room for eight)
+});
+
 test('an answer that comes right behind a call, or after the end of its turn was told, stands once, below that call, also over the next prompt and a reload', async ({ page }) => {
   const s = await worker('crossed');
   await open(page, s);

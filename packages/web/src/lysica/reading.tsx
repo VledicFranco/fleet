@@ -81,6 +81,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const opens = (stage: HistoryLoad) => { const { answer, unread: { to, led } } = live.current; go(to ?? answer, true); owed.current = to; opening.current = !!hers && !led && (to === null || stage === 'loading'); };
   /** It stays at the reply the page put them at, where that is now. */
   const stays = (id: number, stage: HistoryLoad) => { go(id, true); if (stage !== 'loading' && live.current.unread.to !== null) opening.current = false; };
+  // (The sum: a missed step's end can give the sentence after it another number while the first and the last line keep theirs.)
   const key = [items.length, items[0]?.id, items.at(-1)?.id, items.at(-1)?.kind, items.reduce((n, i) => (i.of ? n + i.id : n), 0), history, mine, rest].join(' ');
   /** How far down the first line of the answer `id` is, or the end when that shows all of it. */
   const place = (id: number | null): number => {
@@ -194,11 +195,13 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     // Her first answer that is newer than all that was there: what comes in above is never gone to.
     const last = Math.max(0, ...(then?.ids ?? [])), now = came.find((i) => i.kind === 'her' && i.id > Math.max(last, oldest))?.id ?? null;
     const sends = mine > (then?.mine ?? shown.current);
+    /** What was being written and is done now: its end came just now. */
+    const done = items.filter((i) => i.kind === 'her' && then?.says.has(i.id));
     const drew = (height: number, view: number) => { was.current = { history: stage, ids: new Set(items.map((i) => i.id)), given: new Set(items.filter((i) => i.given).map((i) => i.id)), says: new Set(items.filter((i) => i.kind === 'says').map((i) => i.id)), of: new Map(items.flatMap((i) => (i.of ? [[i.of, i.id]] : []))), mine: Math.max(mine, then?.mine ?? 0), height, view }; };
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
       // (An answer that was seen being written only while it was not drawn is a new one too.)
-      const { ids } = away.current, answered = now !== null || items.some((i) => i.kind === 'her' && then?.says.has(i.id) && !ids.has(i.id));
+      const { ids } = away.current, answered = now !== null || done.some((i) => !ids.has(i.id));
       if (!then?.ids.size || answered || sends) away.current.news = true;
       if (answered || sends) away.current.sent = !answered;
       away.current.late ||= late;
@@ -218,7 +221,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const unseen = (i: ReadLine | undefined, top: number) => {
       const next = { to: i?.id ?? null, hers: i !== undefined && isHers(i), above: i !== undefined && isAbove(i, top) };
       // (A browser tells of a scroll a frame later: what they are back up at by now is seen, or it would stand for this one and be gone with that.)
-      setFresh((f) => (f && !reached(f, top) && first(f, next) ? f : next));
+      // (And what led up to the beginning of what is done now leads to its end from here on: they came from there, or went by it.)
+      setFresh((f) => (f && !reached(f, top) && !done.some((d) => d.id === f.to && isAbove(d, top)) && first(f, next) ? f : next));
     };
     if (sends || (then && came.some((i) => i.id > last) && stage !== 'loading' && then.history === stage)) opening.current = false;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
@@ -234,8 +238,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       if (untold.length) unseen(untold.find(isHers) ?? untold.find((i) => isAbove(i, top)), top);
     } else {
       if (held !== null) stays(held, stage);
-      // (what was being written is done: its end came just now, under whoever reads further up)
-      if (told.length || items.some((i) => i.kind === 'her' && then.says.has(i.id))) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
+      if (told.length || done.length) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
     }
     drew(b.scrollHeight, b.clientHeight);
   }, [key]);
