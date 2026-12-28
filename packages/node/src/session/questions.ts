@@ -123,6 +123,11 @@ export class Questions {
   private kept = false;
   /** How the turn goes on once nothing is asked, where a hook or an answer has said it. */
   private then: 'busy' | 'idle' | null = null;
+  /**
+   * A hook said that a turn began or goes on, and none since that it ended. The state can say `idle` all the same, by a screen without a spinner once nothing is asked any more: such a turn can work
+   * on, or wait at a question whose dialog never came. That somebody stopped it no hook tells.
+   */
+  turnOpen = false;
 
   private get waiting(): Question[] { return this.all.filter((q) => q.goneAt === null); }
   /** Those that are not asked any more, as far as they are kept in mind. */
@@ -159,6 +164,7 @@ export class Questions {
     if (o.turnEnded || (o.promptTaken && this.screen?.menu)) for (const q of this.all) q.ended = true;
     else if (o.promptTaken) for (const q of this.waiting) this.leave(q, now);
     if (o.turnEnded || o.promptTaken) this.then = o.turnEnded ? 'idle' : 'busy';
+    this.turnOpen = !o.turnEnded && (this.turnOpen || o.promptTaken || o.asked !== null || o.patch?.state === 'busy');
   }
 
   private ask(asked: Asked, given: Given): void {

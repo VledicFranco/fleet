@@ -62,7 +62,7 @@ export class Typing {
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
-    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), works: () => s.base().state !== 'idle', notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
+    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), works: () => s.base().state !== 'idle' || s.questions().turnOpen, notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
       wait: (until, ms) => s.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => s.event(kind, {}) });
   }
 

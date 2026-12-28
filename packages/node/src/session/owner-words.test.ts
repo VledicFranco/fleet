@@ -256,15 +256,15 @@ test('F12: whether an Enter of the owner\'s sent a prompt of hers is told by the
 });
 
 test('F12: an Esc of hers leaves words of hers that stand there hers only where it stops nothing: no turn, by its hooks and by its screen, and no prompt of hers that waits for its Enter', () => {
-  const W = BOX_HAS_WORDS, alone = ({ state = 'idle', busy = false, box = W, held = null }: { state?: string; busy?: boolean; box?: string | null; held?: string | null } = {}) => {
+  const W = BOX_HAS_WORDS, alone = ({ state = 'idle', open = false, busy = false, box = W, held = null }: { state?: string; open?: boolean; busy?: boolean; box?: string | null; held?: string | null } = {}) => {
     const h: Hers = new Hers({
-      questions: () => ({ screen: { busy } }), info: () => ({ state }), notes: { box: () => box, inShell: () => false, under: () => undefined, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
+      questions: () => ({ screen: { busy } }), info: () => ({ state }), works: () => state !== 'idle' || open, notes: { box: () => box, inShell: () => false, under: () => undefined, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
     } as unknown as HersSession);
     h.pasted(true);
     void h.type(KEYS.esc);
     return h.alone;
   };
-  assert.deepEqual([alone(), alone({ state: 'busy' }), alone({ busy: true }), alone({ held: 'on its way' }), alone({ box: null })], [true, false, false, false, false]);
+  assert.deepEqual([alone(), alone({ state: 'busy' }), alone({ open: true }), alone({ busy: true }), alone({ held: 'on its way' }), alone({ box: null })], [true, false, false, false, false, false]);
   assert.equal(alone({ box: BOX_NOT_DRAWN }), true, 'at a dialog it is the no, and changes nothing in the box');
 });
 

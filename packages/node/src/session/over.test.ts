@@ -278,6 +278,48 @@ test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is
   }
 });
 
+test('nor where it is told to be at rest by its screen alone: a turn that no hook ended can still wait at a permission whose dialog never came, or work with its spinner off the screen, however long ago that was; once a hook ended it, or another claude runs, their Enter goes in', async (t) => {
+  const escs: Array<(w: Typed) => unknown> = [(w) => w.s.hers.type(KEYS.esc), (w) => w.s.interrupt(), (w) => w.s.write(KEYS.esc, { human: true })];
+  const nothing = () => {}, begins = (w: Typed) => w.hook('UserPromptSubmit', { prompt: 'an earlier one' }), waits = (w: Typed) => w.hook('PermissionRequest', bash('ls'));
+  const answered = async (w: Typed) => { begins(w); waits(w); await draws(w, runs('ls')); w.s.write('1', { human: true }); await read(w); await sleep(3000); };
+  const another = async (w: Typed) => { begins(w); waits(w); await w.s.stop(); w.s.start(true); w.hook('SessionStart'); await draws(w, BOX); };
+  const turns: Array<[string, before: (w: Typed) => unknown, under: (w: Typed) => unknown, open: boolean]> = [
+    ['at a permission, a while later', begins, waits, true], ['at one that alone told of the turn', nothing, waits, true], ['at what the owner allowed in the terminal', answered, nothing, true],
+    ['ended beside the permission', begins, (w) => { waits(w); w.hook('Stop'); }, false], ['ended', (w) => { begins(w); w.hook('Stop'); }, nothing, false], ['of a claude that is gone', another, nothing, false],
+  ];
+  for (const only of [{ hers: true }, { alone: true }]) for (const [i, esc] of escs.entries()) for (const [turn, before, under, open] of turns) {
+    const w = typed(t), what = `${i}, ${JSON.stringify(only)}, ${turn}`;
+    await before(w);
+    assert.deepEqual(await meets(w, holds(TASK, OVER), only), { accepted: false, queued: true }, what);
+    await under(w);
+    await sleep(10_000);
+    assert.deepEqual([w.s.lastClass?.busy, w.s.base.state, w.s.info.state], [false, 'idle', 'gate'], what);
+    await esc(w);
+    await draws(w, holds(open ? `fix the tests ${TASK}` : TASK));
+    await sleep(10_000);
+    assert.equal(w.enters(), open ? 0 : 1, what);
+    assert.match(String(unsent(w)), open ? /^somebody typed into its prompt box before/ : /^$/, what);
+  }
+});
+
+test('nor does an Esc of the supervisor\'s behind keys of hers in the box leave what stands there hers while no hook ended the turn: it can bring an earlier message back in front of them', async (t) => {
+  for (const ended of [false, true]) {
+    const w = typed(t);
+    await draws(w, BOX);
+    w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
+    await w.s.hers.type('/mod');
+    await draws(w, holds('/mod'));
+    w.hook('PermissionRequest', bash('ls'));
+    if (ended) w.hook('Stop');
+    await sleep(10_000);
+    assert.deepEqual([w.s.lastClass?.busy, w.s.info.state], [false, 'idle']);
+    await w.s.hers.type(KEYS.esc);
+    await draws(w, holds(ended ? '/mod' : 'fix the tests /mod'));
+    assert.match(String(await settle(w.s.hers.type(`el${KEYS.enter}`))), ended ? /^undefined$/ : /^It has words in its prompt box that are not part of this/);
+    assert.deepEqual(w.written, ['/mod', KEYS.esc, ...(ended ? [`el${KEYS.enter}`] : [])]);
+  }
+});
+
 test('no answer to a permission goes to it: one whose dialog it proves gone is over, and one whose dialog did not come yet types nothing', async (t) => {
   const w = typed(t);
   await draws(w, BOX);
