@@ -240,3 +240,9 @@ test('a long answer does not become shorter as its turn ends: until its session 
   const answer = (s: object, w = words) => { const t = withWhole(turnsFrom(end, '', w), s, w).at(-1)!; return t.kind === 'answer' ? [t.text.length, t.cut] : null; };
   assert.deepEqual([answer({}), answer({ lastMessage: 'an older one' }), answer({ lastMessage: `${text}end` }), answer({}, [])], [[6000, false], [6000, false], [6003, false], [4000, true]]);
 });
+
+test('an end of a turn that its computer told twice, as after it died between telling and forgetting, gives one answer', () => {
+  const said = { lastMessage: 'Done.', said: { id: 'm', at: iso(3000) } }, all = [on(0, told('go')), on(3100, ev('hook.Stop', said)), on(3100, ev('hook.Stop', said))], turns = turnsFrom(all);
+  assert.deepEqual(row(turns), ['told: go', 'answer: Done.']);
+  assert.equal(turns[1].id, turnsFrom(all.slice(0, 2))[1].id, 'the one that stood there');
+});

@@ -90,6 +90,8 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
     while (k >= 0 && !(isHook(all[k]) && (all[k].kind === 'hook.UserPromptSubmit' || all[k].at < turn.at))) k--;
     out.push({ place: k + 1, turn: { ...turn, id: k >= 0 ? all[k].id : turn.id } });
   };
+  /** Messages that have their answer: a computer that died between telling of one and forgetting it tells it again, as another event. */
+  const answered = new Set<string>();
   all.forEach((e, i) => {
     const d = e.data ?? {}, said = d.said as { id?: unknown; at?: unknown } | undefined, text = str(d.text);
     if (e.kind === WORDS_KEPT && text.trim()) {
@@ -98,7 +100,10 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
       put(i, { kind: 'says', id: e.id, at, of: str(d.id), text: whole?.text ?? text, ...(d.cut === true && (!whole || whole.cut) && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true }), ...(d.last === true && { last: true as const }) });
     } else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) {
       const answer = { kind: 'answer' as const, id: e.id, at: e.at, text: str(d.lastMessage), cut: str(d.lastMessage).length >= REPLY_CAP };
-      if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of: str(said?.id) }); else out.push({ place: i, turn: answer });
+      const of = str(said?.id);
+      if (of && answered.has(of)) return;
+      answered.add(of);
+      if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of }); else out.push({ place: i, turn: answer });
     }
   });
   for (const w of words) {
