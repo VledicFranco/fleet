@@ -200,6 +200,18 @@ test('a sentence that was filed again at an earlier place, as its computer then 
   }
 });
 
+test('a sentence whose computer put it elsewhere and filed it there, while this page had no link to the hub, stands there: what the page still has of it from before says nothing against that', () => {
+  const long = 'word '.repeat(1800), all = [on(0, told('go')), on(1600, pre('Read')), on(1700, post('Read'))], done = on(3000, stop('Done.'));
+  for (const [text, more] of [['I look.', {}], [long, { cut: true }]] as const) {
+    const filed = [...all, on(1701, kept(1500, 'a', text.slice(0, 4000), more))], before = { ...live(2000, 'a', text), before: true as const };
+    assert.deepEqual(row(turnsFrom(filed, '', [before])), ['told: go', `says: ${text}`, 'Read']);
+    assert.deepEqual(row(turnsFrom([...filed, done], '', [before])), ['told: go', `says: ${text}`, 'Read', 'answer: Done.']);
+    // Not filed yet, or said again since: it is written now, where it was said last.
+    assert.deepEqual(row(turnsFrom(all, '', [before])), ['told: go', 'Read', `says now: ${text}`]);
+    assert.deepEqual(row(turnsFrom(filed, '', [live(2000, 'a', text)])), ['told: go', 'Read', `says now: ${text}`]);
+  }
+});
+
 test('an answer that was filed as a sentence before a call stands once, after that call', () => {
   const all = [on(0, told('go')), on(1000, pre('Read')), on(1020, post('Read')), on(1100, kept(1000, 'a', 'Done.')), on(1105, ev('hook.Stop', { lastMessage: 'Done.', said: { id: 'a', at: iso(1100) } }))];
   for (const words of [[], [live(1000, 'a', 'Done.')]]) assert.deepEqual(row(turnsFrom(all, '', words)), ['told: go', 'Read', 'answer: Done.']);

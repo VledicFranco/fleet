@@ -38,3 +38,20 @@ test('only the session whose words came is told as changed; what comes again aft
   c.clear();
   assert.deepEqual(texts('a'), []);
 });
+
+test('the link was cut and is back: what the page had of words stands, marked as from before until the hub says them again, whole or as they go on', () => {
+  const c = new WordsChannel(), marks = () => c.of('a').map((w) => [w.id, w.text, w.before === true]);
+  const says = (id: string, from: number, text: string) => ({ id, at: '', from, text }), back = { t: 'fleet', sessions: [{ id: 'a' }] } as unknown as HubToBrowser;
+  c.heard({ t: 'words', said: [{ sessionId: 'a', said: [says('m', 0, 'One.'), says('n', 0, 'Two.'), says('o', 0, 'Three.')] }] });
+  assert.deepEqual(marks().map((m) => m[2]), [false, false, false]);
+  c.heard(back);
+  assert.deepEqual(marks(), [['m', 'One.', true], ['n', 'Two.', true], ['o', 'Three.', true]]);
+  c.heard({ t: 'words', said: [{ sessionId: 'a', said: [says('n', 0, 'Two and')] }] });
+  c.heard({ t: 'words', said: [{ sessionId: 'a', said: [says('o', 6, ' On.')] }] });
+  assert.deepEqual(marks(), [['m', 'One.', true], ['n', 'Two and', false], ['o', 'Three. On.', false]]);
+  let news = 0;
+  c.subscribe(() => { news++; });
+  c.heard({ t: 'fleet', sessions: [{ id: 'a' }, { id: 'b' }] } as unknown as HubToBrowser);
+  c.heard(back);
+  assert.equal(news, 1, 'a second time nothing of it is another');
+});

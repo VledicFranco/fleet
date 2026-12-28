@@ -4,6 +4,7 @@
 // ended, nobody can tell them apart, and this never guesses. Pure.
 import type { FleetEvent, Reported, Words, WordsMarks } from '@fleet/protocol';
 import { CHOOSES, endsWords, reportIn, reportOf, spelledOut, withoutPictures, WORDS_KEPT } from '@fleet/protocol/browser';
+import type { WordsHere } from '../data/index.ts';
 import { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from '../lysica/index.ts';
 
 /**
@@ -70,14 +71,15 @@ interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' 
  * It has another where the page hears only later of a hook before it (its history comes after what is written now), or where the node puts it elsewhere, once it knows which calls were
  * one message: `of`, the message it is, says that it is the same line.
  */
-function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
+function placed(all: readonly FleetEvent[], words: readonly WordsHere[]): Placed[] {
   const out: Placed[] = [], taken = new Map<number, number>();
   // One that went on after it was filed, under a prompt that was taken in the middle of it, is filed again, whole; one that turned out to be the answer is that alone.
   const kept = new Map<unknown, FleetEvent>(), answers = new Set(all.filter((e) => e.kind === 'hook.Stop').map((e) => (e.data?.said as { id?: unknown } | undefined)?.id));
   // (Or filed again at an earlier place, once its computer knew that: only what is later than all of these went on.)
   const latest = new Map<unknown, string>(), keptAt = (e: FleetEvent) => str(e.data?.at) || e.at;
   for (const e of all) if (e.kind === WORDS_KEPT) { const id = e.data?.id, at = latest.get(id) ?? ''; kept.set(id, e); latest.set(id, keptAt(e) > at ? keptAt(e) : at); }
-  const goesOn = (w: Words) => w.at > (latest.get(w.id) ?? '');
+  // (What the page has from before its link was cut says nothing against one that was filed: its computer may have put it at an earlier place meanwhile.)
+  const goesOn = (w: WordsHere) => w.at > (latest.get(w.id) ?? '') && !(w.before && latest.has(w.id));
   const put = (from: number, turn: Placed['turn']) => {
     let k = from - 1;
     while (k >= 0 && !(isHook(all[k]) && (all[k].kind === 'hook.UserPromptSubmit' || all[k].at < turn.at))) k--;
@@ -115,7 +117,7 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
 }
 
 /** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
-export function turnsFrom(events: readonly FleetEvent[], cwd = '', words: readonly Words[] = []): Turn[] {
+export function turnsFrom(events: readonly FleetEvent[], cwd = '', words: readonly WordsHere[] = []): Turn[] {
   const out: Turn[] = [], all = [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => a.id - b.id), said = placed(all, words);
   let under = new Map<string, Under>();
   /** What takes back a no that the session's computer then refused, by the event that recorded it. */
