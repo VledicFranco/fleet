@@ -24,11 +24,14 @@ test('a copy taken while another process writes opens, with every transaction wh
   fs.mkdirSync(data);
   const writer = spawn(process.execPath, ['--input-type=module', '-e', `
     import { DatabaseSync } from 'node:sqlite';
-    const db = new DatabaseSync(process.argv[1]), text = 'x'.repeat(3000);
+    const db = new DatabaseSync(process.argv[1]), text = 'x'.repeat(3000), pause = new Int32Array(new SharedArrayBuffer(4));
     db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE one (n INTEGER PRIMARY KEY, t TEXT); CREATE TABLE two (n INTEGER PRIMARY KEY, t TEXT)');
     for (let n = 1; ; n++) {
       db.exec('BEGIN IMMEDIATE'); db.prepare('INSERT INTO one VALUES (?, ?)').run(n, text); db.prepare('INSERT INTO two VALUES (?, ?)').run(n, text); db.exec('COMMIT');
       if (n === 20) console.log('writing');
+      // At full speed at first; then with a pause, or on a slow computer it writes faster than it is copied, each copy takes
+      // longer than the one before, and it fills the memory of every container beside it.
+      if (n > 5000) Atomics.wait(pause, 0, 0, 2);
     }`, file], { stdio: ['ignore', 'pipe', 'ignore'] });
   try {
     await once(writer.stdout, 'data');
