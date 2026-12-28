@@ -3,7 +3,7 @@
 // of a long prompt or answer the beginning. A hook names the tool that ended, not which call of it: where several of one tool were under way together, or one never said that it
 // ended, nobody can tell them apart, and this never guesses. Pure.
 import type { FleetEvent, Reported, Words, WordsMarks } from '@fleet/protocol';
-import { CHOOSES, reportIn, reportOf, spelledOut, withoutPictures, WORDS_KEPT } from '@fleet/protocol/browser';
+import { CHOOSES, endsWords, reportIn, reportOf, spelledOut, withoutPictures, WORDS_KEPT } from '@fleet/protocol/browser';
 import { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from '../lysica/index.ts';
 
 /**
@@ -60,9 +60,6 @@ type At = Pick<Steps, 'id' | 'at'>;
 interface Under { calls: Step[]; ended: number }
 const isOpen = (c: Step): boolean => c.state === 'open' || c.state === 'maybe';
 
-/** What ends the turn that words belong to: they are its answer then, or filed. */
-const OVER: ReadonlySet<string> = new Set(['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']);
-const isOver = (e: FleetEvent): boolean => OVER.has(e.kind) && e.data?.aside !== true;
 const isHook = (e: FleetEvent): boolean => e.kind.startsWith('hook.') && e.kind !== WORDS_KEPT;
 /** What stands before the event at `place`, right behind the hook before it: Claude's words, or an answer that came with them. */
 interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' }> }
@@ -104,7 +101,7 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   });
   for (const w of words) {
     const { id, at, text, cut, lost, stopped } = w;
-    if (!goesOn(w) || answers.has(id) || all.some((e) => isOver(e) && e.at >= at)) continue;
+    if (!goesOn(w) || answers.has(id) || all.some((e) => endsWords(e) && e.at >= at)) continue;
     put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, of: id, text, live: true, ...(cut && { cut }), ...(lost && { lost }), ...(stopped && { stopped }) });
   }
   // Those between the same two hooks stand in the order they were said, and have a number each.

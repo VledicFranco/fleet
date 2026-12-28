@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import type { FleetEvent, HubToBrowser, SessionInfo } from '@fleet/protocol';
 import { LiveWords } from './words.ts';
 
-const ENDS = ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited'];
+const ENDS = ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited', 'session.start.failed'];
 
 function bench() {
   const bus = new EventEmitter(), sent: HubToBrowser[] = [];

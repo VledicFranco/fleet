@@ -2,10 +2,8 @@
 // there is, then what comes of it. A message goes from here once it is filed as an event, and all of a session's once its turn ends (not one of another conversation of its claude, `aside`): the Stop event brings the answer. The
 // supervisor is given none of it (api/common.ts, `eventsFor`), and memory, tasks and the digest read neither this nor its events.
 import type { EventEmitter } from 'node:events';
-import { WORDS_KEPT, withMore, type FleetEvent, type HubToBrowser, type SessionInfo, type Words } from '@fleet/protocol';
+import { endsWords, WORDS_KEPT, withMore, type FleetEvent, type HubToBrowser, type SessionInfo, type Words } from '@fleet/protocol';
 import type { FromNode } from './intake.ts';
-
-const OVER: ReadonlySet<string> = new Set(['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']);
 
 export interface WordsHub {
   readonly bus: EventEmitter;
@@ -44,7 +42,7 @@ export class LiveWords {
   private heard(e: FleetEvent): void {
     const had = e.sessionId ? this.said.get(e.sessionId) : undefined;
     if (!had || !this.tellsOf(e.nodeId ?? '', e.sessionId)) return;
-    const left = OVER.has(e.kind) && e.data.aside !== true ? [] : e.kind === WORDS_KEPT ? had.filter((w) => w.id !== e.data.id) : had;
+    const left = endsWords(e) ? [] : e.kind === WORDS_KEPT ? had.filter((w) => w.id !== e.data.id) : had;
     if (left.length) this.said.set(e.sessionId!, left); else this.said.delete(e.sessionId!);
   }
 }

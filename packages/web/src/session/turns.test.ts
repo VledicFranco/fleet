@@ -180,7 +180,7 @@ test('what is written now stands at its place, and keeps its id once it is filed
 
 test('words of a turn that is over are not said now; those of one that was stopped stand, and say so, over the next prompt', () => {
   const w = live(1000, 'a', 'I began');
-  for (const end of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited']) assert.equal(turnsFrom([on(0, told('go')), on(2000, ev(end))], '', [w]).some((t) => t.kind === 'says'), false, end);
+  for (const end of ['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited', 'session.start.failed']) assert.equal(turnsFrom([on(0, told('go')), on(2000, ev(end))], '', [w]).some((t) => t.kind === 'says'), false, end);
   assert.deepEqual(row(turnsFrom([on(0, told('go'))], '', [w])), ['told: go', 'says now: I began']);
   const turns = turnsFrom([on(0, told('go')), on(9000, kept(1000, 'a', 'I began', { stopped: true })), on(9001, told('on'))]);
   assert.deepEqual(row(turns), ['told: go', 'says: I began', 'told: on']);

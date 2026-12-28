@@ -8,6 +8,13 @@ export const WORDS_AT_ONCE = 8;
 /** The event a message between two steps is kept as: `{id, at, text, cut?, lost?, stopped?, last?}` (docs/spec.md, «Claude's words»). */
 export const WORDS_KEPT = 'hook.MessageDisplay';
 
+const ENDS: ReadonlySet<string> = new Set(['hook.Stop', 'hook.StopFailure', 'hook.UserPromptSubmit', 'session.started', 'session.exited', 'session.start.failed']);
+/**
+ * Whether an event ends the turn that a session's words belong to: they are its answer then, or filed, or gone with their claude (one that was killed with its computer's Fleet, and
+ * whose session cannot start again, tells no other end than that). Not one of another conversation of the same claude (`aside`).
+ */
+export const endsWords = (e: { kind: string; data?: Record<string, unknown> }): boolean => ENDS.has(e.kind) && e.data?.aside !== true;
+
 /** What is known of a message beside its words. */
 export interface WordsMarks {
   /** Longer than Fleet takes: its beginning. */
