@@ -73,9 +73,7 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
       await page.setViewportSize({ width, height });
       await expect.poll(() => apart(page), { message: `the count, the button and her conversation at ${at}` }).toEqual([true, true, true, true]);
       if (says) {
-        // Her words over her line: whole lines, three at most, and at least as much of the map as they take stays over them. The tray that was folded at the
-        // size before lay over her conversation, which is in sight again with the page's next frame.
-        await expect.poll(async () => (await said(page)).seen, { message: `her words in sight at ${at}` }).toBe(true);
+        // Her words over her line: whole lines, three at most, and at least as much of the map as they take stays over them.
         const hers = await said(page), top = (await page.getByTestId('chat-pane').boundingBox())!.y;
         expect([hers.seen, hers.lines >= 1 && hers.lines < 3.6], `her words at ${at}: ${hers.lines} lines, ${hers.at}`).toEqual([true, true]);
         expect(top, `the map over her words at ${at}`).toBeGreaterThanOrEqual(height * .45);
@@ -124,6 +122,35 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
     await toggle.tap();
   }
   await answered();
+});
+
+test('as the opened tray folds, or what waits in it is answered, her conversation is there again in the same drawing: the foot of a phone\'s page is never drawn empty', async ({ browser }) => {
+  const { page, tray, toggle, refused } = await low(browser), pane = page.getByTestId('chat-pane');
+  // Looked at as each change of the page is made, before it is drawn: the opened tray lies there, or her conversation stands there.
+  await page.evaluate(() => {
+    const w = window as unknown as { __neither: string[] };
+    w.__neither = [];
+    new MutationObserver(() => {
+      const open = !!document.querySelector('.tray.open'), covered = document.querySelector('[data-testid="chat-pane"]')!.hasAttribute('data-covered');
+      if (open !== covered) w.__neither.push(open ? 'both' : 'neither');
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-covered'] });
+  });
+  const wrong = () => page.evaluate(() => (window as unknown as { __neither: string[] }).__neither.splice(0));
+  for (const [width, height] of [[412, 400], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await toggle.tap();
+    await expect(pane, `under the opened tray at ${width}x${height}`).toBeHidden();
+    await toggle.tap();
+    await expect(pane, `the tray folded at ${width}x${height}`).toBeVisible();
+    expect(await wrong(), `at ${width}x${height}`).toEqual([]);
+  }
+  await toggle.tap();
+  await expect(pane).toBeHidden();
+  await refused();
+  await expect(tray).toHaveCount(0);
+  await expect(pane).toBeVisible();
+  expect(await wrong(), 'as the last that waits is answered').toEqual([]);
+  await page.context().close();
 });
 
 test('in such a window what the owner is writing to her can be read as they write it, with the talk button and Send beside or under it, and her words over it can be closed, also when nothing waits', async ({ browser }) => {

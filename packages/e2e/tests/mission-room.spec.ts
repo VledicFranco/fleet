@@ -81,7 +81,8 @@ test.describe('the first steps', () => {
         await page.setViewportSize({ width: 360, height: 520 });
         await expect.poll(async () => (await found()).full, { message: 'the step fills what it may have' }).toBe(true);
         await page.locator('.mission-setup').evaluate((e) => { e.scrollTop = e.scrollHeight; });
-        expect((await found()).clear, 'from the step that scrolls to where her line is found').toBeGreaterThanOrEqual(0);
+        // The page may hear of both windows in one frame, this one and the narrower before it, where her words take a line more: until then the step goes on 16 px too far down.
+        await expect.poll(async () => (await found()).clear, { message: 'from the step that scrolls to where her line is found' }).toBeGreaterThanOrEqual(0);
         await page.locator('.mission-setup').evaluate((e) => { e.scrollTop = 0; });
         expect(await reached(page, 'persona-make'), 'the last button, at the step\'s foot').toBe(true);
       }

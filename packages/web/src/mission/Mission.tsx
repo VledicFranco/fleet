@@ -148,7 +148,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const open = sheets ? sheetOpen : trayOpen;
   // The sheet folds as the tray empties: the next question never comes opened over her line, where it would shut what the owner is saying to her.
   useEffect(() => { if (!asking) setSheetOpen(false); }, [asking]);
-  useEffect(() => { onTray?.(tray && open); }, [tray && open]);
+  // Told before anything is drawn: her conversation is there again in the same drawing as the tray folds, never a frame later with nothing at the page's foot.
+  useLayoutEffect(() => { onTray?.(tray && open); }, [tray && open]);
   useEffect(() => () => onTray?.(false), []);
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
