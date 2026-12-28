@@ -304,20 +304,23 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await expect.poll(() => hers(page), { message: 'with the note gone they are back' }).toBe('1 of her lines');
   // Answered, the card stays its 0.9 s, off and in its place: the news waits as long, for it would move that card under the finger. At each frame from
-  // here on: where the first answer stands, whether her words are there and whether the news is.
+  // here on: where the first answer stands, whether her words are there, whether the news is, and that the card is answered, with the mark on what was tapped.
+  // The film says all of it: what lives 0.9 s is over before a slow computer's test looks for it.
   await page.waitForTimeout(500);
   await page.evaluate(() => {
     const film: string[] = [], there = (what: string) => (document.querySelector<HTMLElement>(what)?.offsetHeight ?? 0) > 0;
-    const shoot = () => { const b = document.querySelector('.tray-sheet .decision-card .decision-options .btn'); if (b) film.push(`${Math.round(b.getBoundingClientRect().top)} ${there('[data-testid="lys-said"]')} ${there('[data-testid="new-release"]')}`); requestAnimationFrame(shoot); };
+    const shoot = () => {
+      const b = document.querySelector('.tray-sheet .decision-card .decision-options .btn'), gone = b?.closest('.decision-card.gone');
+      if (b) film.push(`${Math.round(b.getBoundingClientRect().top)} ${there('[data-testid="lys-said"]')} ${there('[data-testid="new-release"]')}${gone ? ` answered, ${gone.querySelector('[data-testid="card-option-wait"] svg') ? 'marked' : 'no mark'}` : ''}`);
+      requestAnimationFrame(shoot);
+    };
     Object.assign(window, { film });
     shoot();
   });
   const stood = Math.round((await shown.locator('.decision-options .btn').first().boundingBox())!.y);
   await shown.getByTestId('card-option-wait').tap();
-  await expect(page.locator('.tray-sheet .decision-card.gone'), 'it stays a moment').toBeVisible();
-  await expect(page.locator('.tray-sheet .decision-card.gone').getByTestId('card-option-wait').locator('svg'), 'with a mark on the answer that was given').toBeVisible();
   await expect(news, 'answered and gone: it is said again').toBeVisible();
-  expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there: its first answer, her words, and no news').toEqual([`${stood} true false`]);
+  expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there, then a moment answered: its first answer, her words, and no news').toEqual([`${stood} true false`, `${stood} true false answered, marked`]);
   expect((await card(made.id)).state).toBe('answered');
   await page.context().close();
 });
