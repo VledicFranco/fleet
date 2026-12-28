@@ -148,8 +148,10 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   const send = useCallback((text: string) => void sayNow.current(text).catch((e) => ui.toast('err', ...notReached(e, false))), [ui]);
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
-  const [stands, setStands] = useState<Stands>({ keys: '', asks: null }), talk = useRef<HTMLElement>(null);
+  const [stands, setStands] = useState<Stands>({ keys: '', asks: null }), talk = useRef<HTMLElement>(null), page = useRef<HTMLDivElement>(null);
   const given = useInSight(talk, asks ? stands.keys : '');
+  // Under the canvas a question of hers stands over the conversation, and where that is low both scroll as one page (pane.css): what leads to her words, or to the owner's own, leads past it.
+  useLayoutEffect(() => { if (!alone && over.led && page.current) page.current.scrollTop = page.current.scrollHeight; }, [alone]);
   const wishes = useWorkerWishes(), waits = wishes.page?.offers.length ?? 0;
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
@@ -179,7 +181,7 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   );
 
   return (
-    <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" data-tab={tab} onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
+    <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} ref={page} data-testid="lysica-view" data-tab={tab} onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
       {asks && <AskedHere session={sid} one beside={beside} onStands={setStands} onAnswer={given} />}
       {/* All that is under what she asks: as one only where the conversation scrolls as one under it, and is then as high as the pane (pane.css). */}
       <div className="lys-rest">

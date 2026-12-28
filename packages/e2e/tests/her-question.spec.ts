@@ -392,3 +392,28 @@ for (const [width, height] of [[1280, 720], [1024, 600]] as const) {
     await page.context().close();
   });
 }
+
+for (const [width, height, drives] of [[390, 664, false], [390, 844, true]] as const) {
+  test(`what she said over her line leads to these words on a phone where a question of hers stands over the conversation: at ${width}x${height}${drives ? ', under «Stop driving»' : ''} they are in sight, the question is a swipe above and named in her state; who comes to her address otherwise is at the question`, async ({ browser }) => {
+    const { page, here, line } = await herPage(browser, width, height), asked = `Is the shop green?\nAnd the garden, at ${width}x${height}?`;
+    await fleet.ok('POST', '/api/lysica/drive', { drive: drives });
+    await table(1);
+    await expect.poll(() => herQuestion(page), { message: 'at her address, by itself' }).toMatchObject({ beginning: true, scrolled: 0 });
+    await page.goto(`${fleet.url}/#/`);
+    await line.fill(asked);
+    await page.getByTestId('lys-send').tap();
+    await expect(page.getByTestId('lys-said')).toContainText(asked.split('\n')[1]!, { timeout: 60_000 });
+    await page.waitForTimeout(500); // they moved her line, and take no tap for so long (kit/moved.ts)
+    await page.getByTestId('lys-said').locator('.lys-said-text').tap();
+    await expect(page).toHaveURL(/#\/lysica$/);
+    await expect(here).toContainText('Book the table');
+    await expect(page.getByTestId('lys-her').last(), 'what she said').toBeInViewport({ ratio: 1 });
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('lys-status'), 'her state names the question').toHaveText(/^Asks you: Book the table/);
+    await expect(page.getByTestId('lys-status')).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`her-words-under-her-question-${width}x${height}.png`), animations: 'disabled' });
+    for (const c of (await fleet.ok<{ cards: DecisionCard[] }>('GET', '/api/cards')).cards) if (c.state === 'open') await answered(c);
+    await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+    await page.context().close();
+  });
+}

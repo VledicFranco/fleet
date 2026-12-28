@@ -73,6 +73,18 @@ test('A-25 AC-6: the mark leads to the answer it tells of, with an older sentenc
   await p.close();
 });
 
+test('her words over the line lead past a question of hers that stands over the conversation, where both scroll as one page (pane.css); who opens it with nothing pressed is at the question', async () => {
+  for (const pressed of [true, false]) {
+    fresh();
+    const p = await phone(), page = p.node('lysica-view') as unknown as { scrollTop: number };
+    await p.lay('lysica-view', { clientHeight: 500, scrollHeight: 960, scrollTop: 0 } as never, false);
+    if (pressed) await presses(p, 'lys-said');
+    await opens(p);
+    assert.equal(page.scrollTop, pressed ? 460 : 0, pressed ? 'at its end, where the conversation is' : 'at its beginning, where the question is');
+    await p.close();
+  }
+});
+
 test('words of the owner\'s that she read inside a note of Fleet\'s are at the end of the conversation, where they are sent as theirs: the row that says so over her line leads there, also with a reply unread', async () => {
   const p = await phone();
   await p.fire('lys-input', 'onChange', { target: { value: 'go on' } });
