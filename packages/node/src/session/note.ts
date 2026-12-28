@@ -73,9 +73,10 @@ export class NoteGuard {
    * sends by itself is none. */
   inputAt = 0;
   /**
-   * When one that can write or change words there was, on words of Fleet's on their way in, while the prompt box, that under a question of Claude Code's own
-   * too, was drawn without any: what it shows since can be that person's alone.
+   * When one that can write or change words there was (an Enter or an Esc writes none); and when one was, on words of Fleet's on their way in, while the prompt
+   * box, that under a question of Claude Code's own too, was drawn without any: what it shows since can be that person's alone.
    */
+  wroteAt = -Infinity;
   private blankAt = -Infinity;
   /** The words of the note last pasted, until it is seen in a prompt taken or seen nowhere any more (`noteOut`); null when none is out. */
   private out: string | null = null;
@@ -90,7 +91,9 @@ export class NoteGuard {
     this.keysAt = Date.now();
     if (!typed) return;
     this.inputAt = this.keysAt;
-    if (this.typing && typed !== KEYS.enter && typed !== KEYS.esc && (this.boxWithout() || this.underWithout())) this.blankAt = this.keysAt;
+    if (typed === KEYS.enter || typed === KEYS.esc) return;
+    this.wroteAt = this.keysAt;
+    if (this.typing && (this.boxWithout() || this.underWithout())) this.blankAt = this.keysAt;
   }
 
   /** Whether what the prompt box shows need not be words pasted at `pastedAt`: somebody typed there since, as it was drawn without any. */
