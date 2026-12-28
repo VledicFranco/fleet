@@ -5,13 +5,14 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
-import { answerWaits, askedBy, closePanel, navigate, sessionPath, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
+import { useTasksDrawn } from './ended.ts';
 import { useMoves, usePageShown } from './moves.ts';
 import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
@@ -37,7 +38,6 @@ export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out
  *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. */
 export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, onLacks, onTray }, ref) {
   const fleet = useFleet();
-  const tasks = useActiveTasks();
   const lost = useLost();
   useTick(30_000);
   const low = useMedia('(max-height: 480px) and (min-aspect-ratio: 1/1)');
@@ -79,16 +79,17 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const [far, setFar] = useState(false);
   const shown = usePageShown(), seen = shown && !hidden && !dialog && !far;
   const moves = useMoves(sessions, seen);
+  const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
+  const { tasks, look } = useTasksDrawn(tidied, shown);
   const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
   const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);
   const herAccount = useMemo(() => live.her && onAccount(live.her, accounts, moves, nodes), [live.her, accounts, moves, nodes]);
 
   // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
   // (a page opened over the canvas, another tab) or ask for everything again.
-  const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { if (cover !== 'none') tidy(); }, [cover]);
   useEffect(() => { if (!shown) tidy(); }, [shown]);
-  const memory = useMemo<Record<Shape, Memory>>(() => ({ wide: new Map(), tall: new Map(), low: new Map() }), [tidied]);
+  const memory = useMemo<Record<Shape, Memory>>(() => ({ wide: new Map(), tall: new Map(), low: new Map() }), [tidied, look]);
   const { origins, arranged, place, reset } = usePlaces(shape, zones);
   const placed = useMemo(() => arrange(zones, shape, memory[shape], origins), [zones, shape, origins, memory]);
 
@@ -132,7 +133,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const [asked, setAsked] = useState<string | null>(null);
   const openTask = useCallback((t: TaskInfo) => {
     const d = inTray.find((x) => x.taskId === t.id);
-    if (!d) { navigate(t.sessionId && sessions.some((s) => s.id === t.sessionId) ? sessionPath(t.sessionId) : '/list'); return; }
+    if (!d) { navigate(t.sessionId && sessions.some((s) => s.id === t.sessionId) ? sessionPath(t.sessionId) : taskPath(t.id)); return; }
     if (cover !== 'none') closePanel();
     (sheets ? setSheetOpen : setTrayOpen)(true);
     setAsked(d.key);
@@ -148,8 +149,10 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const open = sheets ? sheetOpen : trayOpen;
   // The sheet folds as the tray empties: the next question never comes opened over her line, where it would shut what the owner is saying to her.
   useEffect(() => { if (!asking) setSheetOpen(false); }, [asking]);
-  // Told before anything is drawn: her conversation is there again in the same drawing as the tray folds, never a frame later with nothing at the page's foot.
-  useLayoutEffect(() => { onTray?.(tray && open); }, [tray && open]);
+  // Told before anything is drawn: her conversation is there again in the same drawing as the tray folds, never a frame later with nothing at the page's
+  // foot. The tray itself says whether it stands there: its last card's moment is counted by the tray, and a clock of the page's own ends before or after it.
+  const [stands, setStands] = useState(false), over = stands && open && cover === 'none';
+  useLayoutEffect(() => { onTray?.(over); }, [over]);
   useEffect(() => () => onTray?.(false), []);
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
@@ -179,7 +182,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} plugins={{ press, mend, openLink }} />}
       </div>
       {cover === 'none' && !setup && <Week beside={chat.right} />}
     </div>

@@ -12,7 +12,7 @@ export { Rich } from './Thread.tsx';
 export { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from './chat.ts';
 export { Before, useReading } from './reading.tsx';
 export { useHistory } from './useHistory.ts';
-export { herSession, HISTORY, isLysica } from './her.ts';
+export { herSession, HISTORY, isLysica, seenReply } from './her.ts';
 export { useHerAsked, useLysica, usePersonas } from './useLysica.ts';
 export { useWriting } from './writing.ts';
 export { ChooseCommander, PersonasDialog } from './Personas.tsx';

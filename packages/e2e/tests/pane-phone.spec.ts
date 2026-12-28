@@ -5,7 +5,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture, showTerminal } from '../src/ui.ts';
+import { lineStands, login, picture, showTerminal } from '../src/ui.ts';
 
 // It holds a request back, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -26,6 +26,7 @@ const phone = async (browser: Browser, viewport: Size, reducedMotion: 'reduce' |
   const page = await (await browser.newContext({ reducedMotion, serviceWorkers: 'block', viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
   await login(page, fleet);
   await expect(page.getByTestId('lys-input')).toBeVisible();
+  await lineStands(page);
   return page;
 };
 const pane = (page: Page) => page.getByTestId('chat-pane'), grip = (page: Page) => page.getByTestId('chat-grip');
@@ -104,6 +105,7 @@ for (const motion of ['reduce', 'no-preference'] as const) {
     await toTheMap(page);
     await says(long('Fifth report'));
     await expect(said).toContainText('Fifth report');
+    await lineStands(page);
     await grip(page).tap();
     await expect(pane(page)).not.toHaveAttribute('data-short', 'true');
     const thread = page.getByTestId('lys-thread');
@@ -133,6 +135,9 @@ const sheet = (page: Page) => page.evaluate(() => {
   return { answers: answers.length, whole: answers.every((b) => { const r = b.getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom && found(b); }), clear: s.bottom <= under.getBoundingClientRect().top, alone: under.dataset.short === 'true' };
 });
 
+/** All she said is read to its end: a long answer that is not stands over her line alone as a page opens, and keeps three lines there, or seven, under a question too (UX.md, rule 10). */
+const allRead = async () => { const { lastReply } = await fleet.ok<{ lastReply: { id: number } | null }>('GET', '/api/lysica'); if (lastReply) await fleet.ok('PUT', '/api/state/lysica.seen', { value: lastReply.id }); };
+
 const OPTIONS = [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }, { id: 'no', label: 'Leave it', cost: 'no dinner out' }, { id: 'ask', label: 'Ask the others first', cost: 'an evening of messages' }];
 /** A card with so many answers; `hers`: Lysica asks it, and her state names its question. `hours`: until it ends (the one that ends first stands first in the tray). */
 const asks = async (answers: number, hers = false, hours = 3) => (await fleet.api<DecisionCard>('POST', '/api/cards', { what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow. The other two places you like are full.',
@@ -148,6 +153,7 @@ test('the folded tray\'s answers are whole first: a conversation dragged up give
     const round = `${width}x${height}, ${what === 'permission' ? 'a permission' : what === 'hers' ? 'a question of hers' : `${what} answers`}, ${at}`;
     if (!page || width !== wide || height !== page.viewportSize()!.height) { await page?.context().close(); page = await phone(browser, { width, height }); wide = width; }
     const high = at === 'most' ? height - 170 - 64 : Math.max(280, Math.round(height * .42));
+    await allRead();
     await page.evaluate((h) => localStorage.setItem('fleet.chat.height', JSON.stringify(h)), high);
     await page.reload();
     await expect(page.getByTestId('lys-input')).toBeVisible();
@@ -192,8 +198,35 @@ test('the folded tray\'s answers are whole first: a conversation dragged up give
     await expect.poll(() => size(page!), { message: `${round}: as high as the owner left it, once nothing waits` }).toBe(high);
     expect(await kept(page), round).toBe(high);
     if (!card) await fleet.waitFor((st) => st.sessions.some((s) => s.id === worker && s.state === 'idle'), 60_000, 'the worker is done');
+    if (what === 'hers') await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.includes(card!.id)), 60_000, 'what she says to the answer, longer than seven lines');
   }
   await page?.context().close();
+});
+
+test('A-25: a long answer of hers that nobody has seen, over her line under a question with four answers, leaves these their room on a small phone, one line of it instead of seven until that is answered; what still has none is the last, and the folded sheet scrolls to it', async ({ browser }) => {
+  await says(long('Sixth report'));
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.includes('Sixth report')), 60_000, 'her long answer');
+  const card = await asks(4);
+  // How many are whole there, with nothing over them that takes a tap: ADR-041 (Consequences) names the size that has no room for all.
+  for (const [width, height, room, lines] of [[360, 720, 4, 1], [375, 667, 4, 1], [390, 664, 4, 1], [360, 640, 4, 1], [375, 553, 3, 1]]) {
+    const page = await phone(browser, { width, height }), answers = page.getByTestId('needs-you').locator('.decision-options .btn'), words = page.getByTestId('lys-said-one');
+    await expect(answers).toHaveCount(4);
+    await expect(words).toContainText('Sixth report');
+    await page.waitForTimeout(1_200); // the conversation gave way
+    const whole = await answers.evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3].every((y) => b.contains(document.elementFromPoint(r.left + r.width / 2, y))); }));
+    expect(whole, `${width}x${height}: whole from the first on`).toEqual([0, 1, 2, 3].map((k) => k < room));
+    const tall = () => words.evaluate((e) => Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)));
+    expect(await tall(), `${width}x${height}: lines of her words`).toBe(lines);
+    if (height === 553) {
+      await picture(page, 'four-answers-under-a-long-answer.png');
+      await answers.last().scrollIntoViewIfNeeded();
+      await answers.last().tap();
+      await expect.poll(async () => (await fleet.ok<DecisionCard>('GET', `/api/cards/${card.id}`)).answer?.option).toBe('ask');
+      await expect.poll(tall, { message: 'and once it is answered they have all of theirs again' }).toBe(7);
+    }
+    await page.context().close();
+  }
+  await allRead();
 });
 
 test('each question takes the room its own answers lack, for as long as it stands there: once it is answered, the one behind it leaves the conversation more, and with none left it is as high as the owner made it', async ({ browser }) => {
@@ -255,7 +288,10 @@ test('a tap on the line between the two presses nothing that the opened conversa
       await says(`Seven lines over her line. ${'She goes on about the shelves and the lamps. '.repeat(8)}`);
       await expect(page.getByTestId('lys-said'), round).toContainText('Seven lines over her line.');
     }
+    // Until the hub has said how she is, the page says that she is waking up (`unknown`): what takes the place of that moves the line once more.
+    else await expect(page.getByTestId('lys-waking'), round).toHaveAttribute('data-keeper', state);
     await expect(state === 'awake' ? page.getByTestId('lys-said') : page.getByTestId('lys-waking'), round).toBeVisible();
+    await lineStands(page);
     await grip(page).tap();
     await expect(pane(page), `${round}: opened by the one tap`).not.toHaveAttribute('data-short', 'true');
     // The click of that tap comes within a moment of it, where a browser sends one to what lies under the finger by then.
@@ -290,7 +326,7 @@ test('a second tap from who thinks the first did not count switches nothing on: 
   await page.clock.install();
   await page.reload();
   await expect(pane(page)).toHaveAttribute('data-short', 'true');
-  await expect(page.getByTestId('lys-waking')).toBeVisible();
+  await expect(page.getByTestId('lys-waking'), 'the hub has said that she sleeps').toHaveAttribute('data-keeper', 'asleep');
   const b = (await grip(page).boundingBox())!, at = [b.x + b.width / 2, b.y + b.height / 2] as const, drive = page.getByTestId('lys-drive');
   const onSwitch = () => page.evaluate(() => (window as unknown as { hits: string[] }).hits.filter((h) => h === 'lys-drive').length);
   const drives = async () => (await fleet.ok<{ driveAll: boolean }>('GET', '/api/lysica')).driveAll;
@@ -315,6 +351,7 @@ test('a second tap from who thinks the first did not count switches nothing on: 
 });
 
 test('her line alone under a question that is there already: one tap on the line, or the key that makes it higher, leads to her address where the question leaves no conversation, and chooses no height', async ({ browser }) => {
+  await allRead();
   const card = await asks(4), page = await phone(browser, { width: 360, height: 640 }), tray = page.getByTestId('needs-you');
   await expect(tray).toBeVisible();
   await expect.poll(() => sheet(page), { message: 'four answers, whole over her line alone' }).toMatchObject({ whole: true, clear: true, alone: true });
@@ -375,6 +412,7 @@ test('a finger that is not still on the line taps all the same: at 390x844 one t
   await page.reload();
   await expect(page.getByTestId('lys-input')).toBeVisible();
   await expect(pane(page)).toHaveAttribute('data-short', 'true');
+  await lineStands(page);
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   /** A finger comes down on the line (its middle, or the last pixel of it), goes that far in one move, and lifts. */

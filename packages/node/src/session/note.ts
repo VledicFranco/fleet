@@ -12,7 +12,7 @@
 // Code's queue, one per line. One that waited for its turn too long is refused by what it takes for the one ahead of it to go in, never by
 // which one that is (`held`): it goes in by itself, or it waits for a key at its terminal, which only someone there can press.
 import { boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen } from '@fleet/claude';
-import { promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
+import { KEYS, keysCanAnswer, promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 
@@ -72,6 +72,13 @@ export class NoteGuard {
   /** When a key was last typed into its terminal (`keys(true)`: through `session.input`, the owner's or the supervisor's); what xterm
    * sends by itself is none. */
   inputAt = 0;
+  /**
+   * When one that can write or change words there was (an Enter or an Esc writes none); and when one was, on words of Fleet's on their way in, while the prompt
+   * box, that under a question of Claude Code's own too, was drawn without any, or a frame half drawn, which can show none yet (one that can answer
+   * a question counts as typed at that then): what it shows since can be that person's alone.
+   */
+  wroteAt = -Infinity;
+  private blankAt = -Infinity;
   /** The words of the note last pasted, until it is seen in a prompt taken or seen nowhere any more (`noteOut`); null when none is out. */
   private out: string | null = null;
   /** How many prompts it took, and the words of the last 16, numbered: a prompt of Fleet's is taken by its own alone (`tookSince`). */
@@ -80,10 +87,18 @@ export class NoteGuard {
 
   constructor(private readonly s: NoteSession) {}
 
-  keys(input = false): void {
+  /** `typed`: the keys somebody typed there; '' for what is none (an answer of Fleet's, what xterm sends by itself). */
+  keys(typed = ''): void {
     this.keysAt = Date.now();
-    if (input) this.inputAt = this.keysAt;
+    if (!typed) return;
+    this.inputAt = this.keysAt;
+    if (typed === KEYS.enter || typed === KEYS.esc) return;
+    this.wroteAt = this.keysAt;
+    if (this.typing && (this.boxWithout() || this.underWithout() || (this.box() === BOX_DRAWING && !keysCanAnswer(typed)))) this.blankAt = this.keysAt;
   }
+
+  /** Whether what the prompt box shows need not be words pasted at `pastedAt`: somebody typed there since, as it was drawn without any, or half drawn. */
+  typedInto(pastedAt: number): boolean { return this.blankAt >= pastedAt; }
 
   /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is in, or given up. */
   async carrying<T>(f: () => Promise<T>, first = false): Promise<T> {
@@ -164,10 +179,13 @@ export class NoteGuard {
   /** One stands over it, and the box under it has no words, as `boxWithout`. */
   underWithout(): boolean { const under = this.under(); return under === null || under === BOX_QUEUED; }
 
-  /** Words pasted at `pastedAt`, as such a question came, are not in the box under it, though they had ECHO_MS to show: that question took them. */
-  async lostUnder(pastedAt: number): Promise<boolean> {
+  /**
+   * Whether words pasted at `pastedAt`, as such a question came, went to it and not into the box under it: that has none, though they had ECHO_MS to show (`took`), or it has
+   * some that somebody typed there as it had none (`theirs`). Null: they stand in it, or no such question stands over it.
+   */
+  async lostUnder(pastedAt: number): Promise<'took' | 'theirs' | null> {
     if (this.underWithout()) await this.s.wait(() => !this.underWithout(), pastedAt + ECHO_MS - Date.now());
-    return this.underWithout();
+    return this.underWithout() ? 'took' : this.under() !== undefined && this.typedInto(pastedAt) ? 'theirs' : null;
   }
 
   /** Its prompt box is drawn in shell mode, this very moment: whatever is sent there runs as a command. */

@@ -29,6 +29,28 @@ test('two hubs at once: one runs the connections, and the other takes over when 
   assert.equal(most, 1, 'never two at once');
 });
 
+test('what a button did is taken back only by the hub that gave the way back its name: the next one says that it is too late, and a rollback can', async () => {
+  const cards = (all: ReadonlyArray<{ instance: string; title: string }>) => all.map((c) => ({ id: 'mine', instance: c.instance, title: c.title, tone: 'quiet' as const, blocks: [], actions: [{ id: 'press', label: 'Press' }] }));
+  const back: string[] = [], g = ground(), hub = (name: string) => host([thing({ cards, actions: { press: { run: () => ({ undo: () => { back.push(name); } }) } } })], g);
+  const one = hub('one'), two = hub('two');
+  one.h.serve();
+  await sleep(1);
+  const id = await one.h.create('thing', form());
+  await until('read', () => one.inst(id).health === 'ok');
+  const { undo } = await one.h.act('thing', { instance: id, card: 'mine', item: null, action: 'press', at: null });
+  await one.h.standby();
+  await assert.rejects(one.h.undo(undo!), (e: { status?: number }) => e.status === 503);
+  two.h.serve();
+  await until('taken over', () => two.inst(id)?.health === 'ok');
+  await assert.rejects(two.h.undo(undo!), (e: { status?: number; message?: string }) => e.status === 409 && e.message === 'it is too late to undo that');
+  assert.deepEqual(back, []);
+  await two.h.standby();
+  one.h.serve();
+  await until('back', () => one.inst(id)?.health === 'ok');
+  await one.h.undo(undo!);
+  assert.deepEqual(back, ['one']);
+});
+
 test('a connection that took the hub down twice while starting is left alone until the owner tries it', async () => {
   const g = ground();
   let reads = 0;

@@ -1,14 +1,14 @@
 // All that goes into a session's terminal, and when: keys as they come, prompts as bracketed pastes acknowledged by UserPromptSubmit, their
 // Enter, and the key that answers what it asks. Whose turn it is, is note.ts's; what is the supervisor's goes in only where the screen lets
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
-import type { Asked, RpcResults } from '@fleet/protocol';
+import type { Asked, RpcResults, SessionInfo } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
 import { typeFirst, type Typed, type Unsent } from './first-prompt.ts';
-import { pressWhenFree, type HeldEnter } from './held-enter.ts';
+import { NOT_THESE, pressWhenFree, type HeldEnter } from './held-enter.ts';
 import { Hers, type Whose } from './hers.ts';
 import { HANDING_OFF, NoteGuard, TURN_MS, type NoteSession } from './note.ts';
 import { ANSWER_MS, answerKeys, type Questions } from './questions.ts';
@@ -35,6 +35,8 @@ export const TOOK = 'It began to ask something as this was typed, and its prompt
 export interface TypingSession extends NoteSession {
   /** Its process now, if it has one. */
   pty(): PtyProcess | null;
+  /** What it is told to be but for a question that its terminal alone shows (managed-session.ts, `base`). */
+  base(): SessionInfo;
   /** What it asks, and what its screen shows of that; another one after each start. */
   questions(): Questions;
   /** Reads the screen again a moment from now. */
@@ -60,7 +62,7 @@ export class Typing {
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
-    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
+    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), works: () => s.base().state !== 'idle' || s.questions().turnOpen, notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
       wait: (until, ms) => s.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => s.event(kind, {}) });
   }
 
@@ -69,7 +71,7 @@ export class Typing {
     if (!p) throw new Error('session is not running');
     const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
     if (typed || !opts.human) this.hers.typed(Date.now(), data === KEYS.esc ? data : typed); // an Esc or an answer of Fleet's too: what it opens may not show yet
-    this.notes.keys(typed !== ''); this.keyed(typed);
+    this.notes.keys(typed); this.keyed(typed);
     if (stopsTurn(data)) this.stopKeyAt = Date.now();
     p.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
@@ -207,10 +209,18 @@ export class Typing {
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
-        if (await this.notes.lostUnder(pastedAt) && !settled()) { this.s.event('session.submit.undelivered', { reason: TOOK }); return { accepted: false, reason: TOOK }; }
+        const went = await this.notes.lostUnder(pastedAt);
+        if (went && !settled()) {
+          const reason = went === 'took' ? TOOK : NOT_THESE;
+          this.s.event('session.submit.undelivered', { reason });
+          return { accepted: false, reason };
+        }
         if (this.s.moved(p)) return { accepted: false, cut: true };
         // Sent by a key of the owner's meanwhile, it is in, or in the queue. (Behind keys typed there `left` looks at the box.)
-        const held = { sent: () => taken() || (this.notes.inputAt > pastedAt && this.notes.box() === BOX_QUEUED), shows: () => (mixed() ? 'words' as const : this.notes.boxWithout() ? 'none' as const : this.notes.box() === BOX_DRAWING ? 'drawing' as const : 'words' as const) };
+        const others = () => this.notes.typedInto(pastedAt), held: Pick<HeldEnter, 'sent' | 'shows'> = {
+          sent: () => taken() || (this.notes.inputAt > pastedAt && !others() && this.notes.box() === BOX_QUEUED),
+          shows: () => (mixed() ? 'words' : this.notes.boxWithout() ? 'none' : this.notes.box() === BOX_DRAWING ? 'drawing' : others() ? 'theirs' : 'words'),
+        };
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
         void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
@@ -227,8 +237,10 @@ export class Typing {
       if (swallowed() && this.enterIsSafe()) {
         // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened (/resume) it
         // would take the marked entry (so none is pressed for the supervisor, nor for Fleet's own, where those words are gone from the box: only the hook, which can be late, is waited for).
+        // Once somebody typed a key there since the first, it would send what they wrote, maybe half a sentence: whatever the box shows, as a first one that was taken can still show there.
+        // Nor once one that stops a turn was typed since, from the page too: the box can show again what they stopped, and it would start that anew.
         const theirs = mixed();
-        if (!inQueue && !theirs && !(whose && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
+        if (!inQueue && !theirs && this.notes.wroteAt < entered && this.stopKeyAt < entered && !(whose && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
         await this.s.wait(settled, 6000);
         if (theirs && !settled() && !this.notes.boxWithout()) return await left();
       }

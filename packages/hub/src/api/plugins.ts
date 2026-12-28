@@ -2,10 +2,12 @@
 // provider's page and presses a card's buttons; the supervisor lists and calls their tools, and nothing else. A write of
 // hers passes the provenance gate, and every write and every tool call is audited by name (a tool and a button
 // before they run, for one that fails may have done its work): never a setting's value, a tool's input or a word of what it read.
+// A button, and taking it back, is an answer of the owner's (answers.ts): sent again with its mark it is told what it was the first time.
 import { placeAsked, type Place } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import { outcome, type Hub } from '../fleet/index.ts';
 import type { PluginHost } from '../plugins/index.ts';
+import { Answers } from './answers.ts';
 import { shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
@@ -33,6 +35,7 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   const bag = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
   /** Its domain and what it is for (E-5), as far as the request says. `id`: the connection's, once it has one. */
   const place = ({ domain, purpose }: Ctx['body'], id?: string): Place => (domain === undefined && purpose === undefined ? {} : placeAsked({ domain, purpose }, hub.domains.config.domains, id === undefined ? undefined : host().domainOf(id)));
+  const answers = new Answers(hub), serves = () => host().mustRun();
   const orNull = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
   r.route('GET', '/api/plugins', () => ({ plugins: deps.host?.state() ?? [], ...(deps.host ? {} : { problem: deps.problem }) }), true);
@@ -73,14 +76,14 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
     audit(c, 'logged-in', { connection: id });
     return { id };
   }, true);
-  r.route('POST', '/api/plugins/act/:plugin', async (c) => {
+  r.route('POST', '/api/plugins/act/:plugin', (c) => answers.once(c, async () => {
     const plugin = c.params[0], action = str(c.body.action, 'action');
     const target = { instance: orNull(c.body.instance), card: str(c.body.card, 'card'), item: orNull(c.body.item), action, at: orNull(c.body.at) };
     const h = host();
     audit(c, 'act', { plugin, action, ...(target.instance ? { connection: target.instance } : {}) });
     return h.act(plugin, target);
-  }, true);
-  r.route('POST', '/api/plugins/undo/:name', async (c) => { await host().undo(c.params[0], (of) => audit(c, 'undo', of)); return { ok: true }; }, true);
+  }, (first) => first ?? {}, serves), true);
+  r.route('POST', '/api/plugins/undo/:name', (c) => answers.once(c, async () => { await host().undo(c.params[0], (of) => audit(c, 'undo', of)); return { ok: true }; }, () => ({ ok: true }), serves), true);
   /** The page says where the owner is, by itself and no act of theirs: what «today» means to a plugin. */
   r.route('PUT', '/api/plugins/zone', (c) => { host().setZone(str(c.body.zone, 'zone')); return { ok: true }; }, true);
 }

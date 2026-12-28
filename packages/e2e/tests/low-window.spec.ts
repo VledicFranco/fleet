@@ -124,35 +124,6 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
   await answered();
 });
 
-test('as the opened tray folds, or what waits in it is answered, her conversation is there again in the same drawing: the foot of a phone\'s page is never drawn empty', async ({ browser }) => {
-  const { page, tray, toggle, refused } = await low(browser), pane = page.getByTestId('chat-pane');
-  // Looked at as each change of the page is made, before it is drawn: the opened tray lies there, or her conversation stands there.
-  await page.evaluate(() => {
-    const w = window as unknown as { __neither: string[] };
-    w.__neither = [];
-    new MutationObserver(() => {
-      const open = !!document.querySelector('.tray.open'), covered = document.querySelector('[data-testid="chat-pane"]')!.hasAttribute('data-covered');
-      if (open !== covered) w.__neither.push(open ? 'both' : 'neither');
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-covered'] });
-  });
-  const wrong = () => page.evaluate(() => (window as unknown as { __neither: string[] }).__neither.splice(0));
-  for (const [width, height] of [[412, 400], [390, 844]]) {
-    await page.setViewportSize({ width, height });
-    await toggle.tap();
-    await expect(pane, `under the opened tray at ${width}x${height}`).toBeHidden();
-    await toggle.tap();
-    await expect(pane, `the tray folded at ${width}x${height}`).toBeVisible();
-    expect(await wrong(), `at ${width}x${height}`).toEqual([]);
-  }
-  await toggle.tap();
-  await expect(pane).toBeHidden();
-  await refused();
-  await expect(tray).toHaveCount(0);
-  await expect(pane).toBeVisible();
-  expect(await wrong(), 'as the last that waits is answered').toEqual([]);
-  await page.context().close();
-});
-
 test('in such a window what the owner is writing to her can be read as they write it, with the talk button and Send beside or under it, and her words over it can be closed, also when nothing waits', async ({ browser }) => {
   const her = await fleet.session('Lysica'), { page, tray, refused } = await low(browser), line = page.getByTestId('lys-input');
   await page.route('**/api/lysica', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...((await res.json()) as object), gemini: true } }); });
@@ -331,6 +302,30 @@ test('in a low window no wider than an upright phone, what Lysica asks has the w
   }
   await fleet.ok('POST', `/api/cards/${id}/answer`, { option: 'later' });
   await answered();
+});
+
+test('on a phone on its side the yes and the no to a permission that Lysica asks, and the two buttons of a question of Claude\'s own, stand whole in her conversation', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  let tell!: (tool: string) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer(), summary = 'Which supplier shall the shop use from now on? It decides what the prices are read from.\n1. The one we have\n2. The cheaper one\n3. Both';
+    tell = (tool) => { ws.send(JSON.stringify({ t: 'session', session: { ...her, state: 'awaiting-permission', pendingPermission: { tool, summary, at: new Date().toISOString() } } })); };
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { if (typeof m !== 'string' || (JSON.parse(m) as { t: string }).t !== 'session') ws.send(m); });
+  });
+  await login(page, fleet);
+  for (const [width, height] of [[740, 360], [844, 390], [740, 342]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${fleet.url}/#/lysica`);
+    await expect(page.getByTestId('lys-input')).toBeAttached();
+    for (const [tool, ids] of [['Bash', ['lys-allow', 'lys-deny']], ['AskUserQuestion', ['lys-terminal', 'lys-dismiss']]] as const) {
+      tell(tool);
+      await expect(page.getByTestId(ids[0])).toBeAttached();
+      await page.screenshot({ path: test.info().outputPath(`asks-${tool}-${width}x${height}.png`), animations: 'disabled' });
+      for (const id of ids) await expect(page.getByTestId(id), `${id} at ${width}x${height}`).toBeInViewport({ ratio: 1, timeout: 5000 });
+    }
+  }
+  await page.context().close();
 });
 
 test('H-10 AC-1: in such a window a rule that is offered is named beside her conversation, and its words and answers are reached in the opened tray and in her conversation, also with why words to her came back under her line', async ({ browser }) => {

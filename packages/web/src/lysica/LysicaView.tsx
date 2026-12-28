@@ -4,20 +4,21 @@
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { HerBrowserButton, HerBrowserView } from '../browser/index.ts';
 import { AskedHere, type Stands } from '../decisions/index.ts';
-import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, cameAnew, navigate, SECOND_TAP_MS, stateWords, TrustButton, useStill, useFleet, useLost, useQuestion, useRoute, useTick, YES_MS } from '../kit/index.ts';
+import { AnswerButton, askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, cameAnew, navigate, SECOND_TAP_MS, stateWords, TrustButton, useStill, useFleet, useLost, useQuestion, useRoute, useTick, YES_MS } from '../kit/index.ts';
 import { UNDER_RULE } from './asked.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, LINE, newestId, plainText, refusedEvent, renumbered, stillPending, threadFrom, wanted, withoutToasted, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
+import { isPrompt, lastReplyId, LINE, newestId, plainText, refusedEvent, renumbered, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { canWake, DRIVE_ALL_TITLE, herStatus, lineOff, markSeen, newestReply, seenAtMost, seenReply, speechBaseline, takesOrders } from './her.ts';
+import { canWake, DRIVE_ALL_TITLE, herStatus, lineOff, newestReply, seenAtMost, speechBaseline, takesOrders } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { LineOff, Notice } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
+import { useOver } from './over.ts';
 import { StandingRules } from './Rules.tsx';
 import { useInSight } from './sight.ts';
 import { Asks, Thread } from './Thread.tsx';
@@ -27,27 +28,8 @@ import { useLysica, useManifest, useSame } from './useLysica.ts';
 import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { Recorder } from './voice.ts';
 
-/**
- * Whether the owner can be taken to be at this page since her answer `id` came: it is on show, and (`acts`: where her conversation is beside the canvas, in sight
- * whether anybody looks or not) they pressed a key or the page since, with nothing over the conversation (`covered`): a tap on a page that lies over it
- * says nothing of what is under that page. A page left open on a desk marks nothing seen for the phone.
- */
-function useOwnerAt(id: number | undefined, acts: boolean, covered: boolean): boolean {
-  const [on, setOn] = useState(() => document.visibilityState !== 'hidden');
-  const [acted, setActed] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    const show = () => setOn(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', show);
-    return () => document.removeEventListener('visibilitychange', show);
-  }, []);
-  useEffect(() => {
-    if (id === undefined || !acts || covered) return undefined;
-    const act = () => setActed(id);
-    for (const what of ['keydown', 'pointerdown']) window.addEventListener(what, act, true);
-    return () => { for (const what of ['keydown', 'pointerdown']) window.removeEventListener(what, act, true); };
-  }, [id, acts, covered]);
-  return on && (!acts || acted === id);
-}
+/** A hub that restarts hears of her again once her computer is back: it gives that this long (hub fleet/keeper.ts, its grace after a start). */
+const BACK_MS = 20_000;
 
 type Tab = 'chat' | 'studio' | 'stickers' | 'her';
 /** The last one is called by her name: who she is, what she may do and who works for her. */
@@ -56,17 +38,17 @@ const TABS: readonly [Tab, string][] = [['chat', 'Conversation'], ['studio', 'St
 /** `asks`: what she asks (a decision card of hers, a permission) is answered here. Not where the conversation may be her line alone: there the tray answers it (app/App.tsx, mission/Mission.tsx).
  *  `beside`: the tray is in sight beside the conversation, which is not the page: the rule an answer offers stands there alone.
  *  `alone`: only her line is drawn (under the canvas, app/split.ts): it is the conversation's, whichever tab was open, it asks in two words, and what she
- *  answers while it is so stands over it, alone, until it is closed or answered (whoever asked from the map reads the answer and no more). A tap on it
- *  leads to her address, where the conversation is the page and the answer whole. */
-export function LysicaView({ asks = true, beside = false, alone = false, covered = false }: {
-  asks?: boolean; beside?: boolean; alone?: boolean; /** A page lies over all of it: she says nothing aloud from under it. */ covered?: boolean;
+ *  answers while it is so stands over it, alone, until it is closed or answered (whoever asked from the map reads the answer and no more): over.ts. A tap
+ *  on it leads to her address, where the conversation is the page and the answer whole. */
+export function LysicaView({ asks = true, beside = false, alone = false, covered = false, behind = false }: {
+  asks?: boolean; beside?: boolean; alone?: boolean; /** A page lies over all of it: she says nothing aloud from under it. */ covered?: boolean; /** A dialog does: she goes on, and nothing of hers counts as seen. */ behind?: boolean;
 }) {
   const fleet = useFleet();
   const manifest = useManifest();
   usePreload(manifest);
   useTick(1000);
   const [pending, setPending] = useState<readonly Pending[]>([]);
-  const sends = useRef(0); // each send's own id (Pending.id)
+  const sends = useRef(0), sentShown = useRef(0); // each send's own id (Pending.id), and the newest the conversation has shown (reading.tsx, `shown`)
   const { looking } = useOnItsWay(LINE);
   const [toasted, setToasted] = useState<readonly number[]>([]); // the hub's records of refusals said in a toast, which the thread says no more
   const [chosen, setTab] = useState<Tab>('chat'), tab: Tab = alone ? 'chat' : chosen;
@@ -76,16 +58,12 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   // Her address leads to her line, however it is gone to (Y, her face, a link, what stands over her line): as the address becomes hers the conversation is the
   // tab again, in the same drawing, whichever she was last left on. At her address the tabs are the owner's, and Back to it finds the one they had open.
   if (came !== address) { setCame(address); if (route.name === 'lysica' && cameAnew()) setTab('chat'); }
-  /** Her answer that came while only her line was drawn. */
-  const [fresh, setFresh] = useState<{ id: number; at: number; text: string } | null>(null);
-  /** The answer of hers that the words on their way answer: it gives way to them, and comes back when she did not take them. */
-  const [answered, setAnswered] = useState<typeof fresh>(null);
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
   const [lastTouch, setLastTouch] = useState(Date.now());
   const speaking = useSyncExternalStore(speaker.subscribe, speaker.getSpeaking);
   const voiceError = useSyncExternalStore(speaker.subscribe, speaker.getError);
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
-  const { s, status, setStatus } = useLysica();
+  const { s, status, upTo, refresh, setStatus } = useLysica();
   const { name } = useCommander();
   const lost = useLost() !== null;
   const sid = s?.id ?? null;
@@ -111,45 +89,27 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   const lastId = lastReplyId(items);
   const lastLive = useMemo(() => lastReplyId(threadFrom(live)), [live]);
   const historyLast = useMemo(() => lastReplyId(threadFrom(shown.events)), [shown.events]);
+  // An answer that came while no page was open, or while one lay over her line, and what she said of ended work stand over her line as the page shows it: what the owner
+  // has had in sight on no device (over.ts). Only what somebody asked for is laid there, as only that is said: until this page holds what an answer answers, it is not known. Any other is marked there in one line.
+  const newest = newestReply(items.findLast((i): i is Extract<ThreadItem, { kind: 'her' }> => i.kind === 'her') ?? null, status, sid);
+  const placed = !!newest && shown.load !== 'loading' && items.some((i) => i.id < newest.id && isPrompt(i));
+  useEffect(() => { if (newest) seenAtMost(newest.id); }, [newest?.id]);
+  // Gone for a moment and not put to sleep, as while the hub restarts, her conversation still counts as open: nothing comes over the line to go again. A page that opens in that moment never knew her, and may lay it.
+  const now = Date.now(), there = useRef(-Infinity), isThere = !!s || (status?.keeper.state !== 'asleep' && now - there.current < BACK_MS);
+  if (s) there.current = now;
+  const over = useOver({ items, drawn: lines, newest, loaded: shown.load !== 'loading', placed, upTo, status, refresh, sid, log: back?.times ?? 0, alone, thread: tab === 'chat' && isThere, covered: covered || behind, greeted: fleet.greeted });
   // Once her history settled (loaded, or failed: she still speaks what comes next).
   useSaid(items, lastLive, {
     key: shown.key, from: speechBaseline(shown.load, historyLast, lastId), aloud: voiceOn && !!status?.gemini && !covered,
-    onNew: (text) => { if (alone) { setFresh({ id: lastLive, at: Date.now(), text }); setAnswered(null); } if (/\b(done|finished|shipped|listo|terminad)/i.test(text)) burst(); },
+    onNew: (text) => { over.came(lastLive, text); if (/\b(done|finished|shipped|listo|terminad)/i.test(text)) burst(); },
   });
-  // In the open conversation it stands in its place among the rest; another commander's is not hers.
-  useEffect(() => { if (!alone) { setFresh(null); setAnswered(null); } }, [alone]);
-  useEffect(() => { setFresh(null); setAnswered(null); }, [sid]);
   // Under a page, or under the tray a phone opened over her line, nothing of hers is heard and she hears nothing: her voice stops and an open microphone is
   // shut, with what it took (no button of either is in sight there).
   useEffect(() => { if (covered) { speaker.stop(); recorder.cancel(); } }, [covered]);
-  // An answer that came while no page was open, or while one lay over her line, stands over her line as the page shows it: the newest the owner has had in sight
-  // on no device (her.ts, seenReply). In the open conversation it is in sight among the rest. Only what somebody asked for is laid over her line, as only that is
-  // said: until this page holds what an answer answers, it is not known. And only a page the owner is at takes it for seen (useOwnerAt).
-  const newest = newestReply(items.findLast((i): i is Extract<ThreadItem, { kind: 'her' }> => i.kind === 'her') ?? null, status, sid), tabNow = tab;
-  const placed = newest && shown.load !== 'loading' ? items.some((i) => i.id < newest.id && isPrompt(i)) : false, wants = newest ? wanted(items, newest.id) : false;
-  const looks = useOwnerAt(newest?.id, !alone, covered), among = !!newest && shown.load !== 'loading' && items.some((i) => i.kind === 'her' && i.id === newest.id);
-  useEffect(() => { if (newest) seenAtMost(newest.id); }, [newest?.id]);
-  useEffect(() => {
-    // In the open conversation it is seen where it stands among the rest, whatever it answers; over her line only what this page can place.
-    if (!newest || covered || !looks || (alone ? !placed : tabNow !== 'chat' || !among)) return;
-    if (alone && newest.id > seenReply() && fresh?.id !== newest.id) {
-      // What nobody asked for is not laid over her line: it is marked there (`unread`), and seen once the owner went to it by the mark, or closed that.
-      if (!wants) return;
-      setFresh({ id: newest.id, at: Date.now(), text: newest.text });
-      setAnswered(null);
-    }
-    markSeen(newest.id);
-  }, [newest?.id, alone, covered, tabNow, placed, wants, looks, among]);
-  /** The mark the owner closed, or went by: no more on this page. Closed, it is seen on every device; gone by, where the conversation holds it. */
-  const [closed, setClosed] = useState(0);
-  /** Her newest answer, where only her line is drawn and it is not laid over it: one nobody asked for (to Fleet's note about outside events or idle workers), or
-   *  one this page cannot place. Said in one line over hers, as the dot on her face said it. */
-  const unread = alone && !covered && newest && shown.load !== 'loading' && !(placed && wants) && newest.id > Math.max(seenReply(), closed) ? newest : null;
 
   const lastHer = [...items].reverse().find((i) => i.kind === 'her');
   const turnStart = [...items].reverse().find(isPrompt)?.id ?? 0;
   const commanding = items.some((i) => i.kind === 'act' && i.id > turnStart && /^fleet_(spawn|send_prompt|wait|kill|handoff|answer_permission|interrupt)$/.test(i.tool));
-  const now = Date.now();
   const mood = moodFor({
     state: s?.state ?? null, recording, speaking, commanding,
     lastReply: lastHer?.kind === 'her' ? lastHer.text : null, lastReplyAt: lastHer ? Date.parse(lastHer.at) : null,
@@ -161,24 +121,22 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   const say = async (text: string, begun = Date.now()) => {
     const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)), at: Date.now() };
     setLastTouch(Date.now());
-    // What is answered was read. One that came while the owner was already speaking or writing was not: it stays.
-    const about = fresh && fresh.at <= begun ? fresh : null;
-    setAnswered(about);
+    // What is answered was read. What came while the owner was already speaking or writing was not: it stays.
+    const about = over.answers(begun);
     setPending((p) => withSent(p, mine));
     try {
       // Read inside a note of Fleet's, it still waits to be sent as the owner's.
       const told = await tell(sid, text);
-      setFresh((now) => (now === about ? null : now));
+      about.taken();
       if (told === 'resent') setPending((p) => p.filter((x) => x.id !== mine.id || x.read));
     } catch (e) {
-      setAnswered(null);
+      about.failed();
       setPending((p) => withUnsent(p, mine.id));
       const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
       if (record !== null) setToasted((x) => [...x, record]);
       throw e;
     }
   };
-  const over = fresh !== answered ? fresh : null;
   /** Over her line alone, where the conversation is not drawn: the owner's newest words for as long as she has not taken them, those of a page before this one too,
    *  under an answer of hers that stands there. Words she read inside a note of Fleet's are not on their way: that they wait to be sent as the owner's is said. */
   const going = alone ? [...others, ...pending].at(-1) : undefined;
@@ -204,6 +162,21 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
     set(want);
     try { set((await lysicaApi.setDrive(want)).driveAll); } catch (err) { set(!want); fail('The switch stays as it was', errorText(err)); }
   }} />;
+  const caption = (id: string) => [...(manifest?.stickers ?? []), ...(manifest?.animated ?? [])].find((x) => x.id === id)?.caption ?? id;
+  /** What the buttons over her line answer: with one more there they are others (kit/moved.ts), for what was over it stands elsewhere now, and a tap on its way was meant for what stood here. */
+  const laid = over.over.map((x) => x.id).join(' '), all = over.over.length + over.more;
+  const words = <span ref={over.strip} className="lys-said-all" data-rest={all > 1 ? all - 1 : undefined}>{over.over.map((x) => <span key={x.id} className="lys-said-one" data-testid="lys-said-one">{plainText(x.text, caption)}</span>)}{over.more > 0 && <span className="lys-said-more" data-testid="lys-said-more">and {over.more} more</span>}
+    {/* In the place of that one where the stylesheet leaves them three lines, and two of them stand there; where it leaves them one it counts by `data-rest` (pane.css). */}
+    {all > 3 && <span className="lys-said-more few" data-testid="lys-said-few">and {all - 2} more</span>}</span>;
+
+  /** Over her line; and in the open pane while she is not there, where there is no line, first of all (`first`): what brings her back stands under them, and never behind them. */
+  const first = !s && !alone, said = over.over.length > 0 && (
+    <div className={`lys-said${all > 1 ? ' several' : ''}`} style={{ '--lines': over.lines } as CSSProperties} data-testid="lys-said" aria-live="polite">
+      {alone ? <AnswerButton answers={laid} className="lys-said-text" onClick={() => { over.leads('said'); navigate('/lysica'); }} title="Open the conversation">{words}</AnswerButton> : <div className="lys-said-text">{words}</div>}
+      {speaking && alone && <button className="icon-btn" onClick={() => speaker.stop()} aria-label="Stop her voice" title="Hush" data-testid="lys-hush"><Icon name="stop" size={15} /></button>}
+      <AnswerButton answers={laid} className="icon-btn" onClick={() => { over.close(); speaker.stop(); }} aria-label="Close her answer" title="Close" data-testid="lys-said-close"><Icon name="x" size={15} /></AnswerButton>
+    </div>
+  );
 
   return (
     <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" data-tab={tab} onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
@@ -241,11 +214,12 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
           </Notice>
         )}
         <section ref={talk} className="lys-panel">
+          {first && said}
           {/* What she may do by herself stands while she sleeps too: a rule is taken back whether she is there or not. */}
           {!s ? <><Waking manifest={manifest} keeper={status?.keeper ?? null} allReported={status?.allReported ?? false} lost={lost} able={canWake(fleet.nodes, fleet.accounts)} brief={alone} /><div className="lys-away" data-testid="lys-away"><div className="lys-controls">{persona}</div>{drive}</div><StandingRules rules={fleet.rules} /><WorkerWishes lost={lost} wishes={wishes} /></> : (
             <>
-              {tab === 'chat' && <Thread key={s.id} items={lines} pending={[...others, ...pending]} session={s} history={shown.load} whole={shown.whole} onRetry={again} manifest={manifest}
-                hears={!!status?.gemini && Recorder.supported()} onResend={send} onSay={send} asks={asks} question={question} folded={alone} />}
+              {tab === 'chat' && <Thread key={s.id} items={over.whole} pending={[...others, ...pending]} session={s} history={shown.load} whole={shown.whole} onRetry={again} manifest={manifest}
+                hears={!!status?.gemini && Recorder.supported()} onResend={send} onSay={send} asks={asks} question={question} folded={alone} shown={sentShown} unread={over.unread} opensAt={over.opensAt} led={over.led} watched={over.watched} onSight={over.onSight} />}
               {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
               {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); send(t); }} />}
               {/* What she waits for, where another tab than her conversation is in sight: its answer is never a tab away, and one given is given on every tab. */}
@@ -281,21 +255,15 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
           )}
           {voiceOn && voiceError && <p className="lys-host small lys-voice-hint" data-testid="lys-voice-hint">{voiceError}</p>}
           {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
-          {alone && over && s && (
-            <div className="lys-said" data-testid="lys-said" aria-live="polite">
-              <button className="lys-said-text" onClick={() => navigate('/lysica')} title="Open the conversation">{plainText(over.text, (id) => [...(manifest?.stickers ?? []), ...(manifest?.animated ?? [])].find((x) => x.id === id)?.caption ?? id)}</button>
-              {speaking && <button className="icon-btn" onClick={() => speaker.stop()} aria-label="Stop her voice" title="Hush" data-testid="lys-hush"><Icon name="stop" size={15} /></button>}
-              <button className="icon-btn" onClick={() => { setFresh(null); speaker.stop(); }} aria-label="Close her answer" title="Close" data-testid="lys-said-close"><Icon name="x" size={15} /></button>
-            </div>
-          )}
-          {unread && s && (
+          {!first && said}
+          {over.marked && s && (
             <div className="lys-said lys-news" data-testid="lys-unread">
-              <button className="lys-said-text" onClick={() => { if (among) markSeen(unread.id); setClosed(unread.id); navigate('/lysica'); }} title="Open the conversation"><i className="dot" aria-hidden="true" />New from {name}</button>
-              <button className="icon-btn" onClick={() => { markSeen(unread.id); setClosed(unread.id); }} aria-label="Close: you have seen it" title="Close" data-testid="lys-unread-close"><Icon name="x" size={15} /></button>
+              <AnswerButton answers={String(over.marked.id)} className="lys-said-text" onClick={() => { over.leads('marked'); navigate('/lysica'); }} title="Open the conversation"><i className="dot" aria-hidden="true" />New from {name}</AnswerButton>
+              <AnswerButton answers={String(over.marked.id)} className="icon-btn" onClick={over.unmark} aria-label="Close: you have seen it" title="Close" data-testid="lys-unread-close"><Icon name="x" size={15} /></AnswerButton>
             </div>
           )}
           {going && s && (going.read
-            ? <div className="lys-said lys-going lys-fleets"><button className="lys-said-text" onClick={() => navigate('/lysica')} title="Open the conversation, where it is sent as yours" data-testid="lys-read-as-fleets-line"><Icon name="alert" size={14} /><span className="ellipsis">She read it as Fleet's, not as yours: {going.text}</span></button></div>
+            ? <div className="lys-said lys-going lys-fleets"><button className="lys-said-text" onClick={() => { over.leads('sent'); navigate('/lysica'); }} title="Open the conversation, where it is sent as yours" data-testid="lys-read-as-fleets-line"><Icon name="alert" size={14} /><span className="ellipsis">She read it as Fleet's, not as yours: {going.text}</span></button></div>
             : <div className="lys-said lys-going" role="status" data-testid="lys-going"><i className="lys-spinner" aria-hidden="true" /><span className="sr">On its way to her: </span><span className="ellipsis">{going.text}</span></div>)}
           {tab === 'chat' && (
             <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail('She was not stopped', errorText(e))); }} busy={busy} disabled={!s || lost || !takesOrders(s)} away={!s} compact={alone}

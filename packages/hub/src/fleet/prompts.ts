@@ -94,7 +94,12 @@ export class SentPrompts {
 
   private async typing(s: SessionInfo, given: Sent, type: () => Promise<RpcResults['session.submit']>): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, given); // first: she may take it before her computer has answered
-    try { return await type(); } catch (e) {
+    try {
+      const became = await type();
+      // The owner's, given back to them with why, and nothing of theirs waits at her computer: they send them again. The same words from anyone else are not theirs.
+      if (given.by === 'human' && became.reason !== undefined && !became.accepted && !became.queued) takeBack();
+      return became;
+    } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }

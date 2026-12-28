@@ -281,6 +281,70 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 375, 
   });
 }
 
+test('a page opened for what only its terminal can answer is on its terminal, also where this device left the browser open last, at every size with room for one of them; beside it where both have room; the next page has the browser again', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('view-browser').click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await page.goto(`${fleet.url}/#/`);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: '/cd /w/some-cloned-repo' });
+  const card = page.getByTestId('needs-you').getByTestId('need-shop');
+  await expect(card).toContainText('trust');
+  await expect(card.getByTestId('need-open')).toBeEnabled();
+  await expect(async () => { await card.getByTestId('need-open').click({ timeout: 1000 }); await expect(page.getByTestId('view-switch')).toBeVisible({ timeout: 1000 }); }, 'a tap on what has just come does not count').toPass();
+  await expect(page.locator('.term-pane')).toBeVisible();
+  await expect(view).toHaveCount(0);
+  await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
+  await picture(page, 'opened-for-its-terminal.png');
+  // By the room the page has, which is less than the window's: a large phone and a tablet on their sides, and a computer's window.
+  for (const [width, height, both] of [[932, 430, false], [1024, 768, false], [1440, 900, true]] as const) {
+    await page.goto(`${fleet.url}/#/`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.locator('.term-pane'), `the terminal at ${width}x${height}`).toBeVisible();
+    await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+    await picture(page, `opened-for-its-terminal-${width}.png`);
+    await expect(view, `the browser at ${width}x${height}`).toHaveCount(both ? 1 : 0);
+    await expect(page.locator('.term-pane')).toBeVisible();
+    await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${fleet.url}/#/`);
+  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'that question is gone');
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(view, 'what this device remembers is still the owner\'s word').toBeVisible();
+  await ctx.close();
+});
+
+test('on a phone the keys and the prompt box lie over nothing of a browser the owner drives, and stay at the screen\'s foot while they only look', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
+  try {
+    await login(page, fleet);
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.locator('.arriving')).toHaveCount(0);
+    await page.getByTestId('view-browser').tap();
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    /** With the page at its top: whether the prompt box stands at the screen's foot, whole, and how many px of the view (its picture, the line that types into the page) it lies over. */
+    const foot = () => view.evaluate((v) => {
+      for (let e = v.parentElement; e; e = e.parentElement) e.scrollTop = 0;
+      const [f, all] = [document.querySelector('.session-foot')!.getBoundingClientRect(), v.getBoundingClientRect()];
+      return { atFoot: f.top < innerHeight && f.bottom <= innerHeight + 12, over: Math.max(0, Math.round(Math.min(f.bottom, all.bottom) - Math.max(f.top, all.top))) };
+    });
+    expect((await foot()).atFoot, 'looking: the prompt box stays in sight').toBe(true);
+    // Driving, their hands are on the watched page (seen on a phone this low, with the box at the screen's foot: the line that types into the page was under it, whole).
+    await view.getByTestId('view-take-over').tap();
+    await expect(view).toHaveAttribute('data-phase', 'held');
+    await expect(view.getByPlaceholder('Type into the page')).toBeVisible();
+    expect((await foot()).over, 'driving: how many px of the view the prompt box lies over').toBe(0);
+    await view.getByTestId('view-hand-back').tap();
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    expect((await foot()).atFoot, 'handed back: in sight again').toBe(true);
+    await expect.poll(async () => (await fleet.session('shop')).browsing?.held, { message: 'the hub has it back before the next journey' }).toBe(false);
+  } finally { await ctx.close(); }
+});
+
 test('on a phone a question that comes while the browser stands there is in sight over it and answered there; as the browser closes by itself the view under it is there again, and so is the keyboard', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage();
   await login(page, fleet);

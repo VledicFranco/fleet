@@ -4,8 +4,9 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { wsManager } from '../data/index.ts';
-import { draw, hub, hubSocket, microphone, newPage, put, wait, type Drawn } from '../page.testkit.ts';
+import { draw, happens, hub, hubSocket, microphone, newPage, put, wait, type Drawn } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
+import { OUTSIDE, press } from './pane.testkit.ts';
 import { speaker } from './talk.ts';
 
 microphone();
@@ -21,7 +22,7 @@ const note = (sessionId: string, kind: string, data: object) => { const e = { id
 const reply = async (text: string) => { await socket.says({ t: 'event', event: note('l', 'hook.Stop', { lastMessage: text }) }); };
 /** So much of what a worker does, unheard by the page; the last of it. */
 const others = (n: number) => { for (let k = 0; k < n; k++) note('w', 'hook.PreToolUse', { tool: 'Bash' }); return log.at(-1)!; };
-const greets = () => socket.opens({ nodes: [{ id: 'n', name: 'desk', online: true }], accounts: [], sessions: [her], events: log.slice(-200), suggestions: [], hub: null });
+const greets = async () => { await socket.opens({ nodes: [{ id: 'n', name: 'desk', online: true }], accounts: [], sessions: [her], events: log.slice(-200), suggestions: [], hub: null }); await socket.says({ t: 'pong' }); };
 const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo/g) ?? [];
 /** The hub is replaced by one with this log, to which others have added so much since. */
 const restored = async (backup: typeof log, since: number) => { await socket.gone(); log = backup; others(since); await wait(1100); await greets(); };
@@ -34,7 +35,7 @@ beforeEach(async () => {
   socket = hubSocket();
 });
 afterEach(async () => { await p.close(); wsManager.stop(); });
-const opens = async () => { wsManager.start(); await greets(); p = await draw(createElement(LysicaView)); await wait(50); };
+const opens = async (props: { alone?: boolean } = {}) => { wsManager.start(); await greets(); p = await draw(createElement(LysicaView, props)); await wait(50); };
 
 test('what she said that is not in that log goes, also where the hub then has nothing of hers to answer with', async () => {
   others(5);
@@ -75,4 +76,43 @@ test('an answer of hers is said aloud once, also when only her conversation, slo
   await reply('echo');
   assert.deepEqual([said(), aloud.mock.calls.map((c) => String(c.arguments[0]))], [['alpha', 'delta', 'echo'], ['bravo', 'delta', 'echo']]);
   aloud.mock.restore();
+});
+
+test('what was read, closed or passed by under its numbers says nothing of that log: a reply nobody asked for is marked over her line there too', async () => {
+  for (const how of ['the mark is closed', 'the owner is at it in the open conversation'] as const) {
+    if (how !== 'the mark is closed') { await p.close(); wsManager.stop(); newPage(); [log, takes] = [[], 10]; socket = hubSocket(); }
+    const first = note('l', 'hook.Stop', { lastMessage: 'alpha' });
+    hub.set('/api/lysica', () => ({ session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id: first.id, at: first.at, text: 'alpha' } }));
+    hub.set('/api/sessions/l/events', () => ({ events: log.filter((e) => e.sessionId === 'l') }));
+    others(4);
+    const backup = [...log], asksHer = async () => { await socket.says({ t: 'event', event: note('l', 'hook.UserPromptSubmit', { prompt: OUTSIDE, sentBy: 'system' }) }); };
+    others(400);
+    await opens({ alone: how === 'the mark is closed' });
+    await asksHer();
+    await reply('bravo');
+    const bravo = log.length;
+    if (how === 'the mark is closed') await press(p, 'lys-unread-close'); else await happens('keydown', { key: 'a' });
+    await p.show(createElement(LysicaView, { alone: true }));
+    assert.equal(p.text('lys-unread'), null, how);
+    await socket.says({ t: 'event', event: others(10) });
+    await restored(backup, 400);
+    await wait(50);
+    await asksHer();
+    await reply('charlie');
+    assert.deepEqual([log.length, p.text('lys-unread')], [bravo, 'New from Lysica'], how);
+  }
+});
+
+test('and her words over the line that are not in that log stand there no more', async () => {
+  others(5);
+  const backup = [...log];
+  others(400);
+  hub.set('/api/sessions/l/events', () => ({ events: log.filter((e) => e.sessionId === 'l') }));
+  await opens({ alone: true });
+  await socket.says({ t: 'event', event: note('l', 'hook.UserPromptSubmit', { prompt: 'is it green?', sentBy: 'human' }) });
+  await reply('bravo');
+  assert.equal(p.text('lys-said'), 'bravo');
+  await restored(backup, 250);
+  await wait(50);
+  assert.equal(p.text('lys-said'), null);
 });

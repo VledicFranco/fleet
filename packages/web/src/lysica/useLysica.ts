@@ -1,11 +1,12 @@
-// Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper, her last answer),
-// re-read when her session changes, when the hub is back, and when a Lysica event, an audit entry of hers (the keeper
-// waiting, failing or waking her, the drive switch) or an answer arrives, so a page never shows a stale "waking up".
+// Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper, her last answer, what she said of
+// ended work), re-read when her session changes, when the hub is back, and when a Lysica event, an audit entry of hers (the keeper
+// waiting, failing or waking her, the drive switch), an answer or that she was told of ended work arrives, so a page never shows a stale "waking up".
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
+import { AGAIN_MS, lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
 import { useAsked, type Asked } from '../decisions/index.ts';
 import { useFleet } from '../kit/index.ts';
+import { newestId } from './chat.ts';
 import { herSession } from './her.ts';
 
 /** This list, or the one before it for as long as both hold the same: what is made of it is then not made anew. */
@@ -15,20 +16,44 @@ export function useSame<T>(now: T[]): T[] {
   return had.current;
 }
 
-export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
+/**
+ * `upTo`: how far `status` says what the owner has yet to see of ended work (`endedWork`): the hub had every event up to that one as it answered. 0: it has said
+ * nothing yet; null: it says nothing of that (a hub of an older release). `refresh`: asks now; rejects where no answer comes.
+ */
+export interface Hers { s: SessionInfo | null; status: LysicaStatus | null; upTo: number | null; refresh: () => Promise<void>; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void }
+
+export function useLysica(): Hers {
   const fleet = useFleet();
   const [status, setStatus] = useState<LysicaStatus | null>(null);
+  /** The newest event this page had as it asked, and in which log of the hub's: one put back (a backup restored) begins its numbers again. */
+  const [asked, setAsked] = useState({ to: 0, log: 0 }), log = fleet.back?.times ?? 0, { connected } = fleet;
   const s = herSession(fleet.sessions, fleet.nodes, status?.retired);
-  const lastLysicaEvent = fleet.events.findLast((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.') || (e.kind === 'hook.Stop' && e.sessionId === s?.id))?.id ?? 0;
-  const refresh = useCallback(() => { void lysicaApi.status().then(setStatus, () => undefined); }, []);
-  useEffect(refresh, [refresh, s?.id, fleet.connected, lastLysicaEvent]);
+  const lastLysicaEvent = fleet.events.findLast((e) => e.kind.startsWith('lysica.') || e.kind.startsWith('audit.lysica.') || e.kind === 'task.told' || (e.kind === 'hook.Stop' && e.sessionId === s?.id))?.id ?? 0;
+  const newest = useRef({ to: 0, log }), asks = useRef({ last: 0, had: 0 });
+  newest.current = { to: newestId(fleet.events), log };
+  const refresh = useCallback(async () => {
+    const n = ++asks.current.last, at = newest.current, now = await lysicaApi.status();
+    if (n < asks.current.had) return; // one asked for later was here first
+    asks.current.had = n;
+    setStatus(now);
+    setAsked(at);
+  }, []);
+  const look = useCallback(() => { void refresh().catch(() => undefined); }, [refresh]);
+  useEffect(() => {
+    let over = false, again: ReturnType<typeof setTimeout> | undefined;
+    // Out of reach, it is asked as it is back.
+    const ask = () => { void refresh().catch(() => { if (!over && connected) again = setTimeout(ask, AGAIN_MS); }); };
+    ask();
+    return () => { over = true; clearTimeout(again); };
+  }, [refresh, s?.id, connected, lastLysicaEvent]);
   // While she is not running, ask again every few seconds: the keeper's state moves on its own (back-off, waking).
   useEffect(() => {
     if (s) return;
-    const t = setInterval(refresh, 4000);
+    const t = setInterval(look, 4000);
     return () => clearInterval(t);
-  }, [s, refresh]);
-  return { s, status, setStatus };
+  }, [s, look]);
+  const upTo = !status || asked.log !== log ? 0 : !status.endedWork ? null : Math.max(asked.to, status.lastReply?.id ?? 0, ...status.endedWork.map((r) => r.id));
+  return { s, status, upTo, refresh, setStatus };
 }
 
 /** What stands in her conversation of what she asks: the page decides it once, for her conversation and the canvas's tray (decisions/AskedHere.tsx, `HerAsked`).

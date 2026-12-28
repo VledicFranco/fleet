@@ -3,7 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import { draw, happens, newPage, put, type Drawn } from '../page.testkit.ts';
+import { draw, happens, newPage, put, wait, type Drawn } from '../page.testkit.ts';
 import { ChatPane, useChatSplit, type ChatSplit } from './Chat.tsx';
 
 const HIGH = 844;
@@ -188,6 +188,30 @@ test('a tap on the line acts as its click comes and not as the finger lifts, for
   await p.close();
   await happens('click', click(1));
   assert.equal(took(), 8 + 2 * WAYS.length, 'the line is gone, and so is its wait for a click');
+});
+
+test('what comes over her line alone, or goes from there, moves the line between the two: for half a second that takes no tap, for one on its way was meant for the answer that stood there; its keys are not held up', async () => {
+  const p = await start(88), beside = { detail: 1, stopPropagation: () => undefined, preventDefault: () => undefined, target: { closest: () => null } };
+  const presses = async () => { await act(async () => { const grip = p.props('chat-grip') as unknown as Grip; grip.onPointerDown(finger(HIGH - 88)); grip.onPointerUp({}); }); await happens('click', beside); };
+  for (const high of [150, 88]) {
+    await p.lay('chat-pane', { clientHeight: high });
+    for (const ms of [0, 100, 300]) {
+      await wait(ms);
+      await p.tap('chat-grip');
+      assert.deepEqual([...now(), chat.pane.alone], [88, 88, true], `${high} px high, ${ms} ms on: a tap on it`);
+      await presses();
+      assert.deepEqual([...now(), chat.pane.alone], [88, 88, true], `${high} px high, ${ms} ms on: one whose finger lifted beside it`);
+    }
+    await wait(60);
+    await p.tap('chat-grip');
+    assert.deepEqual(now(), [354, 354], 'then it is the owner\'s own');
+    await p.tap('chat-grip');
+    assert.deepEqual(now(), [88, 88], 'and what the owner does with it holds nothing up');
+  }
+  await p.lay('chat-pane', { clientHeight: 150 });
+  await key(p, 'ArrowUp');
+  assert.deepEqual([...now(), chat.pane.alone], [280, 280, false]);
+  await p.close();
 });
 
 test('her line alone under a question that waits: it lacks nothing there and told of none, so it is asked what it would lack over the opened conversation before a tap or a key opens it; where it leaves none, they lead to her address and no height is chosen', async () => {

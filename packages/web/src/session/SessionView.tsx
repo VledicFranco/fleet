@@ -9,7 +9,7 @@ import { BrowserChip, BrowserView, usePane, type Pane } from '../browser/index.t
 import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
-import { Chat, useTalk } from './Chat.tsx';
+import { asksInTerminal, Chat, useTalk } from './Chat.tsx';
 import { Composer } from './Composer.tsx';
 import { Remove, StartAgain } from './Ended.tsx';
 import { FirstPrompt } from './FirstPrompt.tsx';
@@ -44,7 +44,7 @@ function Page({ s }: { s: SessionInfo }) {
   const talk = useTalk(s, chat);
   // Whoever had the keys in a browser that goes, or on its button, goes on from the switch; where that goes too (Lysica's, a login's), from the terminal.
   const goOn = () => (s.role === 'worker' ? toView.current : top.current?.querySelector<HTMLElement>('.term-wrap'))?.focus({ preventScroll: true });
-  const pane = usePane(s, fleet.sessions, goOn);
+  const pane = usePane(s, fleet.sessions, goOn, asksInTerminal(s));
   const node = fleet.nodes.find((n) => n.id === s.nodeId);
   const account = fleet.accounts.find((a) => a.id === s.accountId);
   const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId), free = canTake(s, fleet.accounts);
@@ -130,9 +130,9 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
   };
   const stop = () => { pane.leave(); void go(() => del(base)); };
   const worker = s.role === 'worker', live = s.state !== 'exited';
-  // On a phone what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
-  // ended nothing is changed any more: what is left to do with it stands there.
-  const small = useMedia('(max-width: 700px)');
+  // On a phone, upright or on its side, what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
+  // ended nothing is changed any more: what is left to do with it stands there. (chat.css has the same window.)
+  const small = useMedia('(max-width: 700px), (max-height: 480px)');
   // There its browser's chip, which comes and grows as the browser opens, stands under the switch, and moves nothing under a finger that is on its way to it.
   const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
   // It is another element there: as the page crosses that width, whoever has the keys on it keeps them.

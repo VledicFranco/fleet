@@ -54,6 +54,7 @@ for (const [button, does] of [['suggestion-dismiss', 'dismiss'], ['suggestion-ac
     await wait(100);
     await p.tap(button);
     assert.deepEqual(sent(), [`suggestions/1/${does}`, `suggestions/2/${does}`]);
+    assert.equal(new Set(calls.map((c) => c.body.mark).filter(Boolean)).size, 2, 'each has a mark of its own: what the browser sends twice counts once');
     await p.close();
   });
 }

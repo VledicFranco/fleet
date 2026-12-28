@@ -54,14 +54,16 @@
   .session-term > .chat + .session-foot { margin-top: 0; }
   .chat-now > .link-btn { display: inline-flex; }
   /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little.
-     The browser in its place is held where it is: a finger may be on it. */
+     The browser in its place is held where it is, by engines that hold a page's place (Chromium; WebKit does not): a finger may be on it. */
   .session-main:not(.with-browser):has(.chat) { overflow-anchor: none; }
   .view-room { display: inline-flex; }
 }
-@media (max-width: 700px) {
+/* Where the settings are behind one button (SessionView.tsx), which open under both. */
+@media (max-width: 700px), (max-height: 480px) {
   .session-tools { position: relative; width: 100%; }
-  /* Beside the button that opens the settings, which open under both. */
   .session-tools:has(> .session-set) > .view-place { position: absolute; top: -2px; right: 0; }
+}
+@media (max-width: 700px) {
   .chat-lines { height: calc(100vh - 354px); height: calc(100dvh - 354px); min-height: 240px; }
   .chat-told { max-width: 92%; }
   /* Three views beside it, or the room for the third: less air. On a narrower phone the settings' button is its word alone, and on the smallest its picture alone, so that wider letters have room too. */

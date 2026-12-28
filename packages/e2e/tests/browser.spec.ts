@@ -121,6 +121,8 @@ test('W-2 AC-1: the session\'s page says where its browser is and shows it live,
   const view = page.getByTestId('browser-view');
   await expect(view).toHaveAttribute('data-phase', 'live');
   await expect(view.getByTestId('view-address')).toHaveText('127.0.0.1');
+  // Where the bar has the room, the button that brings a second agent into this browser says so in full.
+  await expect(view.getByTestId('view-add-agent')).toHaveText('Add an agent', { useInnerText: true });
   await expect(view.getByTestId('view-title')).toHaveText('Fleet e2e start');
   // The picture is the page's: blue at its corner, the yellow button in its middle. A canvas nothing was drawn on is neither.
   await expect.poll(() => colourAt(page, 0.05, 0.05), { message: 'the page\'s ground, top left' }).toBe('blue');
@@ -211,6 +213,16 @@ test('W-2 AC-3: on the smallest phone a finger up the picture scrolls Fleet\'s p
     const view = page.getByTestId('browser-view'), canvas = page.getByTestId('view-canvas'), place = page.getByTestId('view-place');
     await expect(view).toHaveAttribute('data-phase', 'live');
     await expect.poll(() => colourAt(page, 0.5, 0.4), { message: 'the button, in the middle of the picture' }).toBe('yellow');
+    // ADR-040 §6 on a phone: the button that brings a second agent into this browser keeps a word (a plus alone, beside a page's
+    // address, says «new tab»), and the buttons stay on the bar's first line for it, beside the mark of its state, which is always
+    // there: under it the bar would be higher looking than driving. One look at all of it (a page moves between two looks).
+    await expect(view.getByTestId('view-add-agent')).toHaveText('Agent', { useInnerText: true });
+    const line = await view.evaluate((v) => {
+      const box = (s: string) => v.querySelector(s)!.getBoundingClientRect(), mid = (b: DOMRect) => b.top + b.height / 2;
+      const [mark, add, bar] = [box('.bv-state'), box('[data-testid="view-add-agent"]'), box('.bv-bar')];
+      return { beside: Math.abs(mid(add) - mid(mark)) < 1, inside: add.right <= bar.right + 0.5 };
+    });
+    expect(line, 'beside the mark of its state, and inside the bar').toEqual({ beside: true, inside: true });
     const screen = await phone.newCDPSession(page);
     /** The fingers that are down, as the screen is told of them: none ends the touch. */
     const fingers = (down: Array<[number, number]>, first = false) => screen.send('Input.dispatchTouchEvent', { type: down.length === 0 ? 'touchEnd' : first ? 'touchStart' : 'touchMove', touchPoints: down.map(([x, y], id) => ({ x, y, id })) });
@@ -379,7 +391,7 @@ test('W-1 AC-1: stopping the session ends its browser, and the session that work
   expect((await look(guest.id)).data.open, 'the browser the helper worked in is gone').toBe(false);
 });
 
-test('ADR-040 §1: the commander has a browser of her own, and her page says where she is and shows it live behind one button', async ({ page }) => {
+test('ADR-040 §1: the commander has a browser of her own, and her page says where she is and shows it live behind one button', async ({ page, browser }) => {
   const her = await fleet.readyLysica();
   expect(her.browser, 'as every session started with nothing chosen').toEqual({ profile: null });
   await browse(her.id, '/');
@@ -441,4 +453,32 @@ test('ADR-040 §1: the commander has a browser of her own, and her page says whe
   await page.waitForTimeout(1500); // as above
   await expect(page).toHaveURL(/#\/lysica$/);
   await expect(button).toHaveText('127.0.0.1');
+
+  // On the smallest phone her dialog is the narrowest place the bar stands in, and it is as high driving as looking there too
+  // (UX.md): the picture stands where it stood as she is taken over. (Seen, in this container's wide letters: the line with back,
+  // forward, again and «Hand back» 1 px too long, the bar in two lines, the picture 48 px lower under the finger that took over.)
+  const phone = await browser.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const small = await phone.newPage();
+  try {
+    await login(small, fleet);
+    await small.goto(`${fleet.url}/#/lysica`);
+    await small.getByTestId('lys-tab-her').tap();
+    await small.getByTestId('her-browser').tap();
+    const hers = small.getByTestId('her-browser-view'), its = hers.getByTestId('browser-view');
+    await expect(its).toHaveAttribute('data-phase', 'live');
+    await hers.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished))); // as above: its place is measured once it has grown into it
+    await expect(hers).not.toHaveClass(/arriving/);
+    await expect(its.getByTestId('view-add-agent')).toHaveText('Agent', { useInnerText: true });
+    // Her page is drawn: until its first picture the place has a shape of its own, and would be measured 16 px higher than it stays.
+    await expect.poll(() => colourAt(small, 0.5, 0.4), { message: 'her page, drawn at its own shape' }).toBe('yellow');
+    const stood = await placeIn(its);
+    await its.getByTestId('view-take-over').tap();
+    await expect(its).toHaveAttribute('data-phase', 'held');
+    expect(await placeIn(its), 'the picture stands where it stood').toEqual(stood);
+    await its.getByTestId('view-hand-back').tap();
+    await expect(its).toHaveAttribute('data-phase', 'live');
+    expect(await placeIn(its), 'and as she has it back').toEqual(stood);
+    // The hub's word that she has it back, not the page's wish: a hold left behind would last its three minutes.
+    await expect.poll(() => browsing(her.id)).toEqual({ site: '127.0.0.1', held: false, touched: true });
+  } finally { await phone.close(); }
 });

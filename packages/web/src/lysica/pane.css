@@ -65,22 +65,67 @@
    conversation, where it is whole and what she offers can be pressed. It shares the foot of a phone with what waits, so it is bounded as her line is
    (below): three lines over what is being written on a screen no higher than 720 px, and one where a note under the bar leaves still less. */
 .lys-said { flex: none; display: flex; align-items: flex-start; gap: 4px; padding: 0 4px 4px var(--inset); font-size: 13.5px; line-height: 1.45; }
-.lys-said-text { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow-wrap: anywhere; cursor: pointer; }
+.lys-said-text { flex: 1; min-width: 0; display: block; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+/* Cut words count as seen by nobody until they are opened or closed (over.ts, which says how many lines each has: `--lines`). */
+button .lys-said-one { overflow: hidden; display: -webkit-box; -webkit-line-clamp: var(--lines, 7); -webkit-box-orient: vertical; }
 .lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: var(--r-1); }
 .lys-said .icon-btn { flex: none; }
-/* An answer nobody asked for, or that this page cannot place, is not laid over her line: one line says that it is there, and leads to it. */
+/* For half a second after it came or grew it takes no tap (kit/moved.ts): × shows that, and the words are there to be read from the first moment. */
+.lys-said-text[aria-disabled] { opacity: 1; }
+/* Several of them, as when work of hers ended while the owner was away, share those lines: the oldest first, the last line counts what has no room. */
+.lys-said-all { display: block; }
+.several .lys-said-all { display: flex; flex-direction: var(--row, column); gap: 3px 8px; }
+.several .lys-said-one { position: relative; padding-left: 13px; }
+.several .lys-said-one::before { content: ''; position: absolute; left: 1px; top: calc(.5lh - 2.5px); width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); }
+.lys-said-more { padding-left: 13px; color: var(--muted); }
+.lys-said-more.few { display: none; }
+/* Where the rules below leave them one line (`--row`, `--rest`) that is the first one's, and the count of all the others stands at its end. */
+.lys-said-all[data-rest]::after { content: 'and ' attr(data-rest) ' more'; display: var(--rest, none); flex: none; color: var(--muted); }
+/* An answer nobody asked for, or that this page cannot place, is not laid over her line: one line says that it is there, and leads to it. Under her words
+   it takes a row of its own: those give it more than its height (over.ts, `roomOver`), so that what waits over her line has no less room than without it. */
 .lys-news { align-items: center; }
 .lys-news .lys-said-text { display: flex; align-items: center; gap: 8px; color: var(--lys-teal); }
 .lys-news .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lys-teal); }
-/* Under her words it takes a row of its own: those give it more than its height, so that what waits over her line has no less room than without it.
-   It weighs no more than the rule it changes (:where): where a low window, a line being written or a notice leave her words less, below, they still do. */
-:where(.lys:has(.lys-news) .lys-said:not(.lys-news, .lys-going)) .lys-said-text { -webkit-line-clamp: 3; }
 /* What the owner sent from her line, until she has taken it: one line, as her line is theirs to write the next in. What she read as Fleet's instead
    is said in its place, and leads to the conversation, where it is sent as the owner's. */
 .lys-going { align-items: center; gap: 8px; padding-block: 2px 6px; color: var(--muted); }
 .lys-going .ellipsis { flex: 1; min-width: 0; }
 .lys-fleets .lys-said-text { display: flex; align-items: center; gap: 8px; color: var(--warn); white-space: nowrap; }
-@media (max-height: 720px) { .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; } }
+/* Three lines in all while the owner writes (above), and on a small phone while a question with three answers or more waits folded over them that is no decision card (one line, below): seven
+   leave those answers no room to be whole (pane-phone.spec.ts). One thing has the three, two or three have one each, and of more the first two stand there and the last line counts the
+   others. A tap shows the rest, as ever, and cut words count as seen by nobody. */
+@media (max-height: 720px) {
+  :where([data-short] .lys:has(textarea:not(:placeholder-shown))) button .lys-said-one { -webkit-line-clamp: 3; }
+  :where([data-short] .lys:has(textarea:not(:placeholder-shown))) .several .lys-said-one { -webkit-line-clamp: 1; }
+  :where([data-short] .lys:has(textarea:not(:placeholder-shown))) .lys-said-all:has(> .few) > :is(.lys-said-one:nth-child(n + 3), .lys-said-more:not(.few)) { display: none; }
+  :where([data-short] .lys:has(textarea:not(:placeholder-shown))) .lys-said-all > .few { display: block; }
+}
+@media (max-height: 680px) {
+  :where(body:has(.tray-sheet:not(.open) .decision-options > .btn:nth-child(3)) [data-short]) button .lys-said-one { -webkit-line-clamp: 3; }
+  :where(body:has(.tray-sheet:not(.open) .decision-options > .btn:nth-child(3)) [data-short]) .several .lys-said-one { -webkit-line-clamp: 1; }
+  :where(body:has(.tray-sheet:not(.open) .decision-options > .btn:nth-child(3)) [data-short]) .lys-said-all:has(> .few) > :is(.lys-said-one:nth-child(n + 3), .lys-said-more:not(.few)) { display: none; }
+  :where(body:has(.tray-sheet:not(.open) .decision-options > .btn:nth-child(3)) [data-short]) .lys-said-all > .few { display: block; }
+}
+/* On another tab of the open pane and while she sleeps, what she said of ended work: whole, and it scrolls where it would take more than a third of the pane, or, in a low one as a
+   phone's or where something she asks stands there, more than two and a half lines (sooner while she sleeps: what brings her back is under it). The conversation itself has it in it. */
+div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh + 3px), 100cqh - 320px, 33cqh); overflow: hidden auto; }
+.lys-panel:has(> .lys-wake) div.lys-said-text { max-height: clamp(calc(2.5lh + 3px), 100cqh - 600px, 33cqh); }
+.lys:has(> .asked-here) div.lys-said-text { max-height: calc(2.5lh + 3px); }
+.chat-pane:not([data-short]) .lys-said { padding-block: 6px 4px; border-top: 1px solid var(--line); }
+/* While she sleeps they come first in the open pane, which scrolls as one then (lysica.css), and go with it: they lie over nothing, least of all over what brings her back. In a pane
+   as low as a small phone's what she is good for gives way to both, as it does in a lower one without them. Opened over a phone's map it is lower still: there her state beside her name
+   says what the title does, and over why she cannot wake they have a line and a half. */
+.chat-pane:not([data-short]) .lys-panel:has(> .lys-wake) > .lys-said { border-top: 0; border-bottom: 1px solid var(--line); }
+@container chat (max-height: 640px) {
+  .lys-panel > .lys-said + .lys-wake { padding-block: 12px; gap: 8px; }
+  .lys-panel > .lys-said + .lys-wake .lys-wake-about { display: none; }
+}
+@container chat (max-height: 440px) {
+  .lys-panel > .lys-said + .lys-wake { padding-top: 4px; gap: 6px; }
+  .lys-panel > .lys-said + .lys-wake h2 { display: none; }
+  .lys-panel > .lys-said + .lys-wake > .callout { padding-block: 8px; }
+  .lys-panel > .lys-said:has(+ .lys-wake > .callout) div.lys-said-text { max-height: calc(1.5lh + 3px); }
+}
 [data-short] .lys-panel { min-height: 0; overflow-y: auto; }
 [data-short] .lys-composer { padding: 0 10px 10px; }
 [data-short] .lys-wake { padding: 4px var(--inset) 6px; gap: 8px; justify-content: flex-start; }
@@ -116,11 +161,15 @@
    the owner writes it is one line, over as many rows of theirs as the window has left; and why the line is off, or why words came back, stands
    there in their place. */
 @media (max-height: 480px) {
-  .lys-said-text { -webkit-line-clamp: 3; }
-  .lys:has(textarea:not(:placeholder-shown)) .lys-said { align-items: center; padding-block: 0; }
-  .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  [data-short] .lys:has(textarea:not(:placeholder-shown)) .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
+  [data-short] .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+  [data-short] .lys:has(textarea:not(:placeholder-shown)) .lys-said-one { -webkit-line-clamp: 1; }
+  [data-short] .lys:has(textarea:not(:placeholder-shown)) :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
   [data-short] .lys-inputrow textarea { max-height: min(120px, 100vh - 210px); max-height: min(120px, 100dvh - 210px); }
   [data-short] .lys:has(.lys-gate, .lys-composer > .error) .lys-said { display: none; }
+  /* What she asks keeps its yes and its no whole in sight, under a line of it: less air, and of a question of Claude's own not what its two buttons do. */
+  .lys-ask { max-height: 66%; gap: 6px; padding-block: 8px; }
+  .lys-ask > .small { display: none; }
 }
 @media (max-height: 640px) {
   /* Under a note, why words came back stands in the place of her words: what waits keeps its room over her line. */
@@ -128,16 +177,33 @@
   body:has(.hud-notes > .hud-note) [data-short] .lys-composer:has(> .error) textarea { max-height: calc(2lh + 11px); }
 }
 @media (max-height: 560px) {
-  body:has(.hud-notes > .hud-note + .hud-note) .lys-said { align-items: center; padding-block: 0; }
-  body:has(.hud-notes > .hud-note + .hud-note) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said-one { -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] textarea { max-height: calc(2lh + 11px); }
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-composer > .error { max-height: 2.5lh; }
 }
 @media (max-height: 500px) {
-  body:has(.hud-notes > .hud-note) .lys-said { align-items: center; padding-block: 0; }
-  body:has(.hud-notes > .hud-note) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note) [data-short] .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
+  body:has(.hud-notes > .hud-note) [data-short] .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+  body:has(.hud-notes > .hud-note) [data-short] .lys-said-one { -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note) [data-short] :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
   [data-short] .lys-composer:has(> .error) textarea, body:has(.hud-notes > .hud-note) [data-short] textarea { max-height: calc(2lh + 11px); }
   [data-short] .lys-composer > .error { max-height: 2.5lh; }
+}
+/* Under a decision card that waits folded over her line (decisions/decisions.css, .tray-sheet) they are one line too, the first one's, on a screen
+   no higher than 800 px: at 640 px seven of hers put the card's last answer under the sheet's end and at 732 px they left its words no room, as a
+   note under the bar does to a higher one; where both would fit, the map has the 103 px. An answer is worth more room than what she said, and a tap
+   leads to all of it as ever; cut, or not drawn, it counts as seen by nobody. The one line has its height as a limit too: Safari cuts nothing by a
+   clamp on a button, and showed all her lines 44 px apart, so the clamp is on what stands in it. Opened, the tray lies over the conversation and
+   takes nothing from it, and where the conversation is open her words take nothing from the tray; a mark of news or of what is on its way is one
+   line as it is. Under a question of another kind with three answers or more they are three lines on a small phone (above). */
+@media (max-height: 800px) {
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) .lys-said:where(:not(.lys-news, .lys-going)) { align-items: center; padding-block: 0; --row: row; --rest: block; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short] .lys-said:not(.lys-news, .lys-going)) .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) .lys-said-one { -webkit-line-clamp: 1; }
+  body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
 }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) { [data-short] .lys-composer > .error { max-height: 5.5lh; } }
 /* ---- what she asked on a decision card (decisions/AskedHere.tsx): first in her conversation, one at a time (H-21). The card takes no more than `--most` of the

@@ -38,17 +38,23 @@ const ACTS = ['pointerdown', 'touchmove', 'wheel', 'click', 'keydown', 'input', 
 
 /**
  * Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here.
+ * Where the page has to open on its terminal, which alone can answer (`needed`), what is remembered waits until the page's switch has looked (`setOne`): it opens beside
+ * the terminal where both have room, and not in its place.
  * One that closes by itself while it stands in the place of the rest leaves that place, and a toast says why: what was under it is there again. Is it back before the
  * owner did anything on the page, and soon, it has that place again. `goOn`: gives the keys a place where what had them went with the browser.
  */
-export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], goOn?: () => void): Pane {
+export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], goOn?: () => void, needed = false): Pane {
   const [last, setLast] = useLocal('browser.open', false);
   const [wide, setWide] = useLocal('browser.wide', false);
-  const [one, setOne] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
-  const first = (x: SessionInfo | undefined): boolean => !!x && (takeAsked(x.id) || (last && browsingOf(x, sessions) !== null));
-  const [at, setAt] = useState(() => ({ id: s?.id, open: first(s) }));
+  const [one, see] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
+  const first = (x: SessionInfo | undefined): { id: string | undefined; open: boolean; waits?: boolean } => {
+    const led = !!x && takeAsked(x.id), left = !led && !!x && last && browsingOf(x, sessions) !== null;
+    return { id: x?.id, open: led || (left && !needed), waits: left && needed };
+  };
+  const [at, setAt] = useState(() => first(s));
   let now = at;
-  if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }
+  if (s?.id !== at.id) { now = first(s); setAt(now); }
+  const setOne = (o: boolean): void => { see(o); setAt((a) => (a.waits ? { id: a.id, open: !o } : a)); };
   const browsing = s ? browsingOf(s, sessions) : null, live = browsing !== null, open = now.open && !!s?.browser, over = open && one;
   /** It left its place by itself just now. */
   const [left, setLeft] = useState(false);

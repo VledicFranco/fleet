@@ -70,13 +70,15 @@ test('E-12 AC-1 AC-2 AC-3: a webhook has Fleet tell Lysica in her terminal, with
     const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' })).newPage();
     await login(phone, f);
     await expect(phone.getByTestId('lys-unread')).toHaveText('New from Lysica');
-    await expect(phone.getByTestId('lys-said')).toHaveCount(0);
+    // Her answer before it, to the owner's own words, stands there: it came on the desk after they last touched that page (A-25). The mark leads past it, to what it tells of.
+    await expect(phone.getByTestId('lys-said-one')).toHaveText(['Echo: and the docs, please']);
     await phone.getByTestId('lys-unread').getByTitle('Open the conversation').tap();
     await expect(phone).toHaveURL(/#\/lysica$/);
     await expect(phone.getByTestId('lys-her').last()).toBeInViewport();
     await phone.goBack();
     await expect(phone.getByTestId('chat-pane')).toHaveAttribute('data-short', 'true');
     await expect(phone.getByTestId('lys-unread')).toHaveCount(0);
+    await expect(phone.getByTestId('lys-said')).toHaveCount(0);
     await phone.context().close();
   } finally { await f.stop(); }
 });

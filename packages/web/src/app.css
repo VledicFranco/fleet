@@ -32,6 +32,7 @@ p { margin: 0; }
 .tone-broken { color: var(--err); }
 .tone-working { color: var(--violet); }
 .tone-done { color: var(--ok); }
+.tone-unsolved { color: var(--muted); }
 .tone-quiet { color: #7d8599; }
 .tone-unknown { color: #a2a9bb; }
 .tone-fill { fill: currentColor; stroke: none; }
@@ -279,6 +280,9 @@ section { margin-bottom: 22px; }
 .asked-lasting > .icon { margin-right: 4px; vertical-align: -2px; color: var(--warn); }
 /* In a session's panel: what its bar, its card, the answers, the prompt box and, in one column, the keys leave of the screen, and never less than five lines. */
 .permission .asked-lines:not(.open) { max-height: max(5lh, 100vh - var(--rest, 520px)); max-height: max(5lh, 100dvh - var(--rest, 520px)); }
+/* In a window no higher than a phone on its side what is asked has less air, under a session's card that has a phone's, and of a question of Claude's own it leaves out what
+   its two buttons do, as the tray and hers: they are in sight as the page opens. */
+@media (max-height: 480px) { .session-header { padding-block: 12px; } .permission { gap: 6px; padding-block: 8px; } .permission > .small { display: none; } }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
    The animation it came with would hold it at full strength. */
 .gone { opacity: .5; animation: none; }

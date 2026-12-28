@@ -12,7 +12,10 @@ import { Day, DAY } from './day.ts';
 
 /** What the owner writes to her in journey 3, and what she answers: how long the real one's answers are is V-12's and V-16's. */
 export const ORDER = 'Write down what the garden needs before the frost';
-const ANSWERS = { [ORDER]: 'It has started on the laptop. I will tell you when it is done.' };
+const ANSWERS = {
+  [ORDER]: 'It has started on the laptop. I will tell you when it is done.',
+  '(note 1 on tasks)': 'The receipt for the washing machine is nowhere. I will ask the shop for it.',
+};
 /** On the laptop a turn takes longer than any journey: what is given to it stays at work. */
 const LONG_MS = 3_600_000;
 
@@ -103,6 +106,18 @@ export class Stage {
     return task;
   }
   task(id: number): Promise<TaskInfo> { return this.fleet.ok('GET', `/api/tasks/${id}`); }
+  /**
+   * A job of hers that ends without its result, and what she says of that, half a minute later (ADR-041): a walk before then would have fewer words than one after it.
+   * `seen`: the owner had that in sight then.
+   */
+  async endedJob({ seen = false } = {}): Promise<void> {
+    const { id } = await this.job('desk', await this.knownFolder('desk', 'papers'), 'Find the receipt for the washing machine', 'receipt.pdf');
+    await this.until('the job to end unsolved', async () => (await this.task(id)).status === 'residual');
+    await this.fleet.waitFor((st) => st.sessions.every((x) => x.name !== `task-${id}` || x.state === 'exited'), 60_000, 'its worker to stop');
+    const words = async () => (await this.fleet.ok<{ endedWork: { id: number }[] }>('GET', '/api/lysica')).endedWork.at(-1)?.id;
+    await this.until('what she says of it', async () => !!await words(), 180_000);
+    if (seen) await this.fleet.ok('PUT', '/api/state/lysica.seen', { value: await words() });
+  }
 
   prompt(to: SessionInfo, text: string): Promise<unknown> { return this.fleet.ok('POST', `/api/sessions/${to.id}/prompt`, { text }); }
   spent(account: AccountInfo): void { this.fleet.setFakeUsage(account, { weekPct: 100, sessionPct: 40 }); }

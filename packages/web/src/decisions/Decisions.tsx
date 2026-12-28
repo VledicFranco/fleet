@@ -76,7 +76,7 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, plugins }: {
+export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, onStands, plugins }: {
   items: Decision[]; count: number; lost: boolean;
   /** Something is asked beside the tray (her folder question, in her conversation) and not counted here: then the tray never says that nothing needs the owner. */
   elsewhere?: boolean;
@@ -88,6 +88,8 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   glanced?: boolean;
   /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
+  /** Told whether the tray is drawn, before anybody sees it come or go. */
+  onStands?: (v: boolean) => void;
 }) {
   // A card answered with the keyboard takes the focus with it as it goes: it goes on at the head of the tray.
   const head = useRef<HTMLButtonElement>(null), byKey = useRef(false);
@@ -114,6 +116,8 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
+  useLayoutEffect(() => { onStands?.(there); }, [there]);
+  useLayoutEffect(() => () => onStands?.(false), []);
   if (!there) return null;
   return (
     <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
@@ -225,8 +229,8 @@ export function DecisionCard({ d, gone, lost, plugins, onAnswer }: { d: Decision
   const time = when(d), by = answerBy(d);
   /** Which button was pressed: a decision card's options all answer alike. */
   const pressed = (o: Option) => said === o.answer && (!o.card || o.card.option === chosen);
-  // Opening is the whole card's when it has answers of its own; alone, or as the first of them, it is a button.
-  const go = d.options.length > 1 ? d.options.findLast((o) => o.answer === 'go' && !o.primary) : undefined;
+  // Opening is the whole card's when it has answers of its own, also where none of those is marked as the one to press; alone, or as the first of them, it is a button.
+  const go = d.options.length > 1 ? d.options.findLast((o, i) => i > 0 && o.answer === 'go') : undefined;
   const answers = d.options.filter((o) => o !== go);
   return (
     // With more than one thing to answer, the words are what an answer allows: shown whole.

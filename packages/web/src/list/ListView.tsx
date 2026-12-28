@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import type { FleetEvent } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
-import { askedBy, cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, sessionTone, silent, ToneIcon, urgencyOf, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
+import { askedBy, cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, sessionTone, silent, ToneIcon, urgencyOf, useFleet, useTask, useTasksToSee, useTick, TONE_WORDS } from '../kit/index.ts';
 import { isLysica } from '../lysica/index.ts';
 import { SessionRow } from './SessionRow.tsx';
 import { TasksPanel } from './Tasks.tsx';
@@ -15,10 +15,12 @@ const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust
 
 const quiet = (e: FleetEvent): boolean => QUIET_EVENTS.has(e.kind) || e.kind.startsWith('hook.') || (e.kind === 'session.initial-prompt' && e.data.accepted !== false);
 
-export function ListView() {
+/** `task`: the one whose card on the canvas was opened: its row is there, seen by now or not, and in sight. */
+export function ListView({ task }: { task?: number }) {
   const fleet = useFleet();
   useTick();
-  const tasks = useActiveTasks();
+  const { tasks: toSee } = useTasksToSee(), opened = useTask(task);
+  const tasks = opened && !toSee.some((t) => t.id === opened.id) ? [opened, ...toSee] : toSee;
   const { live, finished, online, waiting, asked } = useMemo(() => {
     const work = fleet.sessions.filter((s) => (s.role === 'worker' || s.role === 'supervisor') && !isLysica(s));
     const online = new Set(fleet.nodes.filter((n) => n.online).map((n) => n.id)), asked = askedBy(fleet.cards);
@@ -47,7 +49,7 @@ export function ListView() {
         {!live.length && <p className="muted">None running.</p>}
         {logins.map((s) => <button key={s.id} className="btn btn-small btn-wrap" onClick={() => navigate(sessionPath(s.id))} data-testid="continue-login"><Icon name="login" size={14} /> <span className="name">Continue login: {account.get(s.accountId) ?? s.name}</span></button>)}
       </section>
-      <TasksPanel tasks={tasks} online={online} />
+      <TasksPanel tasks={tasks} online={online} opened={task} />
       {life.length > 0 && (
         <section data-testid="list-life">
           <h2><Icon name="heart" /> Life and board <span className="count">{life.length}</span></h2>

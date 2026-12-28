@@ -5,7 +5,7 @@ import { bracketedPaste, KEYS, MENU_OPEN } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { test } from './clock.testkit.ts';
 import { TOOK } from './typing.ts';
-import { answer, ASKS, asks, bash, BOX, dialog, holds, menu, OVER, read, runs, typed, type Typed } from './typed.testkit.ts';
+import { answer, ASKS, asks, bash, BOX, CONNECTS, dialog, holds, menu, OVER, read, runs, typed, type Typed } from './typed.testkit.ts';
 
 const MINUTE = 60_000, TASK = 'build the login page', IN = [bracketedPaste(TASK), KEYS.enter];
 const draws = async (w: Typed, screen: string) => { w.draw(screen); await read(w); };
@@ -130,6 +130,97 @@ test('a held Enter is pressed into no frame that is half drawn: it waits until t
   }
 });
 
+/** The owner types this at the terminal, a key at a time, each drawn in the prompt box of `screen` as it comes. */
+const types = async (w: Typed, words: string, screen = BOX) => { for (let i = 1; i <= words.length; i++) { w.s.write(words[i - 1], { human: true }); await draws(w, holds(words.slice(0, i), screen)); } };
+
+test('what the owner types into a box that came back without their prompt is never sent as that prompt, however soon they type; they are told that it is gone', async (t) => {
+  for (const only of [{}, { emptyBox: true, wait: false }]) for (const after of [0, 100, 500, 1500, 2500, 5000]) {
+    const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`;
+    assert.deepEqual(await meets(w, dialog('Do you want to proceed?'), only), { accepted: false, queued: true }, what);
+    w.s.write('1', { human: true }); // its answer, which draws the box again, empty
+    await read(w);
+    await sleep(after);
+    await types(w, 'do not');
+    await sleep(10_000);
+    assert.deepEqual(w.written, [bracketedPaste(TASK), '1', ...'do not'], what);
+    assert.equal(unsent(w).length, 1, what);
+    assert.match(String(unsent(w)), after < 5000 ? /did not show the words then/ : /came back without the words/, what);
+    // Sent into the queue by them, it is theirs alone: that hint says nothing of the prompt.
+    const q = typed(t);
+    await meets(q, dialog('Do you want to proceed?'), only);
+    q.s.write('1', { human: true });
+    await read(q);
+    await types(q, 'stop');
+    q.s.write(KEYS.enter, { human: true });
+    await draws(q, QUEUED);
+    await sleep(10_000);
+    assert.match(String(unsent(q)), /came back without the words/, what);
+  }
+  // Behind words that stand there a key of theirs joins them, as at any prompt.
+  const v = typed(t);
+  await meets(v, dialog('Do you want to proceed?'));
+  v.s.write('1', { human: true });
+  await draws(v, holds(TASK));
+  v.s.write('!', { human: true });
+  await draws(v, holds(`${TASK}!`));
+  await sleep(5000);
+  assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', '!', KEYS.enter], []]);
+});
+
+test('a letter that comes as the box is only half drawn counts as typed into one without the prompt: alone in it, it is not sent', async (t) => {
+  const w = typed(t);
+  await meets(w, dialog('Do you want to proceed?'));
+  w.s.write('1', { human: true });
+  w.draw(`\x1b[?2026h${BOX}`);
+  await w.s.screen();
+  w.s.write('d', { human: true });
+  w.draw(`${holds('d')}\x1b[?2026l`);
+  await sleep(10_000);
+  assert.deepEqual(w.written, [bracketedPaste(TASK), '1', 'd']);
+  assert.match(String(unsent(w)), /did not show the words then/);
+  // A question drawn anew, half of it, as its answer comes: that is no word in the box, where the prompt does stand.
+  const v = typed(t);
+  await meets(v, dialog('Do you want to proceed?'));
+  v.draw(`\x1b[?2026h${dialog('Do you want to proceed?')}`);
+  await v.s.screen();
+  v.s.write('1', { human: true });
+  v.draw(`${holds(TASK)}\x1b[?2026l`);
+  await sleep(10_000);
+  assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', KEYS.enter], []]);
+});
+
+test('an Esc writes nothing: words that the box shows only after one that took the offer away are the prompt, and go in', async (t) => {
+  for (const only of [{}, { emptyBox: true, wait: false }]) for (const late of [0, 700]) {
+    const w = typed(t), what = `${JSON.stringify(only)}, ${late} ms later`, sent = meets(w, OVER, only);
+    await sleep(800); // the box under the offer shows none of them yet
+    w.s.write(KEYS.esc, { human: true });
+    await sleep(late);
+    await draws(w, holds(TASK));
+    await sleep(10_000);
+    assert.deepEqual([await sent, w.written, unsent(w)], [{ accepted: false, queued: true }, [bracketedPaste(TASK), KEYS.esc, KEYS.enter], []], what);
+  }
+});
+
+test('nor is what they type under an offer that took it: the words are given back at once, with what stands there now', async (t) => {
+  for (const only of [{}, { hers: true }, { alone: true }, { emptyBox: true, wait: false }] as Array<{ hers?: true; alone?: true }>) for (const after of [400, 1500]) {
+    const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`, sent = meets(w, OVER, only);
+    await sleep(after);
+    await types(w, 'do n', OVER);
+    const { reason, ...told } = await sent;
+    assert.deepEqual([told, unsent(w)], [{ accepted: false }, [reason]], what);
+    assert.match(String(reason), only.hers || only.alone ? /^somebody typed into its prompt box before .*: what stands there now has to be sent or cleared/ : /did not show the words then: what stands there now has to be sent or cleared/, what);
+    await draws(w, holds('do not del'));
+    await sleep(10_000);
+    assert.equal(w.enters(), 0, what);
+  }
+});
+
+test('the hint of the queue in the box under it is no word of theirs: what it took is given back beside a message that waits', async (t) => {
+  const w = typed(t);
+  assert.deepEqual(await meets(w, OVER.replace(BOX, () => QUEUED)), { accepted: false, reason: TOOK });
+  assert.equal(w.enters(), 0);
+});
+
 test('words that are gone are told so beside the hint of another message in the queue, where a handoff takes that claude, and where the owner typed as it came', async (t) => {
   const w = typed(t);
   await meets(w, holds(TASK, OVER));
@@ -164,6 +255,72 @@ test('a key the owner types while it stands keeps the Enter of the supervisor\'s
     await draws(v, BOX);
     await sleep(10_000);
     assert.match(String(unsent(v)), /that box is empty now/, 'not said to wait in its queue');
+  }
+});
+
+test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is no word typed behind the supervisor\'s that wait under it: their Enter goes in as the box is back; not while a turn runs, by its spinner or by its hooks alone, also one that waits at a permission, which it stops', async (t) => {
+  const escs: Array<[string, (w: Typed) => unknown]> = [['hers', (w) => w.s.hers.type(KEYS.esc)], ['the page\'s', (w) => w.s.interrupt()], ['the owner\'s', (w) => w.s.write(KEYS.esc, { human: true })]];
+  // By its hooks alone: also once the offer is told of, which is then the state that is told in the place of «busy».
+  const turns: Array<[string, spinner: boolean, hook: boolean, seconds: number, waits?: true]> = [['at rest', false, false, 0], ['at rest, told of', false, false, 10], ['at work, by its spinner', true, false, 0], ['at work, by its hooks', false, true, 0], ['at work, by its hooks, told of', false, true, 10], ['at a permission', false, true, 0, true]];
+  for (const only of [{ hers: true }, { alone: true }]) for (const [whose, esc] of escs) for (const [turn, spinner, hook, seconds, waits] of turns) {
+    const w = typed(t), what = `${whose}, ${JSON.stringify(only)}, ${turn}`, over = spinner ? OVER.replace('✻ Baked for 3s', '✻ Baking… (3s · esc to interrupt)') : OVER, works = spinner || hook;
+    if (hook) w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
+    assert.deepEqual(await meets(w, holds(TASK, over), only), { accepted: false, queued: true }, what);
+    if (waits) w.hook('PermissionRequest', bash('ls'));
+    await sleep(seconds * 1000);
+    const turned = waits ? 'awaiting-permission' : hook ? 'busy' : 'idle';
+    assert.deepEqual([w.s.lastClass?.busy, w.s.base.state, w.s.info.state], [spinner, turned, seconds ? 'gate' : turned], what);
+    await esc(w);
+    await draws(w, holds(TASK));
+    await sleep(10_000);
+    assert.equal(w.enters(), works ? 0 : 1, what);
+    assert.match(String(unsent(w)), works ? /^somebody typed into its prompt box before/ : /^$/, what);
+  }
+});
+
+for (const only of [{ hers: true }, { alone: true }]) test(`nor where it is told to be at rest by its screen alone: a turn that no hook ended can still wait at a permission whose dialog never came, or work with its spinner off the screen, however long ago that was; once a hook ended it, or another claude runs, their Enter goes in (${Object.keys(only)[0]})`, async (t) => {
+  const escs: Array<(w: Typed) => unknown> = [(w) => w.s.hers.type(KEYS.esc), (w) => w.s.interrupt(), (w) => w.s.write(KEYS.esc, { human: true })];
+  const nothing = () => {}, begins = (w: Typed) => w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
+  /** Claude Code sends a Notification behind a permission it asks for: that one says nothing of the turn. */
+  const waits = (w: Typed) => { w.hook('PermissionRequest', bash('ls')); w.hook('Notification', { notification_type: 'permission_prompt' }); };
+  const answered = async (w: Typed) => { begins(w); waits(w); await draws(w, runs('ls')); w.s.write('1', { human: true }); await read(w); await sleep(3000); };
+  /** Its prompt's hook was lost: a call's alone told of the turn, and none tells of the sandbox's question. */
+  const called = async (w: Typed) => { w.hook('PreToolUse', bash('ls')); await draws(w, CONNECTS); await sleep(3000); w.s.write('1', { human: true }); await read(w); await sleep(3000); };
+  const another = async (w: Typed) => { begins(w); waits(w); await w.s.stop(); w.s.start(true); w.hook('SessionStart'); await draws(w, BOX); };
+  const turns: Array<[string, before: (w: Typed) => unknown, under: (w: Typed) => unknown, open: boolean]> = [
+    ['at a permission, a while later', begins, waits, true], ['at one that alone told of the turn', nothing, waits, true], ['at what the owner allowed in the terminal', answered, nothing, true], ['told of by a call alone, behind the sandbox\'s question', called, nothing, true],
+    ['ended beside the permission', begins, (w) => { waits(w); w.hook('Stop'); }, false], ['ended', (w) => { begins(w); w.hook('Stop'); }, nothing, false], ['of a claude that is gone', another, nothing, false],
+  ];
+  for (const [i, esc] of escs.entries()) for (const [turn, before, under, open] of turns) {
+    const w = typed(t), what = `${i}, ${turn}`;
+    await before(w);
+    assert.deepEqual(await meets(w, holds(TASK, OVER), only), { accepted: false, queued: true }, what);
+    await under(w);
+    await sleep(10_000);
+    assert.deepEqual([w.s.lastClass?.busy, w.s.base.state, w.s.info.state], [false, 'idle', 'gate'], what);
+    await esc(w);
+    await draws(w, holds(open ? `fix the tests ${TASK}` : TASK));
+    await sleep(10_000);
+    assert.equal(w.enters(), open ? 0 : 1, what);
+    assert.match(String(unsent(w)), open ? /^somebody typed into its prompt box before/ : /^$/, what);
+  }
+});
+
+test('nor does an Esc of the supervisor\'s behind keys of hers in the box leave what stands there hers while no hook ended the turn: it can bring an earlier message back in front of them', async (t) => {
+  for (const ended of [false, true]) {
+    const w = typed(t);
+    await draws(w, BOX);
+    w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
+    await w.s.hers.type('/mod');
+    await draws(w, holds('/mod'));
+    w.hook('PermissionRequest', bash('ls'));
+    if (ended) w.hook('Stop');
+    await sleep(10_000);
+    assert.deepEqual([w.s.lastClass?.busy, w.s.info.state], [false, 'idle']);
+    await w.s.hers.type(KEYS.esc);
+    await draws(w, holds(ended ? '/mod' : 'fix the tests /mod'));
+    assert.match(String(await settle(w.s.hers.type(`el${KEYS.enter}`))), ended ? /^undefined$/ : /^It has words in its prompt box that are not part of this/);
+    assert.deepEqual(w.written, ['/mod', KEYS.esc, ...(ended ? [`el${KEYS.enter}`] : [])]);
   }
 });
 

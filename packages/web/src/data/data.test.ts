@@ -2,7 +2,7 @@
 // vault reveal that sends no password and, like any route, asks for a new cookie on a 401.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSaved, save, saved } from './saved.ts';
+import { loadSaved, save, saved, seenElsewhere } from './saved.ts';
 import { reconnectDelay } from './ws.ts';
 import { PAGE_BUILD, staleBuild } from './build.ts';
 
@@ -99,7 +99,7 @@ test('saved state: the hub\'s value wins, except one this browser could not send
 });
 
 test('the last reply seen never moves backwards: one seen while the hub is asked is sent, and an older one takes the hub\'s', async () => {
-  const store = new Map<string, string>([['fleet.lysica.seen', '40'], ['fleet.unsent', '["lysica.seen"]']]);
+  const store = new Map<string, string>([['fleet.lysica.seen', '55'], ['fleet.unsent', '["lysica.seen"]']]);
   const g = globalThis as Record<string, unknown>;
   const before = { localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), fetch: g.fetch };
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
@@ -121,5 +121,32 @@ test('the last reply seen never moves backwards: one seen while the hub is asked
   } finally {
     g.fetch = before.fetch;
     if (before.localStorage) Object.defineProperty(globalThis, 'localStorage', before.localStorage); else delete g.localStorage;
+  }
+});
+
+test('A-25 AC-8: a page that comes back takes the reply another device showed, never an older one, and nothing from a hub that knows of none; one that does not answer is to be asked again', async () => {
+  const store = new Map<string, string>([['fleet.lysica.seen', '40']]);
+  const before = { localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), fetch: globalThis.fetch };
+  let answer = () => new Response(JSON.stringify({ values: { 'lysica.seen': 50 } }));
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
+  globalThis.fetch = (async () => answer()) as typeof fetch;
+  try {
+    await seenElsewhere();
+    assert.equal(saved('lysica.seen', 0), 50);
+    for (const values of [{ 'lysica.seen': 45 }, {}]) {
+      answer = () => new Response(JSON.stringify({ values }));
+      await seenElsewhere();
+      assert.equal(saved('lysica.seen', 0), 50);
+    }
+    answer = () => new Response('{}', { status: 404 });
+    await seenElsewhere();
+    answer = () => new Response('{}', { status: 502 });
+    await assert.rejects(seenElsewhere());
+    answer = () => { throw new TypeError('Failed to fetch'); };
+    await assert.rejects(seenElsewhere());
+    assert.equal(saved('lysica.seen', 0), 50);
+  } finally {
+    globalThis.fetch = before.fetch;
+    if (before.localStorage) Object.defineProperty(globalThis, 'localStorage', before.localStorage); else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
 });

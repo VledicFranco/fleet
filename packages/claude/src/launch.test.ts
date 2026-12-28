@@ -130,7 +130,7 @@ test('authStatus gives the process of its check, by which one that hangs is ende
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a session of Fleet is given no suggested prompt: grey words in its box can be taken for a draft of the owner\'s, behind which nothing goes in', () => {
+test('a session of Fleet is given no suggested prompt: grey words in its box can be taken for a draft of the owner\'s, behind which Fleet\'s own notes wait and at times what Lysica sends is refused', () => {
   const s = buildSessionSettings({ hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' });
   assert.equal(s.promptSuggestionEnabled, false);
 });

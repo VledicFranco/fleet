@@ -2,11 +2,12 @@
 // keeps more than half of the screen. What a glance needs stays in sight: the question, how it is undone, every answer. Held on three
 // phones, with fingers: the words open where they stand, and that tap answers nothing. It is cut only where that spares the owner
 // something: a reason that fits is whole, and so is one whose card's words scroll (her conversation raised under the sheet), for as long
-// as they would with it cut.
+// as they would with it cut. And what stands under the sheet gives way to it: on a low phone her last words over her line are one line while a
+// card waits folded, so that none of its answers is out of sight.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { lineStands, login } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -34,6 +35,21 @@ const answersOf = (page: Page): string[] => {
 };
 /** Why it is asked, as it is drawn: how many lines of it are in sight, and whether more are cut off under them. */
 const words = (page: Page) => page.getByTestId('needs-you').getByTestId('decision-why').evaluate((e) => ({ lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)), cut: e.scrollHeight > e.clientHeight + 1 }));
+/** Her last words over her line: how many lines of them stand there, and whether they are in sight inside her conversation. */
+const said = (page: Page) => page.getByTestId('lys-said').locator('.lys-said-text').evaluate((e) => {
+  const b = e.getBoundingClientRect(), pane = e.closest('[data-testid="chat-pane"]')!.getBoundingClientRect();
+  return { lines: Math.round(b.height / parseFloat(getComputedStyle(e).lineHeight)), seen: b.height > 0 && b.top >= pane.top && b.bottom <= Math.min(pane.bottom, innerHeight) };
+});
+/** A card as high as they come: three lines of question, six of reason, two of undo, three answers of which one says what it costs in three lines. */
+const SHIP = {
+  what: 'Ship the usage checks that the worker finished on its branch to main, and release them tonight?', why: WHY, recommend: 'ship',
+  undo: 'A release can be rolled back to the commit before it, and the change can be reverted on main.',
+  options: [
+    { id: 'ship', label: 'Rebase, push to main and release', cost: 'about an hour of the worker\'s time: it runs the checks on today\'s main first, and two of them may be red again' },
+    { id: 'ask', label: 'Have the worker sum it up first', cost: 'a few minutes' },
+    { id: 'wait', label: 'Keep it on its branch for now', cost: 'nothing: the change waits where it is' },
+  ],
+};
 /** What a glance needs and does not have whole: how it is undone, the answers, and the words that open the rest. */
 const covered = (page: Page) => page.getByTestId('needs-you').getByTestId('decision-card').evaluate((c) => [...c.querySelectorAll('[data-testid="decision-undo"], [data-testid="decision-more"], .decision-options .btn')].filter((e) => {
   const r = e.getBoundingClientRect();
@@ -131,4 +147,91 @@ test('a conversation that gives way to a card\'s four answers down to her line l
   await expect(shown.getByTestId('decision-why')).not.toHaveClass(/\bopen\b/);
   await page.context().close();
   await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'none' });
+});
+
+test('on a low phone her last words under a card that waits folded are one line, so that each of its answers is whole in sight: under the opened tray, once the card is answered, on a phone high enough for both and under a question of another kind they are seven, and a finger on the one line opens her conversation and answers nothing', async ({ browser }) => {
+  const her = await fleet.session('Lysica');
+  /** She answers with these lines, which then stand over her line on that page. */
+  const says = async (page: Page, text: string) => {
+    await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text });
+    await expect(page.getByTestId('lys-said')).toContainText(text.split('\n').at(-1)!);
+  };
+  const lines = (page: Page) => said(page).then((s) => s.lines);
+  let made = await fleet.ok<DecisionCard>('POST', '/api/cards', SHIP);
+  const page = await phone(browser, 360, 640), sent = answersOf(page);
+  const shown = page.getByTestId('needs-you').getByTestId('decision-card'), toggle = page.getByTestId('needs-you-toggle');
+  await expect(shown).toBeVisible();
+  await expect.poll(() => covered(page), { message: 'over her line alone: its three answers and its undo line are whole in sight' }).toEqual([]);
+  await says(page, 'one\ntwo\nthree\nfour\nfive\nsix\nseven');
+  await expect.poll(() => covered(page), { message: 'under what she said in seven lines: its three answers and its undo line are whole in sight' }).toEqual([]);
+  expect(await said(page), 'her words: one line of them, in sight in her conversation').toEqual({ lines: 1, seen: true });
+  // Safari cuts nothing by a clamp on a button (seen there: all her lines, 44 px apart). Drawn without any clamp, on the button or on what stands in it, they are one line still, by their height.
+  const unclamped = await page.addStyleTag({ content: '.lys-said-text, .lys-said-one { -webkit-line-clamp: none !important; }' });
+  expect(await said(page), 'her words without the clamp, as Safari draws them: one line still').toEqual({ lines: 1, seen: true });
+  await unclamped.evaluate((e) => (e as Element).remove());
+  await page.screenshot({ path: test.info().outputPath('phone-card-over-her-words-360x640.png'), animations: 'disabled' });
+  // From here on an observer made after the page's own tells, each time her conversation changes its height, whether the room kept for it under the
+  // folded sheet is that height already. What is not, is painted so: the sheet stood too high or too low for a frame, an answer under its end.
+  await page.evaluate(() => {
+    const late: string[] = [], pane = document.querySelector('[data-testid="chat-pane"]')!;
+    (window as unknown as { late: string[] }).late = late;
+    new ResizeObserver(() => {
+      const foot = document.querySelector('.mission-foot'), open = document.querySelector('[data-testid="needs-you"]')?.classList.contains('open');
+      const high = Math.ceil(pane.getBoundingClientRect().height), kept = foot ? Math.round(parseFloat(getComputedStyle(foot).getPropertyValue('--under'))) : NaN;
+      if (!open && !(Math.abs(high - kept) <= 1)) late.push(`${high} px high, ${kept} px kept`);
+    }).observe(pane);
+  });
+  // Opened, the tray lies over her conversation and takes nothing from it: her words are as they were. Folded, one line again.
+  await toggle.tap();
+  await expect.poll(() => lines(page), { message: 'under the opened tray' }).toBe(7);
+  await toggle.tap();
+  await expect.poll(() => lines(page), { message: 'under the tray folded again' }).toBe(1);
+  // Answered, and nothing waits: her words have their room back.
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'wait' });
+  await expect.poll(() => lines(page), { message: 'once the card is answered' }).toBe(7);
+  // The next card folds them as it comes. A finger on the one line opens her conversation, as it does on seven, and answers nothing.
+  made = await fleet.ok<DecisionCard>('POST', '/api/cards', SHIP);
+  await expect(shown).toBeVisible();
+  await expect.poll(() => lines(page), { message: 'under the next card' }).toBe(1);
+  await expect.poll(() => covered(page), { message: 'the next card: its three answers and its undo line are whole in sight' }).toEqual([]);
+  // Up to a screen 800 px high: one pixel more and they are seven.
+  for (const [height, are] of [[801, 7], [800, 1], [640, 1]] as const) {
+    await page.setViewportSize({ width: 360, height });
+    await expect.poll(() => lines(page), { message: `on a screen ${height} px high` }).toBe(are);
+  }
+  await expect.poll(() => covered(page), { message: 'back at 640 px: its three answers and its undo line are whole in sight' }).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as { late: string[] }).late), 'the room kept under the folded sheet was her conversation\'s height each time that changed').toEqual([]);
+  await lineStands(page); // her words moved with the screen's height
+  await page.getByTestId('lys-said').locator('.lys-said-text').tap();
+  await expect(page).toHaveURL(/#\/lysica$/);
+  // What must not happen: an answer, which a tap would have sent by now (an answer waits out no more than half a second of a finger's rest).
+  await page.waitForTimeout(700);
+  expect([sent, (await card(made.id)).state], 'no answer was sent, and the card waits').toEqual([[], 'open']);
+  await page.context().close();
+  // High enough for both, nothing is folded: the card whole, and her seven lines under it.
+  const high = await phone(browser, 390, 844);
+  await expect(high.getByTestId('needs-you').getByTestId('decision-card')).toBeVisible();
+  await says(high, 'a\nb\nc\nd\ne\nf\nlast');
+  await expect.poll(() => covered(high), { message: '390x844: its three answers and its undo line are whole in sight' }).toEqual([]);
+  expect(await said(high), '390x844: her seven lines, in sight').toEqual({ lines: 7, seen: true });
+  await high.context().close();
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'wait' });
+  // A question of another kind takes less: what she wants to be allowed stands folded over her seven lines with its answers whole, as it did.
+  const low = await phone(browser, 360, 640);
+  await says(low, 'one\ntwo\nthree\nfour\nfive\nsix\nand seven');
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(4)}price.ts` });
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.pendingPermission), 60_000, 'she asks');
+  const asked = low.getByTestId('needs-you').locator('.decision-permission');
+  await expect(asked).toBeVisible();
+  await expect.poll(() => asked.evaluate((q) => { const end = q.closest('[data-testid="needs-you"]')!.getBoundingClientRect().bottom; return [...q.querySelectorAll('.btn')].filter((b) => b.getBoundingClientRect().bottom > end + 1).length; }), { message: 'her question: none of its answers is under the sheet\'s end' }).toBe(0);
+  expect(await said(low), 'under her question: her seven lines, in sight').toEqual({ lines: 7, seen: true });
+  // Refused, with this page still there to take what she says of it: nothing of hers is left unseen for what comes after.
+  await fleet.ok('POST', `/api/sessions/${her.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && !s.pendingPermission), 60_000, 'refused');
+  await expect(low.getByTestId('lys-said')).toContainText('Permission denied');
+  await expect.poll(async () => {
+    const [{ lastReply }, { values }] = await Promise.all([fleet.ok<{ lastReply: { id: number } | null }>('GET', '/api/lysica'), fleet.ok<{ values: Record<string, unknown> }>('GET', '/api/state')]);
+    return lastReply !== null && values['lysica.seen'] === lastReply.id;
+  }, { message: 'the hub holds what she said of the refusal as seen' }).toBe(true);
+  await low.context().close();
 });

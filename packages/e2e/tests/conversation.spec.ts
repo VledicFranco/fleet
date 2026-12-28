@@ -97,13 +97,16 @@ test('reading back in her conversation, an answer that comes moves nothing: «Ne
   await page.context().close();
 });
 
-test('her earlier conversation is slow to come: who reads further up in what is there by then stays where they are as it does, and nothing says that something new came', async ({ browser }) => {
+test('her earlier conversation is slow to come: who reads further up in what is there by then stays where they are as it does, also with her newest answer unread, and nothing says that something new came', async ({ browser }) => {
   for (const n of [1, 2, 3, 4]) {
-    const words = `found ${n}: ${'some words more of what she found. '.repeat(12)}`.trim();
-    await says(words);
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words);
+    // The newest is longer than any of the views: a page that opens at it, over her line first or not, has not shown it to its end.
+    await says(`found ${n}: ${'some words more of what she found. '.repeat(n === 4 ? 80 : 12)}`.trim());
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.startsWith(`Echo: found ${n}`)), 60_000, `found ${n}`);
   }
-  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  // «New» says nothing of what comes so late: it stands there for her newest answer alone, further down, for as long as no page has shown that one to its end (A-25).
+  const { lastReply } = await fleet.ok<{ lastReply: { id: number } }>('GET', '/api/lysica');
+  for (const [size, unread] of [true, false].flatMap((is) => [{ width: 390, height: 844 }, { width: 844, height: 390 }].map((x) => [x, is] as const))) {
+    if (!unread) await fleet.ok('PUT', '/api/state/lysica.seen', { value: lastReply.id });
     let come = () => undefined as void;
     const page = await phone(browser, size, undefined, new Promise((r) => { come = r; })), thread = page.getByTestId('lys-thread');
     const answer = page.getByTestId('lys-her').filter({ hasText: 'Echo: found 2' });
@@ -117,8 +120,8 @@ test('her earlier conversation is slow to come: who reads further up in what is 
     await expect(thread).toHaveAttribute('data-history', 'loaded');
     await expect(thread).toContainText('Question 0?');
     await page.waitForTimeout(500);
-    expect(Math.abs((await under()) - 60), `px that it moved at ${size.width}x${size.height}`).toBeLessThanOrEqual(1);
-    await expect(page.getByTestId('lys-new')).toHaveCount(0);
+    expect(Math.abs((await under()) - 60), `px that it moved at ${size.width}x${size.height}${unread ? ', her newest answer unread' : ''}`).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('lys-new')).toHaveCount(unread ? 1 : 0);
     await page.context().close();
   }
 });
@@ -351,64 +354,6 @@ test('it opens at the first line of her newest answer when that is longer than t
     expect((await stands(page)).left, 'it is longer than the view').toBeGreaterThan(40);
   }
   await page.screenshot({ path: test.info().outputPath('opens-at-her-answer.png'), animations: 'disabled' });
-  await page.context().close();
-});
-
-test('she waits at a question in her terminal: on the smallest phone the line to her says so whole, under the canvas and at her own address, and a tap on its words leads to her terminal', async ({ browser }) => {
-  const page = await phone(browser, { width: 360, height: 640 });
-  const comesToIt = async () => {
-    await page.getByTestId('lys-input').focus();
-    await says('/cd /w/some-cloned-repo');
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.gate === 'trust' && s.otherFolder === true), 60_000, 'whether to trust another folder');
-  };
-  const off = page.getByTestId('lys-off'), words = off.getByText('Asks about another folder, in her terminal');
-  // From the line the owner was in as she came to it: the notice stays while its button has the focus, though the line says the same by then. By keys under the
-  // canvas, where the notice is the stop before her line and what she last said. In the open conversation every turn of hers lies between the two, more stops than
-  // keys pass before the line says it (lysica/stays.ts): there the focus is put on it.
-  const there = page.getByTestId('lys-gate').getByRole('button', { name: 'Open her terminal' });
-  const onIt = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="lys-gate"]') && document.activeElement.textContent === 'Open her terminal');
-  // A press on the line leads there too: the notice over it goes only after that, so the line does not go up from under it.
-  for (const by of ['a click', 'a tap', 'Enter'] as const) {
-    if (by === 'Enter') await page.goto(`${fleet.url}/#/`);
-    await comesToIt();
-    await expect(there).toBeVisible();
-    if (by === 'Enter') for (let i = 0; i < 6 && !(await onIt()); i++) await page.keyboard.press('Shift+Tab'); else await there.focus();
-    await expect(words).toBeVisible();
-    await expect(there, 'the notice keeps its button, and the focus').toBeFocused();
-    if (by === 'Enter') await page.keyboard.press('Enter');
-    else if (by === 'a tap') await words.tap();
-    else await words.click({ delay: 500 });
-    await expect(page, by).toHaveURL(new RegExp(`#/session/${her}`));
-    // Until her terminal really covers her conversation, which stays under it: an address that is changed there and back at once draws nothing anew, and the button would still have the focus.
-    await expect(page.getByTestId('lys-gate')).toBeHidden();
-    if (by === 'Enter') break; // the question stands for what follows
-    await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 60_000, 'answered');
-    await page.goto(`${fleet.url}/#/lysica`);
-    await expect(page.getByTestId('lys-input')).toBeEnabled();
-  }
-  for (const [where, at] of [['page', '#/lysica'], ['canvas', '#/']] as const) {
-    await page.goto(`${fleet.url}/${at}`);
-    await expect(words, where).toBeInViewport({ ratio: 1 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `nothing wider than the screen, ${where}`).toBeLessThanOrEqual(0);
-    await picture(page, `phone-waits-${where}.png`);
-    await expect(page.getByTestId('lys-gate'), `said once, ${where}`).toBeHidden();
-    await words.tap();
-    await expect(page).toHaveURL(new RegExp(`#/session/${her}`));
-  }
-  // What was written to her stands over why it is not sent.
-  await page.evaluate(() => localStorage.setItem('fleet.draft.lysica', 'Then tell me what the shop still needs before we open it on Monday morning'));
-  await page.goto(`${fleet.url}/#/lysica`);
-  await page.reload();
-  await expect(words).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId('lys-input')).toBeInViewport({ ratio: 1 });
-  await picture(page, 'phone-waits-draft.png');
-  await page.getByTestId('lys-tab-stickers').tap();
-  await expect(page.getByTestId('lys-gate'), 'where there is no line to her').toBeVisible();
-  await page.getByTestId('lys-tab-chat').tap();
-  await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
-  await expect(off, 'answered: the line takes words again').toHaveCount(0);
-  await expect(page.getByTestId('lys-input')).toBeEnabled();
   await page.context().close();
 });
 

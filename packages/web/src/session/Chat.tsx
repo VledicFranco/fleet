@@ -146,7 +146,7 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
   useEffect(() => setHeard(load !== 'loading'), [load]);
   const empty = turns.length ? null : emptyText(s, load), today = new Date().toDateString(), dated = useMemo(() => datedOf(turns), [turns, today]);
   return (
-    <Before on={`${reading.key} ${drawn}`} tell={reading.before}>
+    <Before on={reading.key} tell={reading.before}>
       <div className="chat">
         <div ref={reading.box} className="chat-lines" tabIndex={0} role="log" aria-live={heard ? undefined : 'off'} aria-label="The conversation" data-testid="chat" data-history={load}
           onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
@@ -158,7 +158,7 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
             {shown && <div className="chat-now muted" data-testid="chat-now">{shown}{shown === ASKS && <> <button type="button" className="link-btn" onClick={onAsked} data-testid="chat-to-asked">Show it</button></>}</div>}
           </div>
         </div>
-        {reading.fresh && <button className="btn btn-small chat-new" onClick={reading.go} aria-label="Go to what is new" data-testid="chat-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
+        {reading.fresh && <button className="btn btn-small chat-new" onClick={() => reading.go()} aria-label="Go to what is new" data-testid="chat-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
       </div>
     </Before>
   );

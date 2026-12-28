@@ -24,7 +24,7 @@ real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-netwo
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; and `turn`: the page hidden, or seen again).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; `turn`: the page hidden, or seen again; and `lineStands`: the line between the canvas and her line alone has not moved for half a second, and takes a tap).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
@@ -36,7 +36,7 @@ Lysica, also while a release changes the hub, have a workstream whose day has co
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `src/journeys/` (the
 owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `tests/*.spec.ts` (one
-file per area: platform, sessions, session-chat, rotation, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, idle, domains, connections, hygiene, release, release-sessions, resources, cards, her-question, rules, phone, tray, low-window, websites, forms, conversation, keys, mission-room, chat-pane, pane-phone, measure, links, network, browser, view-switch, live), `playwright.config.ts`.
+file per area: platform, sessions, first-task, session-chat, rotation, handoff-check, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, chat-pane, pane-phone, measure, links, network, browser, view-switch, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

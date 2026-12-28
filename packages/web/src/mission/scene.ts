@@ -1,11 +1,11 @@
 // What is on the canvas (ADR-017): the hub's state as zones of cards. A computer is a zone with its sessions and the
-// tasks that have none yet; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
+// tasks that have none, yet or no more; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
 // the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
 // Which session runs on which account is a tie between their cards (H-14).
 // Pure: layout.ts places it, cards.tsx draws it.
 import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { byHand } from '@fleet/protocol/browser';
-import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
+import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskEnded, taskTone, taskUnsolved, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { browsingLine } from '../browser/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
@@ -34,7 +34,16 @@ export interface Zone {
   title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
   /** A computer that starts no new worker: its sessions are past the limit, or that cannot be read (O-12). The owner's to put right. */
   full?: boolean;
+  /** A task in it ended unsolved (`cardUnsolved`): where the zone is `done`, it is in that shape. */
+  unsolved?: boolean;
 }
+
+/** The task it is of, or that its session worked on, once that ended: on the canvas only until the owner has seen it (A-25, ended.ts). */
+export const endedOn = (c: Card): TaskInfo | null => ((c.kind === 'task' || c.kind === 'session') && c.task && taskEnded(c.task) ? c.task : null);
+/** Whether that is not solved: done, in a shape of its own. */
+export const cardUnsolved = (c: Card): boolean => { const t = endedOn(c); return !!t && taskUnsolved(t); };
+/** Its state as its zone says it: a session at rest whose task ended has that to say. */
+export const toneInZone = (c: Card): Tone => (c.tone === 'quiet' && endedOn(c) ? 'done' : c.tone);
 
 export interface SceneIn {
   nodes: NodeInfo[]; accounts: AccountInfo[]; hub: HubInfo | null; plugins: PluginState[]; tasks: TaskInfo[];
@@ -87,7 +96,7 @@ export function onAccount(s: SessionInfo, accounts: readonly AccountInfo[], move
 
 export function sceneOf(o: SceneIn): Zone[] {
   const online = new Map(o.nodes.map((n) => [n.id, n.online]));
-  const zone = (z: Omit<Zone, 'tone'>): Zone => ({ ...z, tone: worstTone(z.cards.filter((c) => c.kind !== 'invite').map((c) => c.tone)) });
+  const zone = (z: Omit<Zone, 'tone'>): Zone => ({ ...z, tone: worstTone(z.cards.filter((c) => c.kind !== 'invite').map(toneInZone)), ...(z.cards.some(cardUnsolved) ? { unsolved: true } : {}) });
   const invite = (what: Extract<Card, { kind: 'invite' }>['what'], node: NodeInfo | null = null, rows = 1): Card =>
     ({ id: `invite:${what}:${node?.id ?? ''}`, kind: 'invite', what, node, rows, tone: 'quiet', plugins: what === 'plugins' ? o.plugins.filter((p) => p.info?.multiple) : [] });
 
@@ -113,6 +122,8 @@ export function sceneOf(o: SceneIn): Zone[] {
     });
     const here = new Set(mine.map((s) => s.id));
     for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online) });
+    // The end of one is news: where a phone shows no more than the first cards of a zone, it is among them.
+    cards.sort((a, b) => Number(!!endedOn(b)) - Number(!!endedOn(a)));
     if (!cards.length) cards.push(invite('session', node));
     const z = zone({ id: `n:${node.id}`, side: 'east', kind: 'computer', title: node.name, node, cards });
     const own = nodeTone(node.online, o.full?.has(node.id) ?? false);

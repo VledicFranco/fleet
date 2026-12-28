@@ -137,7 +137,7 @@ function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
       const s = fleet.sessions.find((x) => x.id === route.id);
       return { title: s ? sessionName(s) : 'Session', titleId: 'session-name', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
     }
-    case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView /> };
+    case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView task={route.task} /> };
     case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
     case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };
     case 'accounts': return { title: 'Claude accounts', icon: 'user', size: 'side', key: 'accounts', body: <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} /> };
@@ -252,7 +252,7 @@ function Shell() {
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes />} />
         <ChatPane {...chat.pane} covered={hidden} onLeave={closePanel}>
-          <Safe name="the conversation" onFailed={setUndrawn} instead={(again) => <Undrawn what="The conversation" again={again} />}><LysicaView asks={herAsks} beside={!chat.full} alone={chat.pane.alone} covered={hidden} /></Safe>
+          <Safe name="the conversation" onFailed={setUndrawn} instead={(again) => <Undrawn what="The conversation" again={again} />}><LysicaView asks={herAsks} beside={!chat.full} alone={chat.pane.alone} covered={hidden} behind={dialog !== null} /></Safe>
         </ChatPane>
       </div></HerAsked.Provider>
       {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} form={page.form} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>

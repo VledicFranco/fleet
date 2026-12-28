@@ -5,7 +5,7 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { FakeGemini, FAKE_GEMINI_KEY } from '../src/fake-gemini.ts';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { lineStands, login, picture } from '../src/ui.ts';
 
 const DESK = { width: 1440, height: 900 }, TABLET = { width: 820, height: 1100 }, PHONE = { width: 390, height: 800 };
 type Size = typeof DESK;
@@ -17,9 +17,9 @@ const open = async (browser: Browser, fleet: Fleet, viewport: Size, at = ''): Pr
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport, ...(phone ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) })).newPage();
   await login(page, fleet);
   if (at) await page.goto(`${fleet.url}/${at}`);
-  await expect(page.getByTestId('chat-pane')).toBeVisible();
-  await expect(page.getByTestId('lys-input')).toBeVisible();
+  for (const id of ['chat-pane', 'lys-input']) await expect(page.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId('session-card-one')).toBeAttached();
+  await lineStands(page);
   return page;
 };
 const box = async (l: Locator) => (await l.boundingBox())!;

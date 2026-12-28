@@ -27,6 +27,11 @@ export const scrolls: Array<{ what: string | undefined; top: number | undefined 
 
 const LINE = 20;
 
+/** What the stylesheet cuts, by its words: its box shows a line less than they take. */
+export const cut = new Set<string>();
+/** How high what carries this test id is from the moment it is drawn, before anything is told of it; else that is told by `lay`. */
+export const highs = new Map<string, number>();
+
 /** The words of what the page scrolled into view, oldest first; and the classes of each, for what says nothing in words (a line of buttons with icons). */
 export const brought: string[] = [], broughtAs: string[] = [];
 
@@ -42,10 +47,10 @@ class Node {
   nodeValue = '';
   offsetLeft = 0; offsetParent = null;
   private down = 0;
-  scrollLeft = 0; clientHeight = 0;
+  scrollLeft = 0; clientHeight = 0; clientWidth = 0; scrollWidth = 0;
   private scrolled = 0; private high = 0;
   /** As high as the test says (`lay`); else a list that scrolls is as high as what is in it. */
-  get scrollHeight(): number { return this.high || (this.clientHeight ? Math.max(this.clientHeight, this.whole) : 0); }
+  get scrollHeight(): number { return cut.has(this.textContent) ? this.clientHeight + LINE : this.high || (this.clientHeight ? Math.max(this.clientHeight, this.whole) : 0); }
   set scrollHeight(v: number) { this.high = v; }
   /** One that got shorter is cut where it ends, and stays there. */
   get scrollTop(): number { return this.scrolled = this.clientHeight ? Math.min(this.scrolled, Math.max(0, this.scrollHeight - this.clientHeight)) : this.scrolled; }
@@ -78,7 +83,7 @@ class Node {
   }
   appendChild(c: Node) { return this.insertBefore(c, null); }
   removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
-  setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); }
+  setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); if (k === 'data-testid') this.clientHeight = highs.get(String(v)) ?? this.clientHeight; }
   removeAttribute(k: string) { delete this.attributes[k]; }
   /** A tap calls the button's own handler. Who watches a list as it scrolls hears of it from `lay`: by how they listen, which React's own never says. */
   addEventListener(what: string, fn: () => void, how?: unknown) { if (what === 'scroll' && typeof how === 'object') watching.add(fn); }
@@ -242,10 +247,13 @@ export function newPage(): void {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   kept.clear();
+  cut.clear();
+  highs.clear();
   sight.hidden = false;
   hub.clear();
   // As a hub from before it: a test of that list says what it holds.
   hub.set('/api/idle/page', () => { throw refusal('no such endpoint', 404); });
+  hub.set('/api/state', () => ({ values: {} }));
   drawing.clear();
   calls.length = 0;
   scrolls.length = 0;
@@ -274,6 +282,9 @@ export interface Drawn {
   tall(testId: string): number;
   /** What React gave it: its value, its title, whether it is off. */
   props(testId: string): Record<string, unknown>;
+  /** The thing itself, for what it is drawn of; and how many in it have this attribute. */
+  node(testId: string): unknown;
+  with(testId: string, attribute: string): number;
   /** Calls its handler: nothing when it is not there or is off. */
   fire(testId: string, on: string, event?: object): Promise<void>;
   tap(testId: string): Promise<void>;
@@ -293,7 +304,7 @@ export async function draw(view: ReactNode): Promise<Drawn> {
   const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });
   await show(view);
   return {
-    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, tall: (id) => find(id)!.tall, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
+    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, tall: (id) => find(id)!.tall, props: (id) => propsOf(find(id)), node: (id) => find(id), with: (id, a) => find(id)!.all().filter((n) => a in n.attributes).length, fire, tap: (id) => fire(id, 'onClick'),
     lay: (id, where, told = true) => act(async () => { Object.assign(find(id)!, where); if (told) for (const fn of [...watching]) fn(); }),
     focus: (id) => act(async () => {
       const was = page.activeElement!, gone = propsOf(was)?.onBlur as (() => void) | undefined;

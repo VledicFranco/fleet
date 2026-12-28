@@ -1,6 +1,7 @@
 # ADR-039 · The conversation with Lysica is always beside the canvas
 
 - **Status:** Accepted (2026-12-26, by the owner, «there must be always a chat side bar and the flow graph view at the side, on desktop and tablet, on the right the chat, and you can control (and persist) the width of the chat […] on mobile it should be draggable vertically, so that on top there is the draggable and zoomable and panable chart. Instead of the lysica moon put the talk button. And implement a library for ui elements in chat […] and make lysica use them a lot»)
+  **Amended 2026-12-27 by [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md):** a reply of hers counts as seen once the end of its words was in sight on a page the owner is at (its Decision, 13), what she says of work that ended is laid over her line too (12), under a folded question her words there have fewer lines, and the line between the two takes no tap for half a second after they moved it (its Consequences).
 - **Date:** 2026-12-26
 - **Decided by:** the owner asked for it in those words; how it is built (below) was decided by the agent that built it, from three prototypes the owner chose among (the first, «the letter»).
 
@@ -40,7 +41,7 @@
   - The next question is measured once against the owner's height. Where the folded sheet cannot get lower than its least (120 px) in the room that height leaves (a phone 640 px high with a notice under the bar, the conversation within 22 px of its most, a next question that needs 225 to 246 px), that measure falls short: the conversation is drawn open, the list's size then tells the rest, and her answer that stood over her line is in the conversation, not over the line.
   - The height a question holds back is kept until nothing waits, or a next question lacks nothing. Made smaller under one question and brought as high as the *next* one lets, or after another height was chosen at her address meanwhile, it is the height from before the first question that comes back.
   - A key or a tap in a dialog over the page counts as the owner being at the conversation beside the canvas, as it did before this change: an answer that comes meanwhile is taken for seen there.
-  - Her own words over her line keep their lines under a folded question: on a phone 640 px high with seven lines of hers there, the last of four answers is partly under the sheet's end, as it was before this change.
+  - Her own words over her line keep their lines under a folded question: on a phone 640 px high with seven lines of hers there, the last of four answers is partly under the sheet's end, as it was before this change. Until [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md): under a decision card on a screen no higher than 800 px they are one line since, and at 360x640 all four answers are whole.
   - What a question leaves is not counted anew as a window grows: where a phone's keyboard made it lower meanwhile, the conversation stays as low as that left it until the question is answered.
   - `Space` held to talk is heard only where her line is drawn: with another tab of the conversation open on the canvas it does nothing, and `/`, `Y` or her face lead to her line first.
   - A tap on the line with a second finger still on the screen, or one held past a long press, opens nothing: a browser sends no click for either.

@@ -67,6 +67,9 @@ export function authAfterFailedCheck(e: unknown): 'out' | 'refused' | 'unreachab
   return hubs && e.status === 403 ? 'refused' : 'unreachable';
 }
 
+/** A hub that did not answer what a page shows is asked again after this long. */
+export const AGAIN_MS = 5000;
+
 export const get = <T = unknown>(path: string, signal?: AbortSignal) => api<T>('GET', path, undefined, signal);
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 export const del = <T = unknown>(path: string) => api<T>('DELETE', path);

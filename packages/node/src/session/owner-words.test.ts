@@ -8,7 +8,7 @@ import { sleep } from '../util.ts';
 import { claude } from './box.testkit.ts';
 import { test } from './clock.testkit.ts';
 import { Hers, type HersSession } from './hers.ts';
-import { bash, BOX, typed, until } from './typed.testkit.ts';
+import { bash, BOX, holds, read, typed, until } from './typed.testkit.ts';
 
 const HALF = 'delete the old backups but not';
 const HAS_WORDS = /^It has words in its prompt box that are not part of this/;
@@ -256,15 +256,15 @@ test('F12: whether an Enter of the owner\'s sent a prompt of hers is told by the
 });
 
 test('F12: an Esc of hers leaves words of hers that stand there hers only where it stops nothing: no turn, by its hooks and by its screen, and no prompt of hers that waits for its Enter', () => {
-  const W = BOX_HAS_WORDS, alone = ({ state = 'idle', busy = false, box = W, held = null }: { state?: string; busy?: boolean; box?: string | null; held?: string | null } = {}) => {
+  const W = BOX_HAS_WORDS, alone = ({ state = 'idle', open = false, busy = false, box = W, held = null }: { state?: string; open?: boolean; busy?: boolean; box?: string | null; held?: string | null } = {}) => {
     const h: Hers = new Hers({
-      questions: () => ({ screen: { busy } }), info: () => ({ state }), notes: { box: () => box, inShell: () => false, under: () => undefined, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
+      questions: () => ({ screen: { busy } }), info: () => ({ state }), works: () => state !== 'idle' || open, notes: { box: () => box, inShell: () => false, under: () => undefined, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
     } as unknown as HersSession);
     h.pasted(true);
     void h.type(KEYS.esc);
     return h.alone;
   };
-  assert.deepEqual([alone(), alone({ state: 'busy' }), alone({ busy: true }), alone({ held: 'on its way' }), alone({ box: null })], [true, false, false, false, false]);
+  assert.deepEqual([alone(), alone({ state: 'busy' }), alone({ open: true }), alone({ busy: true }), alone({ held: 'on its way' }), alone({ box: null })], [true, false, false, false, false, false]);
   assert.equal(alone({ box: BOX_NOT_DRAWN }), true, 'at a dialog it is the no, and changes nothing in the box');
 });
 
@@ -342,6 +342,47 @@ test('F12: behind an Enter of hers that got no answer, no second one goes once s
       await refused(theirs.s.hers.type(' now'));
     })(),
   ]);
+});
+
+test('a prompt of the owner\'s whose Enter nothing answers, as a command\'s own (/compact), is confirmed by a second one only while nobody types there: it would send half a sentence', async (t) => {
+  // Its box empty as they begin; or still drawn with the command, which a loaded machine clears late.
+  for (const [what, first, words] of [['nobody types', BOX, ''], ['into the empty box', BOX, 'do n'], ['before it is drawn empty', holds('/compact'), 'do n']] as const) {
+    const w = typed(t);
+    w.draw(BOX);
+    await read(w);
+    const sent = w.s.submit('/compact');
+    while (!w.written.length) await sleep(10);
+    w.draw(holds('/compact'));
+    while (!w.enters()) await sleep(10);
+    w.draw(first);
+    await read(w);
+    for (let i = 1; i <= words.length; i++) { w.s.write(words[i - 1], { human: true }); w.draw(holds(words.slice(0, i))); await read(w); }
+    assert.deepEqual([await sent, w.written], [{ accepted: false }, [bracketedPaste('/compact'), KEYS.enter, ...words, ...(words ? [] : [KEYS.enter])]], what);
+    assert.equal(w.events.filter((e) => e.kind === 'session.submit.retry').length, words ? 0 : 1, what);
+  }
+});
+
+test('nor is a second Enter pressed behind a command that somebody stopped since the first, in the terminal, by the page\'s Stop or by an Esc of the supervisor\'s: the box shows it again, and that would start it anew; an Esc from before it stops nothing of it', async (t) => {
+  const stops: Array<[string, (w: ReturnType<typeof typed>) => unknown]> = [['the terminal', (w) => w.s.write(KEYS.esc, { human: true })], ['the page', (w) => w.s.interrupt()], ['the supervisor', (w) => w.s.hers.type(KEYS.esc)]];
+  for (const [who, stop] of stops) for (const before of [false, true]) {
+    const w = typed(t), what = `${who}${before ? ', before it' : ''}`;
+    w.draw(BOX);
+    await read(w);
+    if (before) { await stop(w); await sleep(3000); }
+    const sent = w.s.submit('/compact');
+    while (!w.written.includes(bracketedPaste('/compact'))) await sleep(10);
+    w.draw(holds('/compact'));
+    while (!w.enters()) await sleep(10);
+    w.draw(BOX);
+    await read(w);
+    await sleep(1500);
+    if (!before) await stop(w);
+    w.draw(holds('/compact'));
+    await read(w);
+    const typedIn = [bracketedPaste('/compact'), KEYS.enter];
+    assert.deepEqual([await sent, w.written], [{ accepted: false }, before ? [KEYS.esc, ...typedIn, KEYS.enter] : [...typedIn, KEYS.esc]], what);
+    assert.equal(w.events.filter((e) => e.kind === 'session.submit.retry').length, before ? 1 : 0, what);
+  }
 });
 
 test('F12: what only looks like words holds nothing of hers back: a greyed hint Fleet does not know, also where a narrow terminal breaks it, the hint of its queue, a frame half drawn; one with the owner\'s words in it does', async (t) => {

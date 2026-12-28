@@ -71,7 +71,7 @@ export class ManagedSession {
   private under: SessionInfo['state'] | null = null;
   private lastPreviewAt = 0;
   /** All that goes into its terminal: keys, prompts and their Enter, an answer to what it asks (typing.ts). */
-  private readonly typing = new Typing({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, pty: () => this.pty, questions: () => this.questions,
+  private readonly typing = new Typing({ mirror: () => this.mirror, info: () => this.info, base: () => this.base, sealed: () => this.sealed, pty: () => this.pty, questions: () => this.questions,
     look: () => this.classify(), lookSoon: () => this.scheduleClassify(), over: () => this.stopping || this.disposed, moved: (p) => this.handingOff || (this.pty !== null && this.pty !== p), browserHeld: () => this.host.browserHeld?.(this) === true,
     wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify(), event: (kind, data) => this.host.event(this, kind, data) });
   private stopping = false;

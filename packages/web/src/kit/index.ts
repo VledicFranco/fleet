@@ -8,11 +8,11 @@ export * from './attention.ts';
 export * from './host.tsx';
 export { Inl, inline, type Inline } from './inline.tsx';
 // Not freshPage: it is for the tests of route.ts alone.
-export { useFleet, parseRoute, sessionPath, connectPath, connectionPath, cardPath, useRoute, useBackCloses, navigate, closePanel, cameAnew, loadedThere, useTick, useLost, useMedia, type Route } from './route.ts';
+export { useFleet, parseRoute, sessionPath, taskPath, connectPath, connectionPath, cardPath, useRoute, useBackCloses, navigate, closePanel, cameAnew, loadedThere, useTick, useLost, useMedia, type Route } from './route.ts';
 export * from './tone.tsx';
 export * from './plugins.ts';
 export { Safe } from './safe.tsx';
-export { SECOND_TAP_MS, SETTLE_MS, useArriving, useMoved, useSteady, useStill, YES_MS } from './moved.ts';
+export { SECOND_TAP_MS, SETTLE_MS, STILL_MS, useArriving, useMoved, useSteady, useStill, YES_MS } from './moved.ts';
 export { AskedFor } from './asked.tsx';
 export { useQuestion, type Question } from './question.ts';
 export * from './icons.tsx';
@@ -27,5 +27,5 @@ export { accountsIn, addToOpen, closedText, closeToHer, holderOf, inBrowser, lis
 export { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLine, usageNow, type Stuck } from './usage.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
-export { useActiveTasks } from './useTasks.ts';
+export { useActiveTasks, useTask, useTasksToSee } from './useTasks.ts';
 export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';
