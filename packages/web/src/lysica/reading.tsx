@@ -204,10 +204,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const longer = (then: Lines) => items.filter((i) => i.letters !== undefined && i.letters > (then.get(i.id)?.letters ?? Infinity)), beyond = (more: readonly ReadLine[], then: Lines) => more.some((i) => then.get(i.id)!.short);
   /** How much is under the view. */
   const under = () => box.current!.scrollHeight - box.current!.scrollTop - box.current!.clientHeight;
-  /** They are not at its end, and are left where they are: what of this they do not see. */
+  /** They are not at its end, and are left where they are: what of this they do not see. Of what goes on, or is done, that is its first line where all of it is under the view, else its end. */
   const tells = (told: readonly ReadLine[], done: readonly ReadLine[], more: readonly ReadLine[]) => {
-    const { scrollTop: top } = box.current!;
-    if (told.length || done.length || (more.length && under() > 2)) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, top)), top, [...done, ...more]);
+    const { scrollTop: top, clientHeight } = box.current!, on = [...done, ...more], hers = [...told.filter(isHers), ...on.filter((i) => !isAbove(i, top + clientHeight))].sort((a, b) => a.id - b.id);
+    if (told.length || done.length || (more.length && under() > 2)) unseen(hers[0] ?? told.find((i) => isAbove(i, top)), top, on);
   };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
@@ -227,10 +227,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     // Where it was, or at the first line it went to, where that is now: for a picture above it the browser goes along by itself.
     else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
-    // More of what is written, and they do not go along with it: what is under the view is new.
     if (!held && !hers) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
+    // More of what is written, and they do not go along with it: what is under the view is new.
     if (!more.length || moving()?.to === null || under() <= 2) return;
-    unseen(undefined, b.scrollTop, more);
+    tells([], [], more);
     if (!moving()) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
   };
   useEffect(() => {

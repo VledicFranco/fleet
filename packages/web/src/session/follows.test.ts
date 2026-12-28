@@ -95,6 +95,19 @@ test('who reads further up has «New» to the first line of what is written, how
   await q.close();
 });
 
+test('who saw it begin and went up past its first line has «New» to that line, as more of it comes and as it is done', async () => {
+  for (const next of [says(20), { kind: 'answer', id: 10.001, at: '', text: writing('it begins', 20), cut: false } as Turn]) {
+    const p = await foot();
+    await goes(p, 0);
+    assert.ok(stands(p, 'it begins') > 100, 'its first line is under the view');
+    await grows(p, next);
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [0, true]);
+    await p.tap('chat-new');
+    assert.ok(stands(p, 'it begins') >= 0 && stands(p, 'it begins') < 100, `${next.kind}: ${stands(p, 'it begins')}`);
+    await p.close();
+  }
+});
+
 test('an answer longer than what is shown while it is written: as all of it comes they stay where they read on, and «New» leads to its end, whether it comes with the end of the turn, a moment after it, or with what says that Claude is at nothing now', async () => {
   // Longer than what an event keeps of an answer, so that the page still shows what it saw being written.
   const shown = `${'x'.repeat(4100)}\n\n${writing('it begins', 12)}`, whole = `${shown}\n\n${writing('it goes on', 24)}`;
