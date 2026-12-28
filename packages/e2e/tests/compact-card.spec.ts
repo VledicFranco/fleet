@@ -57,6 +57,16 @@ const about = (her: string, worker: string, many: number) => {
   const options = [SHIP.options[0]!, { id: 'sum', label: 'Ask it what it does first', cost }, { id: 'later', label: 'Ask me again tomorrow', cost }, { id: 'keep', label: 'Keep it, for it may be mine', cost }];
   return fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, sessionId: her, worker: { session: worker, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
 };
+/** The hub serves another build than this page's from here on. */
+const updated = async (page: Page) => {
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { const said = JSON.parse(String(m)) as { hub?: { web?: string } }; if (said.hub?.web) said.hub.web = '0'.repeat(12); ws.send(JSON.stringify(said)); });
+  });
+  await page.reload();
+  await expect(page.getByTestId('new-release'), 'nothing waits: it is said').toBeVisible();
+};
 /** What says that she said something, and how: her words over her line, or where a card's answers leave these no room the mark on the line between the two. In one look, and asked until it is so: the page settles it as it draws a new size. */
 const hers = (page: Page) => page.evaluate(() => {
   const high = (id: string) => document.querySelector(id)?.getBoundingClientRect().height ?? 0, text = '.lys-said-text';
@@ -254,14 +264,7 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   const ask = (of: object) => fleet.ok<DecisionCard>('POST', '/api/cards', { why: WHY, undo: SHIP.undo, sessionId: her.id, ...of });
   const page = await phone(browser, 360, 640), shown = page.getByTestId('needs-you').getByTestId('decision-card'), toggle = page.getByTestId('needs-you-toggle');
   const news = page.getByTestId('new-release'), drives = page.getByTestId('lys-drive-warning');
-  // The hub serves another build than this page's from here on.
-  await page.routeWebSocket(/\/ws$/, (ws) => {
-    const hub = ws.connectToServer();
-    ws.onMessage((m) => hub.send(m));
-    hub.onMessage((m) => { const said = JSON.parse(String(m)) as { hub?: { web?: string } }; if (said.hub?.web) said.hub.web = '0'.repeat(12); ws.send(JSON.stringify(said)); });
-  });
-  await page.reload();
-  await expect(news, 'nothing waits: it is said').toBeVisible();
+  await updated(page);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
   await expect(page.getByTestId('lys-said')).toContainText('three');
   const made = await ask({ what: 'Shall the usage checks that the worker finished on its branch go to main tonight, with the release after them?', recommend: 'push', worker: { session: worker.id, step: 'go-on', option: 'push' },
@@ -343,6 +346,27 @@ test('a card about a worker with three or four long answers has each of them who
     await expect(shown).toHaveCount(0);
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await page.context().close();
+});
+
+test('with a new release out and Lysica driving, a card with four answers about a worker keeps each of them whole in sight on a phone, and up to 900 px high the news waits, for it would take what she said from over the line; a higher one has room for both notes', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'stock'), page = await phone(browser, 412, 915), news = page.getByTestId('new-release'), drives = page.getByTestId('lys-drive-warning');
+  await updated(page);
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
+  await expect(page.getByTestId('lys-said')).toContainText('three');
+  const made = await about(her.id, worker.id, 4);
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  await expect(page.getByTestId('needs-you').getByTestId('decision-yes')).toBeVisible();
+  for (const [width, height, has, both] of [[360, 740, /^the mark$/, false], [375, 812, /^3 of her lines$/, false], [412, 915, /^[3-7] of her lines$/, true]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(drives.getByRole('button'), `${width}x${height}: what stops her`).toBeInViewport({ ratio: 1 });
+    await expect(news, `${width}x${height}: that Fleet was updated`).toHaveCount(both ? 1 : 0);
+    await expect.poll(() => covered(page), { message: `${width}x${height}: the undo line and every answer are whole in sight` }).toEqual([]);
+    await expect.poll(() => hers(page), { message: `${width}x${height}: what is in sight of her words` }).toMatch(has);
+    await page.screenshot({ path: test.info().outputPath(`phone-release-and-drives-${width}x${height}.png`), animations: 'disabled' });
+  }
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'sum' });
   await page.context().close();
 });
 

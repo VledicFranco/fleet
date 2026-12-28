@@ -245,7 +245,8 @@ function Shell() {
   // and while the tray is open, which then has the whole screen: no answer is under her line. Nothing in it is seen, pressed, read out or heard then (lysica/LysicaView.tsx).
   const [trayOpen, setTrayOpen] = useState(false);
   const hidden = modal || (chat.split === 'foot' && (trayOpen || page !== null));
-  // A decision card on the folded sheet of a low phone needs the row of a note for its last answer: that Fleet was updated is said once it is answered, or the tray is opened.
+  // A decision card on the folded sheet of a low phone needs the row of a note for its last answer, and up to 900 px high what Lysica said over her line needs it: that Fleet was
+  // updated is said once the card is answered, or the tray is opened.
   // By what the hub says as one comes, before its room is measured (mission/sheet.ts), and then by what the tray draws: answered, the card stays a moment and nothing moves it.
   const [cardStands, setCardStands] = useState(false);
   const newsWaits = useMedia('(max-height: 900px)') && chat.split === 'foot' && !chat.full && !trayOpen && (cardStands || fleet.cards.some((c) => c.state === 'open'));
