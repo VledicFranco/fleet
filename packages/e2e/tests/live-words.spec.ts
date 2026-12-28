@@ -19,6 +19,7 @@ const ANSWERS = {
   'answer across': ['use Read', 'cross Done across the end.'],
   'send a helper': ['use Agent', 'helper The calendar has its tests.', 'say A helper looks at the tests.'],
   'The calendar has its tests': 'The helper is done: all of it is tested.',
+  'try it': ['refuse Bash', 'wait try.go', 'say That may not run here.', 'use Read', 'say I read it in its place.'],
   'be stopped': ['say First this.', 'use Read', 'write And half a thought\n', 'wait never.go'],
 };
 
@@ -133,6 +134,18 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 390, 
     await ctx.close();
   });
 }
+
+test('what is said after a call that was refused stands under that call, though nothing says that it ended', async ({ page }) => {
+  const s = await worker('refused');
+  await open(page, s);
+  await prompt(s, 'try it');
+  await expect.poll(() => lines(page)).toEqual(['told', 'steps']);
+  await page.waitForTimeout(600); // (Claude's next words take 695 ms at the soonest; those that come within 250 ms belong to the call)
+  goOn(s, 'try.go');
+  await expect(page.getByTestId('chat-answer')).toContainText('I read it in its place.');
+  await expect.poll(() => lines(page)).toEqual(['told', 'steps', 'says', 'steps', 'answer']);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`); // (a node has room for eight)
+});
 
 test('the hub goes and comes back in the middle of a turn, with a sentence said meanwhile: nothing is lost and nothing stands twice', async ({ page }) => {
   const s = await worker('hub-gone'), before = stops();

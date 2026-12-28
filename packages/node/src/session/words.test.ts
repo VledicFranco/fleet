@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { WORDS_LIVE, withMore, type Words as Said } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { BOX, OVER, read, typed, until } from './typed.testkit.ts';
-import { CROSS_MS, ENDED_MS, FRESH_MS, KEPT_CHARS, KEPT_OF_TURN, TOGETHER_MS, Words } from './words.ts';
+import { CROSS_MS, ENDED_MS, KEPT_CHARS, KEPT_OF_TURN, TOGETHER_MS, Words } from './words.ts';
 
 const T = Date.parse('2026-01-01T00:00:00.000Z'), iso = (ms: number) => new Date(T + ms).toISOString();
 const batch = (message_id: string, index: number, delta: string, final = false, more: object = {}) => ({ hook_event_name: 'MessageDisplay', turn_id: 't', message_id, index, final, delta, ...more });
@@ -73,14 +73,86 @@ test('words come after a call that ended a while ago, or that never said it ende
     return b.hook(words + 1, 'StopFailure') && b.filed[0].at;
   };
   assert.deepEqual([ENDED_MS, ENDED_MS + 1].map((ms) => at([0, 40])(40 + ms)), [iso(0), iso(40 + ENDED_MS + 1)], 'it ended');
-  assert.deepEqual([FRESH_MS, FRESH_MS + 1].map((ms) => at([0])(ms)), [iso(0), iso(FRESH_MS + 1)], 'it was refused, and nothing says so');
   assert.equal(at([0, 40], [10])(700), iso(0), 'one of them is open yet');
-  assert.equal(at([0], [5000])(5010), iso(5000), 'one that was refused long ago is not of the same message');
+  for (const [ms, place] of [[ENDED_MS, 0], [ENDED_MS + 1, 40 + ENDED_MS + 1]]) {
+    const b = bench();
+    b.hook(0, 'PreToolUse', { tool_use_id: '1' }); b.hook(40, 'PostToolUse', { tool_use_id: '1' }); b.hook(40 + ms, 'PreToolUse', { tool_use_id: '2' });
+    b.says(50 + ms, 'a', 0, 'So.', true);
+    assert.equal(b.filed[0].at, iso(place), 'one that waited for the one before is of the same message; one that began later is not');
+  }
   // Between two calls of one message: the first has the words before it.
   const b = bench();
   b.says(1000, 'a', 0, 'First.', true); b.hook(1005, 'PreToolUse', { tool_use_id: '1' });
   b.hook(1300, 'PreToolUse', { tool_use_id: '2' }); b.says(1310, 'b', 0, 'Then.', true);
   assert.deepEqual(b.filed.map((d) => d.at), [iso(1000), iso(1300)]);
+});
+
+test('as measured: a call\'s hook comes as what it is given is written, seconds before the words before it and before the next call of the same message', () => {
+  const b = bench(), call = (name: string, ms: number, id: string) => b.hook(ms, name, { tool_use_id: id });
+  call('PreToolUse', 4984, 'a'); call('PreToolUse', 7761, 'b');
+  b.says(7810, '1', 0, 'I send both helpers.', true);
+  call('PostToolUse', 7833, 'a'); call('PostToolUse', 7834, 'b');
+  b.says(8582, '2', 0, 'Done.', true);
+  assert.deepEqual([b.filed.map((d) => d.at), b.hook(8582, 'Stop', { last_assistant_message: 'Done.' }).said?.at], [[iso(4984)], iso(8582)]);
+  const c = bench();
+  c.hook(7070, 'PreToolUse', { tool_use_id: 'a' }); c.says(12_674, '1', 0, 'I write both texts.', true); c.hook(12_680, 'PostToolUse', { tool_use_id: 'a' });
+  c.hook(12_693, 'PreToolUse', { tool_use_id: 'b' }); c.hook(12_705, 'PostToolUse', { tool_use_id: 'b' });
+  c.says(13_400, '2', 0, 'Done.', true);
+  assert.deepEqual([c.filed.map((d) => d.at), c.hook(13_405, 'Stop', { last_assistant_message: 'Done.' }).said?.at], [[iso(7070)], iso(13_400)]);
+});
+
+test('calls without a word, one after the other, are each a message of its own: what is said next stands after all that ended, also where they follow each other closely', () => {
+  for (const [calls, words, place] of [
+    [[[4596, 4619], [5876, 5900], [7010, 7028]], 8602, 8602], // (as measured)
+    [[[1000, 1040], [1850, 1890], [2700, 2740], [3550, 3590], [4400]], 4412, 4400],
+  ] as Array<[number[][], number, number]>) {
+    const b = bench();
+    calls.forEach(([began, ended], i) => { b.hook(began, 'PreToolUse', { tool_use_id: `${i}` }); if (ended) b.hook(ended, 'PostToolUse', { tool_use_id: `${i}` }); });
+    b.says(words, 'a', 0, 'So.', true);
+    b.w.over();
+    assert.equal(b.filed[0].at, iso(place));
+  }
+});
+
+test('a call that was refused never says that it ended: that all which were made together are over does, and later words stand under it, and not above a later call; a helper\'s say nothing of these', () => {
+  const at = (more: object | null, next?: number) => {
+    const b = bench();
+    b.hook(1000, 'PreToolUse', { tool_use_id: 'a' }); b.hook(1010, 'PreToolUse', { tool_use_id: 'b' }); b.hook(1050, 'PostToolUse', { tool_use_id: 'b' });
+    if (more) assert.equal(b.w.took({ hook_event_name: 'PostToolBatch', tool_calls: [], ...more }, T + 1060), true, 'no event of its own');
+    if (next) b.hook(next, 'PreToolUse', { tool_use_id: 'c' });
+    b.says(2500, 'w', 0, 'So.', true);
+    b.w.over();
+    return b.filed[0].at;
+  };
+  assert.deepEqual([at({}), at({}, 2490), at({ agent_id: 'x' }), at(null)], [iso(2500), iso(2490), iso(1000), iso(1000)]);
+  // Words can come after it, too, by as much as after the end of a call.
+  const b = bench();
+  b.hook(1000, 'PreToolUse', { tool_use_id: 'a' });
+  b.w.took({ hook_event_name: 'PostToolBatch' }, T + 1010);
+  b.says(1050, 'w', 0, 'I try.', true);
+  assert.equal(b.filed[0].at, iso(1000));
+});
+
+test('the last words of an answer that come after the next prompt too are known by the prompt they were on; the next turn may say the same', () => {
+  const b = bench(), of = (prompt_id: string) => ({ prompt_id });
+  b.hook(0, 'UserPromptSubmit', of('1'));
+  b.hook(5000, 'Stop', { last_assistant_message: 'Done.', ...of('1') });
+  b.hook(5004, 'UserPromptSubmit', of('2'));
+  b.w.took(batch('a', 0, 'Done.', true, of('1')), T + 5006);
+  b.w.again();
+  assert.deepEqual([b.sends, b.filed], [0, []]);
+  b.w.took(batch('b', 0, 'Done.', true, of('2')), T + 6000);
+  b.w.again();
+  assert.deepEqual(b.live.map((w) => w.id), ['b']);
+});
+
+test('where all of an answer had come, a turn that goes on without a prompt may say some of it again at once', () => {
+  const b = bench();
+  b.says(4000, 'a', 0, 'I look at it. OK.', true);
+  b.hook(5000, 'Stop', { last_assistant_message: 'I look at it. OK.' });
+  b.says(6500, 'b', 0, 'OK.\n\n');
+  b.w.again();
+  assert.deepEqual(b.live.map((w) => w.id), ['a', 'b']);
 });
 
 test('a turn is told as over before the last words of its answer come: they neither stay as words, nor begin a message, nor stand twice', () => {

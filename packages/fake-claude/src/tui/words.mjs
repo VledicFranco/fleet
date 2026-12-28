@@ -29,6 +29,7 @@ export async function tell(text, turn_id) {
  * A turn as a test wrote it, a step in each line:
  * `say <words>`: a message. `write <words>`: the same, not ended yet: the next `write` goes on with it, and `say` ends it.
  * `use <Tool>`: a call of it. `early <Tool> …`: calls of these made together, whose hooks come before the last words that precede them, which are told right after, as was measured.
+ * `refuse <Tool>`: a call that is not allowed to run, which only the end of all that were made together tells (as https://code.claude.com/docs/en/hooks has it, «PostToolBatch», read 2026-12-28; not seen yet).
  * `cross <words>`: the answer, whose words are told after the end of the turn, as they can be.
  * `helper <words>`: once this turn is over, a helper in the background hands back these words, and a turn begins with them by itself.
  * `wait <file>`: until that file is in the working folder.
@@ -50,13 +51,15 @@ export async function work(steps, turn_id) {
     if (final) message = null;
   };
   const call = (tool_name) => ({ tool_name, tool_input: {}, tool_use_id: `toolu_${crypto.randomBytes(6).toString('hex')}` });
+  const over = (calls) => fireHook('PostToolBatch', { tool_calls: calls.map((c) => ({ ...c, tool_response: '' })) });
   for (let i = 0; i < steps.length && !stopped; i++) {
     const [, verb, what] = /^(\w+) ([\s\S]*)$/.exec(steps[i]), early = verb === 'say' && /^early (.+)$/.exec(steps[i + 1] ?? '');
     if (early) for (const c of made = early[1].split(' ').map(call)) await fireHook('PreToolUse', c);
     if (verb === 'say') await write(what, true);
     else if (verb === 'write') await write(what, false);
-    else if (verb === 'use') { const c = call(what); await fireHook('PreToolUse', c); await fireHook('PostToolUse', c); }
-    else if (verb === 'early') for (const c of made) await fireHook('PostToolUse', c);
+    else if (verb === 'use') { const c = call(what); await fireHook('PreToolUse', c); await fireHook('PostToolUse', c); await over([c]); }
+    else if (verb === 'refuse') { const c = call(what); await fireHook('PreToolUse', c); await over([c]); }
+    else if (verb === 'early') { for (const c of made) await fireHook('PostToolUse', c); await over(made); }
     else if (verb === 'cross') { draw(what); answer = what; late = () => tell(what, turn_id); }
     else if (verb === 'helper') S.queue.push(`<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  ${what}\n</agent-message>`);
     else if (verb === 'wait') while (!stopped && !fs.existsSync(path.join(cwd, what))) await sleep(20);

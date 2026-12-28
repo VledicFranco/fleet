@@ -165,9 +165,11 @@ test('W-2 AC-3: a session with a browser has a second PreToolUse hook, of its br
   for (const ev of ['PostToolUse', 'PermissionRequest', 'Stop']) assert.equal(s[ev].length, 1, ev);
 });
 
-test('ADR-043: a session is told what Claude writes as it writes it only where that was asked for, by a request that Claude Code waits for a second at most; a Claude Code from before that hook is never asked', () => {
+test('ADR-043: a session is told what Claude writes as it writes it, and when the calls it made together are all over, only where that was asked for, by a request that Claude Code waits for a second at most; a Claude Code from before that hook is never asked', () => {
   const base = { hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' };
-  assert.equal('MessageDisplay' in (buildSessionSettings(base).hooks as object), false);
-  assert.deepEqual((buildSessionSettings({ ...base, words: true }).hooks as Record<string, unknown>).MessageDisplay, [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/hook/s', headers: { Authorization: 'Bearer x' }, timeout: 1 }] }]);
+  for (const ev of ['MessageDisplay', 'PostToolBatch']) {
+    assert.equal(ev in (buildSessionSettings(base).hooks as object), false);
+    assert.deepEqual((buildSessionSettings({ ...base, words: true }).hooks as Record<string, unknown>)[ev], [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/hook/s', headers: { Authorization: 'Bearer x' }, timeout: 1 }] }]);
+  }
   for (const [version, tells] of [['2.1.152', true], ['2.1.358', true], ['2.2.0', true], ['3.0.0', true], ['2.1.151', false], ['2.1.99', false], ['2.0.999', false], ['1.9.999', false], ['nonsense', false], [null, false]] as const) assert.equal(tellsWords(version), tells, String(version));
 });

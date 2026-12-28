@@ -67,13 +67,27 @@ const WRAPPERS = { 'agent-message': 'agent', 'task-notification': 'task', 'cross
 export type Reported = (typeof WRAPPERS)[keyof typeof WRAPPERS];
 const OPENS = `<(${Object.keys(WRAPPERS).join('|')})(?: [\\w-]+="[^"<>\\n]{0,200}")*>`;
 
+/** The words of a prompt that is one report, whole, though these hold tags of its own wrapper, as one that is quoted there: from its first opening to its last closing. Null: it is none, or somebody's words can stand between two reports. */
+function oneReport(prompt: string): { kind: keyof typeof WRAPPERS; words: string } | null {
+  const m = new RegExp(`^${OPENS}\\n?([\\s\\S]*)</\\1>\\s*$`).exec(prompt);
+  if (!m) return null;
+  let open = 1;
+  for (const tag of m[2].matchAll(new RegExp(`</${m[1]}>|${OPENS}`, 'g'))) {
+    if (tag[1]) { if (open < 1) return null; if (tag[1] === m[1]) open++; } else open--;
+  }
+  return { kind: m[1] as keyof typeof WRAPPERS, words: m[2] };
+}
 /** What reported in a prompt, each kind once, or null: it has a word outside of such wrappers, or is none. */
 export function reportedIn(prompt: string): Reported[] | null {
   const whole = new RegExp(`${OPENS}[\\s\\S]*?</\\1>\\s*`, 'y'), out = new Set<Reported>();
   let at = 0;
   for (let m; at < prompt.length && (m = whole.exec(prompt)); at = whole.lastIndex) out.add(WRAPPERS[m[1] as keyof typeof WRAPPERS]);
-  return at === prompt.length && out.size ? [...out] : null;
+  if (at === prompt.length && out.size) return [...out];
+  const one = oneReport(prompt);
+  return one && [WRAPPERS[one.kind]];
 }
+/** A wrapper and its words, also where only their beginning is there. */
+const PART = new RegExp(`${OPENS}\\n?([\\s\\S]*?)(?:</\\1>\\s*|(?:</?[a-z-]*)?$)`, 'g');
 /** The words of such a prompt without its wrappers', also where only its beginning is there. */
 export const reportText = (prompt: string): string =>
-  prompt.replace(new RegExp(`${OPENS}\\n?([\\s\\S]*?)(?:</\\1>\\s*|(?:</?[a-z-]*)?$)`, 'g'), (_, _tag, words: string) => `${words.trimEnd()}\n\n`).trimEnd();
+  ((prompt.replace(PART, '') && oneReport(prompt)?.words) || prompt.replace(PART, (_, _tag, words: string) => `${words.trimEnd()}\n\n`)).trimEnd();

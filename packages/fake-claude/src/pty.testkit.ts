@@ -35,7 +35,7 @@ await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
 const port = (server.address() as any).port as number;
 after(() => server.close());
 
-const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd', 'MessageDisplay'];
+const HTTP_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd', 'MessageDisplay', 'PostToolBatch'];
 export function settingsFor(tag: string, extra: Record<string, unknown> = {}) {
   const s: any = { hooks: {}, ...extra };
   for (const ev of HTTP_EVENTS) s.hooks[ev] = [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${port}/hook/${tag}`, headers: { Authorization: `Bearer ${tag}` } }] }];

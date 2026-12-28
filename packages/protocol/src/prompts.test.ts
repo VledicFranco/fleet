@@ -66,10 +66,17 @@ test('what works in the background reports in a prompt that nobody typed: known 
   // One of the owner's words anywhere makes it a prompt.
   for (const typed of ['', 'Go on', `Go on\n${task}`, ` ${task}`, `${task}\ngo on`, `${task}\ngo on\n${task}`, '<task-notification>done', '<b>done</b>', '<agent-message from="a1">x</task-notification>', '<system-reminder>x</system-reminder>', '<task-notification-x>y</task-notification-x>'])
     assert.equal(reportedIn(typed), null, typed);
+  // A report can quote its own wrapper, or the end of it; and what stands between two of them can be the owner's.
+  for (const words of [`${agent('In it.')} after ${agent('Again.')} end`, 'the tag </agent-message> closes it', `before </agent-message> and </agent-message>`]) {
+    assert.deepEqual([reportedIn(agent(words)), reportText(agent(words))], [['agent'], `[Subagent hand-back] ${words}`]);
+    assert.deepEqual([reportedIn(`Go on\n${agent(words)}`), reportedIn(`${agent(words)}\ngo on`)], [null, null]);
+  }
+  assert.equal(reportedIn(`${agent('One.')}\ngo on\n${agent('Two.')}`), null);
   for (const cut of [30, 60, 76]) assert.ok('[Subagent hand-back] a long report'.startsWith(reportText(agent('a long report').slice(0, cut)).trim()), `cut at ${cut}`);
   assert.equal(reportText('x <b> y'), 'x <b> y');
   const at = performance.now();
   reportedIn('<task-notification>'.repeat(100_000));
   reportText('<task-notification>'.repeat(100));
+  reportedIn(`<task-notification>${'</task-notification>x '.repeat(50_000)}`);
   assert.ok(performance.now() - at < 1000, 'a long one costs no more than its length');
 });

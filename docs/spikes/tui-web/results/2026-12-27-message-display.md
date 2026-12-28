@@ -28,7 +28,7 @@ Six turns in interactive sessions of the same version, system and model, and one
 |---|---|
 | Calls made together, in the message that a sentence begins | Their `PreToolUse` at 2360, 2467 and 2928, the sentence's first batch at **2942**: 582 ms after the first, 14 ms after the last. Their ends at 3098, 4118 and 5113. |
 | A call that ends at once (`Agent`, which sends a helper to the background) | It began at 5659 and ended at 5721; the sentence that announces it came at **5766**, 45 ms after its end. |
-| How soon does Claude say something new? | 1.4 s after the last call ended (5113, then the next sentence at 6481, its own call's hook 28 ms before it), and 1,479 ms after a quick call began (6600, then 8079). |
+| How soon does Claude say something new? | 1.4 s after the last call ended (5113, then the next sentence at 6481, its own call's hook 28 ms before it), and 1,479 ms after a quick call ended (it began at 6453 and ended at 6600; the words came at 8079). |
 | A helper's words | None came. Its tools' hooks did, with `agent_id`, and its `SubagentStop` has its last words. |
 | Esc in the middle of an answer | No last batch and no `Stop` in the 22 s after it. The session still counted as at work 4 s later, and then as at a gate: an offer of Claude Code's own had come over the prompt box. |
 | `Stop` and the last batch | Mostly the batch came first, by 1 to 21 ms. Once, with a hook that hung, the two came in the same millisecond, `Stop` written down first: it **does not wait** for that batch. |
@@ -37,7 +37,22 @@ Six turns in interactive sessions of the same version, system and model, and one
 | A turn that a helper in the background begins as it finishes | `UserPromptSubmit`, one batch, `Stop`: as any other. Its prompt is the helper's report in a wrapper of Claude Code's, `<agent-message from="…">`. |
 | Thinking | None came as `delta` in any of the six turns. That is not seen, and not never. |
 
+## A third round, the next day
+Three turns more and one that reports began, same version, system and model. Times are ms from the first line of each session.
+
+| Asked | Seen |
+|---|---|
+| Two calls with long texts in the message that a sentence begins (`Agent`, 150 words each) | `PreToolUse` at 4984 and 7761, **2,777 ms apart**, then the sentence at 7810, then both ends at 7833 and 7834. Their `duration_ms` were 15 and 12: the hook comes as what the call is given is written, and neither ran before the message was done. |
+| One call with a long text (`Write`, 250 words) | `PreToolUse` at 7070, its sentence at 12674, **5.6 s later**, its end at 12680. |
+| The next `Write` | Its `PreToolUse` came at 12693, 13 ms after the end of the first: sooner than any answer of the model's, so it may have been written in the same message and have waited for the first. It ended at 12705; the next words came at 13400, 695 ms after that. |
+| Words between two calls | Claude made two messages of them: call 2081, words 2118, end 2306; call 3583, words 3590, end 3605. Within one message it was not seen. |
+| Calls without words, one after the other | 4596 to 4619, 5876 to 5900 and 7010 to 7028; the answer came at 8602. |
+| How soon does an answer come? | 748 ms after two quick calls ended (7834, then 8582), and 741 ms after a prompt. |
+| Two helpers that report at once | Two `UserPromptSubmit`, 34 ms apart, each with a `prompt_id` of its own; then one answer, whose `prompt_id` is the second's, and `Stop` in the same millisecond. |
+| `prompt_id` | On every hook. |
+
 ## Not measured
-- Words between two calls of one message, an answer told as two messages, and a prompt that is taken in the middle of one.
+- `PostToolBatch`, which Fleet asks for since this round: that it comes, also after a call that was refused, by a rule, a hook or a person, and how long after the last end.
+- An answer told as two messages and a prompt that is taken in the middle of one.
 - A resumed session, a handoff, a `/compact`, a copy in the background, and a turn that a `Stop` hook has go on.
 - Any other version or system.

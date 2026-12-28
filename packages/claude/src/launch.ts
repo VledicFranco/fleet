@@ -150,7 +150,8 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
   for (const ev of HTTP_HOOK_EVENTS) {
     hooks[ev] = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: 5 }] }];
   }
-  if (i.words) hooks.MessageDisplay = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: WORDS_TIMEOUT_S }] }];
+  // (PostToolBatch: every call that was made together is over, those that were refused too, which nothing else tells: before the next words.)
+  if (i.words) for (const ev of ['MessageDisplay', 'PostToolBatch']) hooks[ev] = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: WORDS_TIMEOUT_S }] }];
   // A second hook of the browser's tools alone, at its own address (two with one address count as one hook), with a limit as long as its wait:
   // a hook that is cut off does not stop its tool (https://code.claude.com/docs/en/hooks, «HTTP response handling», read 2026-12-26).
   if (i.holdUrl) (hooks.PreToolUse as unknown[]).push({ matcher: BROWSER_TOOLS, hooks: [{ type: 'http', url: i.holdUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: i.holdTimeoutS ?? 600 }] });

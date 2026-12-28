@@ -9,12 +9,11 @@ export const KEPT_CHARS = 4000;
 /** So many of one turn are filed; the last of them says so. A turn says little between its steps: one that says more would crowd the rest out of the hub's log. */
 export const KEPT_OF_TURN = 100;
 /**
- * A call's hook and the words before it are requests of their own, and the calls' often come first: of three made together, told within 568 ms, the sentence before them came 14 ms after
- * the last (docs/spikes/tui-web/results/2026-12-27-message-display.md). So words stand before all the calls that have none before them yet, as long as the last of these is fresh: it
- * began this short a time ago. Claude says nothing new while its calls are open; but one that was refused never says that it ended, so that alone does not decide.
+ * A call's hook and the words before it are requests of their own, and the calls' come first: each as Claude has written what it is given, the words as the message is done, 5.6 s after the
+ * hook of a call with a long text (docs/spikes/tui-web/results/2026-12-27-message-display.md). None of the calls runs before that, as far as was seen. So words stand before all the calls that have
+ * none before them yet, however long ago they began, as long as one is open, or the last ended this short a time ago: later words are about what they gave. (Those before a quick call came
+ * 45 ms after its end; new ones 695 ms after, at the soonest.) A call that was refused never says that it ended: the end of all that were made together does (PostToolBatch).
  */
-export const FRESH_MS = 1000;
-/** Where each of them had ended, the last of them this short a time ago: later words are about what they gave. (The words before a quick call came 45 ms after its end; new ones a second after, at the soonest.) */
 export const ENDED_MS = 250;
 /** Claude Code tells the end of a turn without waiting for the last words of its answer: those come at most this much later. */
 export const CROSS_MS = 2000;
@@ -60,7 +59,7 @@ const same = (answer: string, text: string): boolean => { const by = alike(text)
 export class Words {
   /** The one that is neither filed nor the answer yet. */
   private now: Message | null = null;
-  /** The calls with no words before them yet, each soon after the one before it. */
+  /** The calls with no words before them yet, all of one message. */
   private calls: Call[] = [];
   /** Words came, and no call since: the next has its words. */
   private spoke = false;
@@ -70,8 +69,8 @@ export class Words {
   private kept = 0;
   /** The one a prompt was taken in the middle of: it was filed as far as it was, and may go on. */
   private halved: Message | null = null;
-  /** What the last turn answered, and when it ended. */
-  private answered: { text: string; at: number } | null = null;
+  /** What the last turn answered in words that have not all come, when it ended, and which prompt it was on (`prompt_id`; '' where the hook does not say). */
+  private answered: { text: string; at: number; prompt: string } | null = null;
   /** The last that were closed: a batch of theirs that comes after all begins no message. */
   private closed: string[] = [];
   private timer: NodeJS.Timeout | null = null;
@@ -79,14 +78,15 @@ export class Words {
 
   constructor(private readonly host: WordsHost) {}
 
-  /** Takes a hook that brings words, and says whether it was one. A helper's are not its session's, nor another conversation's. */
+  /** Takes a hook that is for them alone, and says whether it was one: it brings words, or says that all the calls made together are over. A helper's are not its session's, nor another conversation's. */
   took(p: Record<string, unknown>, now = Date.now()): boolean {
+    if (p.hook_event_name === 'PostToolBatch') { if (this.own(p)) for (const c of this.calls) c.ended ??= now; return true; }
     if (p.hook_event_name !== 'MessageDisplay') return false;
     const id = str(p.message_id), index = Number(p.index);
     if (!id || id.length > 100 || !Number.isInteger(index) || index < 0 || !this.own(p)) return true;
     if (this.now?.id !== id) {
       if (this.halved?.id === id && !this.now) this.goOn(this.halved, now);
-      else if (this.closed.includes(id) || this.ofTheAnswer(id, str(p.delta), now)) return true;
+      else if (this.closed.includes(id) || this.ofTheAnswer(p, now)) return true;
       else {
         if (this.now) this.file(this.now);
         const call = this.callAfter(now), came = new Date(now).toISOString();
@@ -112,17 +112,18 @@ export class Words {
     const name = p.hook_event_name, ends = name === 'Stop' || name === 'StopFailure' || name === 'UserPromptSubmit';
     if (!this.own(p)) return ends ? { aside: true } : {};
     if (name === 'PreToolUse') {
-      if (this.calls.length && now - this.calls.at(-1)!.began > FRESH_MS) this.calls = [];
+      if (this.calls.every((c) => c.ended !== null && now - c.ended > ENDED_MS)) this.calls = []; // (calls that wait for each other begin as the one before ends)
       if (!this.spoke) this.calls = [...this.calls, { id: str(p.tool_use_id), began: now, ended: null }].slice(0, KEPT_OF_TURN);
       this.spoke = false;
       if (this.now) { this.now.followed = true; if (this.now.final) this.file(this.now); }
     } else if (name === 'PostToolUse' || name === 'PostToolUseFailure') {
       for (const c of this.calls) if (c.id === str(p.tool_use_id)) c.ended = now;
-    } else if (name === 'Stop') return this.answer(str(p.last_assistant_message), now);
+    } else if (name === 'Stop') return this.answer(str(p.last_assistant_message), now, str(p.prompt_id));
     else if (name === 'UserPromptSubmit') {
-      const m = this.now;
+      const m = this.now, late = this.answered;
       this.over();
       this.halved = m && !m.final ? m : null;
+      if (late?.prompt && p.prompt_id) this.answered = late; // (by their prompt, its words can be told from those of the turn that begins)
     } else if (ends || name === 'SessionEnd') this.over();
     return {};
   }
@@ -154,7 +155,7 @@ export class Words {
   }
 
   /** A turn ended with `text`: the message that is, by its words, or none (they may not have come yet: `ofTheAnswer`). Its place is where it was said, whatever call seemed to come after it. */
-  private answer(text: string, now: number): Beside {
+  private answer(text: string, now: number, prompt: string): Beside {
     // (One that a call was told after, and whose last batch never came, is a sentence from before that call, though the answer may say it again.)
     const m = this.now, isIt = m !== null && m.text.trim() !== '' && text !== '' && m.text.split(HOLE).every((x) => holds(text, x)) && (!m.followed || m.at !== m.came || same(text, m.text));
     // The page has all of it that was written before it hears that the turn is over: the event brings only its beginning.
@@ -162,15 +163,15 @@ export class Words {
     const last = isIt ? m : this.filed.findLast((x) => x.final && !x.cut && same(text, x.text));
     if (isIt) this.close(m);
     this.over();
-    if (text) this.answered = { text, at: now };
+    if (text && !(last && same(text, last.text))) this.answered = { text, at: now, prompt };
     return last && this.host.read() ? { said: { id: last.id, at: last.came } } : {};
   }
 
   /** Whether words that begin now are the last of a turn that was told as over: its answer has them. */
-  private ofTheAnswer(id: string, delta: string, now: number): boolean {
-    const a = this.answered;
-    if (!a || now - a.at > CROSS_MS || !holds(a.text, delta)) return false;
-    this.closed = [...this.closed, id].slice(-WORDS_AT_ONCE);
+  private ofTheAnswer(p: Record<string, unknown>, now: number): boolean {
+    const a = this.answered, prompt = str(p.prompt_id);
+    if (!a || now - a.at > CROSS_MS || (prompt && a.prompt && prompt !== a.prompt) || !holds(a.text, str(p.delta))) return false;
+    this.closed = [...this.closed, str(p.message_id)].slice(-WORDS_AT_ONCE);
     return true;
   }
 
@@ -189,7 +190,7 @@ export class Words {
   private callAfter(now: number): number | undefined {
     const { calls } = this, last = calls.at(-1), ended = Math.max(...calls.map((c) => c.ended ?? now));
     this.calls = [];
-    this.spoke = !last || now < last.began || now - last.began > FRESH_MS || now - ended > ENDED_MS;
+    this.spoke = !last || now < last.began || now - ended > ENDED_MS;
     return this.spoke ? undefined : calls[0].began;
   }
 

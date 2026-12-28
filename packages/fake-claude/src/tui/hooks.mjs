@@ -1,5 +1,6 @@
 // What a real claude sends out: hooks (HTTP or command, as the generated --settings ask) and the statusline JSON,
 // including rate_limits once a turn has run. This is how the node learns the session's state and usage.
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { settings, sessionId, transcriptPath, cwd, opts, VERSION, modelId, modelDisplay, log } from './config.mjs';
 import { S, readUsage } from './state.mjs';
@@ -43,10 +44,11 @@ function forTool(matcher, tool) {
  * hooks answered, each a JSON object (Claude Code reads a decision from it; one that answers nothing, or is cut off at its limit, decides nothing).
  */
 async function fireHook(event, extra = {}, answers = []) {
+  if (event === 'UserPromptSubmit') S.promptId = crypto.randomUUID();
   const groups = settings.hooks?.[event];
   const printed = [];
   if (!Array.isArray(groups)) return printed;
-  const payload = { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: event, permission_mode: S.mode, ...extra };
+  const payload = { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: event, permission_mode: S.mode, ...(S.promptId ? { prompt_id: S.promptId } : {}), ...extra };
   const body = JSON.stringify(payload);
   for (const g of groups) {
     if (!forTool(g?.matcher, extra.tool_name)) continue;

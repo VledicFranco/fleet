@@ -28,7 +28,7 @@ test('an answer is told a paragraph at a time, a code block in one piece, before
 });
 
 test('a turn step by step: words between its calls, calls told before the words that precede them, a wait for a file, and Esc, which no hook tells', async () => {
-  const { s, cwd } = session('steps', { helps: ['helper It is done.', 'say Sent.'], 'It is done': 'Good.', crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
+  const { s, cwd } = session('steps', { tries: ['refuse Bash', 'say No.'], helps: ['helper It is done.', 'say Sent.'], 'It is done': 'Good.', crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
   try {
     await s.waitFor(MAIN);
     await s.type('work');
@@ -47,12 +47,18 @@ test('a turn step by step: words between its calls, calls told before the words 
     await s.type('\r');
     await waitHook('steps', 'Stop', 4);
     assert.deepEqual(hooksFor('steps', 'UserPromptSubmit').slice(-2).map((h) => h.body.prompt), ['helps', '<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  It is done.\n</agent-message>'], 'a turn begins by itself');
+    await s.type('tries');
+    await s.type('\r');
+    await waitHook('steps', 'Stop', 5);
+    assert.deepEqual([order('steps').slice(-3), hooksFor('steps', 'PostToolBatch').map((h) => h.body.tool_calls.length)], [['PreToolUse Bash', 'MessageDisplay No.', 'Stop No.'], [1, 2, 1, 1]], 'only the end of all that were made together tells of a refused one');
+    const prompts = hooksFor('steps').map((h) => h.body).filter((b) => b.hook_event_name !== 'SessionStart').map((b) => b.prompt_id);
+    assert.deepEqual([new Set(prompts).size, prompts.every(Boolean)], [5, true], 'each hook names the prompt it is on');
     await s.type('stay');
     await s.type('\r');
-    await waitHook('steps', 'MessageDisplay', 8);
+    await waitHook('steps', 'MessageDisplay', 9);
     await s.type('\x1b');
     await s.waitFor(/Interrupted/);
     await s.waitFor(MAIN);
-    assert.equal(hooksFor('steps', 'Stop').length, 4);
+    assert.equal(hooksFor('steps', 'Stop').length, 5);
   } finally { await s.kill(); }
 });
