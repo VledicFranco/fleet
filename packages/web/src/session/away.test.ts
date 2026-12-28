@@ -1,0 +1,201 @@
+// Who looked away while Claude wrote, and comes back (UX.md, «What comes never takes away what is being read»): behind the session's browser, in another tab or app, with the phone locked, or with the
+// link to the hub cut. One rule for all of these: at the foot they come back to the first line of an answer that was finished meanwhile, and further up they are where they read, with «New».
+import { afterEach, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import type { FleetEvent, Words } from '@fleet/protocol';
+import { sendPrompt, wsManager } from '../data/index.ts';
+import { answered, draw, hub, hubSocket, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
+import { Chat, useTalk } from './Chat.tsx';
+import { box, event, goes, laid, minute, scrolled, scrolls, stands, words, writing } from './chat.testkit.ts';
+import { fleet, session } from './lost.testkit.ts';
+
+let socket: ReturnType<typeof hubSocket>, log: FleetEvent[];
+beforeEach(async () => { newPage(); socket = hubSocket(); await wait(10); wsManager.start(); });
+afterEach(() => wsManager.stop());
+
+/** Another page, in the same test. */
+const renew = () => { wsManager.stop(); newPage(); socket = hubSocket(); wsManager.start(); };
+
+const BUSY = session({ state: 'busy' });
+/** The conversation as its page has it, with its browser over it or not. */
+const Page = ({ covered }: { covered: boolean }) => createElement(Chat, { s: BUSY, online: true, talk: useTalk(BUSY, true), drawn: !covered, onAsked: () => undefined });
+const page = (covered = false) => createElement(Page, { covered });
+const pong = () => socket.says({ t: 'pong' });
+
+const FIRST = [event(1, 'hook.UserPromptSubmit', { prompt: 'go' }), event(2, 'hook.Stop', { lastMessage: writing('the last one', 12) }), event(3, 'hook.UserPromptSubmit', { prompt: 'on' })];
+const says = (m: Words, from = 0) => socket.says({ t: 'words', said: [{ sessionId: 's', said: [{ ...m, from, text: m.text.slice(from) }] }] });
+/** The hub has it, and tells the page where that can hear. */
+const happened = async (e: FleetEvent, tell = true) => { log.push(e); if (tell) await socket.says({ t: 'event', event: e }); };
+const ends = (id: number, words: string, m = 'm', at = 20) => event(id, 'hook.Stop', { lastMessage: words, said: { id: m, at: minute(at) } });
+const BEGUN = writing('it begins', 6), DONE = writing('it begins', 24), MORE = writing('it begins', 36);
+
+async function open(): Promise<Drawn> {
+  log = [...FIRST];
+  hub.set('/api/sessions/s/events', () => ({ events: [...log] }));
+  await socket.opens(fleet(BUSY, []));
+  await pong();
+  const p = await draw(page());
+  await answered();
+  await p.lay('chat', scrolls(100));
+  await wait(1000);
+  return p;
+}
+const end = (p: Drawn) => box(p).scrollHeight - 100;
+/** Its first line is in sight. */
+const atFirst = (p: Drawn, words: string) => { const y = stands(p, words); return y >= 0 && y < 100; };
+
+/** Each way to look away, and to come back. */
+const WAYS: Record<string, { hears: boolean; leaves(p: Drawn): Promise<void>; returns(p: Drawn): Promise<void> }> = {
+  'behind its browser': { hears: true, leaves: (p) => p.show(page(true)), returns: (p) => p.show(page(false)) },
+  'in another app': { hears: true, leaves: () => seen(false), returns: async () => { await seen(true); await pong(); } },
+  'with the link cut': { hears: false, leaves: () => socket.gone(), returns: async () => { await wait(1100); await socket.opens(fleet(BUSY, [])); await pong(); await answered(); } },
+  'on a locked phone, whose link dies': { hears: false, leaves: async () => { await seen(false); await socket.gone(); }, returns: async () => { await wait(1100); await seen(true); await socket.opens(fleet(BUSY, [])); await pong(); await answered(); } },
+};
+
+test('at the foot: an answer that was finished meanwhile is read from its first line, whether they had seen it begin or not, and nothing is new; one that is still written is at its end, and followed', async () => {
+  for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) for (const begun of [false, true]) {
+    const p = await open(), what = `${way}, ${begun ? 'begun before' : 'begun meanwhile'}`;
+    await goes(p, end(p));
+    if (begun) { await says(words('m', 20, BEGUN)); await laid(p); await scrolled(p); assert.equal(box(p).scrollTop, end(p), what); }
+    await leaves(p);
+    if (hears) { await says(words('m', 20, BEGUN)); await says(words('m', 20, DONE), BEGUN.length); await laid(p); }
+    await happened(ends(40, DONE), hears);
+    await laid(p);
+    await returns(p);
+    assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null], what);
+    await p.close();
+
+    if (!hears) { renew(); continue; }
+    const q = await open();
+    await goes(q, end(q));
+    if (begun) { await says(words('m', 20, BEGUN)); await laid(q); await scrolled(q); }
+    await leaves(q);
+    await says(words('m', 20, DONE));
+    await laid(q);
+    await returns(q);
+    assert.deepEqual([box(q).scrollTop, q.text('chat-new')], [end(q), null], `${what}, still written`);
+    const more = writing('it begins', 30);
+    await says(words('m', 20, more), DONE.length);
+    await laid(q);
+    assert.equal(box(q).scrollTop, end(q), `${what}, followed`);
+    await q.close();
+    renew();
+  }
+});
+
+test('further up: they are where they read, also with more above it by then, and «New» leads to the first line of what they never saw, or to the end of what they had begun to read', async () => {
+  for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) for (const begun of [false, true]) for (const above of [false, true]) {
+    const p = await open(), what = `${way}, ${begun ? 'begun before' : 'begun meanwhile'}${above ? ', more above' : ''}`, line = begun ? 'it begins' : 'the last one';
+    if (begun) { await says(words('m', 20, DONE)); await laid(p); }
+    await goes(p, box(p).scrollTop + stands(p, line) + 60);
+    await leaves(p);
+    if (hears && !begun) await says(words('m', 20, DONE));
+    // A sentence from before all they read comes only now.
+    if (above) await happened(event(1.5, 'hook.MessageDisplay', { id: 'early', at: minute(1.5), text: 'I look.' }), hears);
+    await happened(ends(40, begun ? MORE : DONE), hears);
+    await laid(p);
+    await returns(p);
+    assert.deepEqual([stands(p, line), p.text('chat-new') !== null], [-60, true], what);
+    if (!above) { await p.tap('chat-new'); await scrolled(p); assert.deepEqual([begun ? box(p).scrollTop === end(p) : atFirst(p, 'it begins'), p.text('chat-new')], [true, null], what); }
+    await p.close();
+    renew();
+  }
+});
+
+test('two answers were finished meanwhile: they come back to the first, and «New» leads to the other', async () => {
+  for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) {
+    const p = await open();
+    await goes(p, end(p));
+    await leaves(p);
+    for (const e of [ends(40, DONE), event(41, 'hook.UserPromptSubmit', { prompt: 'and on' }), event(50, 'hook.Stop', { lastMessage: writing('the next', 24) })]) await happened(e, hears);
+    await returns(p);
+    assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new') !== null], [true, true], way);
+    await p.tap('chat-new');
+    assert.ok(atFirst(p, 'the next'), way);
+    await p.close();
+    renew();
+  }
+});
+
+test('a link that is cut takes nobody\'s page away: what they go to meanwhile is where they are once it is back, and a row they open they read on', async () => {
+  const { leaves, returns } = WAYS['with the link cut'];
+  // From the foot up, and from further up to the foot.
+  for (const [from, to, is] of [['end', 40, 40], [40, 'end', 'first']] as const) {
+    const p = await open(), at = (x: number | string) => (x === 'end' ? end(p) : Number(x));
+    await goes(p, at(from));
+    await leaves(p);
+    await goes(p, at(to));
+    await happened(ends(40, DONE), false);
+    await returns(p);
+    if (is === 'first') assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null]); else assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [is, true]);
+    await p.close();
+    renew();
+  }
+  const q = await open();
+  await goes(q, end(q));
+  await leaves(q);
+  const top = box(q).scrollTop;
+  await q.fire('chat', 'onClick', { target: { closest: () => ({}) } });
+  await happened(ends(40, DONE), false);
+  await returns(q);
+  assert.deepEqual([box(q).scrollTop, q.text('chat-new') !== null], [top, true]);
+  await q.close();
+});
+
+test('what they send behind the browser, or while what came as the link was cut is still asked for, takes them to the end; the answer to it is what they come back to', async () => {
+  for (const cut of [false, true]) for (const answers of [false, true]) {
+    const p = await open(), what = `${cut ? 'as the link is back' : 'behind its browser'}, ${answers ? 'answered' : 'not yet'}`;
+    let comes = (): void => undefined, taken = comes;
+    await goes(p, 40);
+    if (cut) {
+      await socket.gone();
+      hub.set('/api/sessions/s/events', () => new Promise((done) => { comes = () => done({ events: [...log] }); }));
+      await wait(1100);
+      await socket.opens(fleet(BUSY, []));
+      await pong();
+    } else await p.show(page(true));
+    hub.set('/api/sessions/s/prompt', (body) => new Promise((done) => { taken = () => done({ accepted: true, mark: body.mark }); }));
+    await act(async () => { void sendPrompt('s', 's', 'go on').catch(() => undefined); });
+    if (cut) assert.equal(box(p).scrollTop, end(p), `${what}, at once`);
+    await act(async () => taken());
+    await happened(event(30, 'hook.UserPromptSubmit', { prompt: writing('go on', 12) }));
+    if (answers) await happened(ends(40, DONE, 'm', 35));
+    if (cut) { await act(async () => comes()); await answered(); } else await p.show(page(false));
+    assert.deepEqual([answers ? atFirst(p, 'it begins') : box(p).scrollTop === end(p), p.text('chat-new')], [true, null], what);
+    await p.close();
+    renew();
+  }
+});
+
+test('a page that was opened out of sight is read from the newest answer that is there as it is first looked at', async () => {
+  log = [...FIRST];
+  hub.set('/api/sessions/s/events', () => ({ events: [...log] }));
+  await seen(false);
+  await socket.opens(fleet(BUSY, []));
+  await pong();
+  const p = await draw(page());
+  await answered();
+  await p.lay('chat', scrolls(100));
+  await happened(ends(40, DONE));
+  await seen(true);
+  await pong();
+  assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null]);
+  await p.close();
+});
+
+test('its browser is taken away while the link is cut: they see at once what there is, and what comes with the link is for when that is back', async () => {
+  const cut = WAYS['with the link cut'], p = await open();
+  await goes(p, end(p));
+  await p.show(page(true));
+  await happened(ends(40, DONE));
+  await cut.leaves(p);
+  await p.show(page(false));
+  assert.ok(atFirst(p, 'it begins'));
+  await goes(p, end(p));
+  await happened(event(50, 'hook.UserPromptSubmit', { prompt: 'and on' }), false);
+  await happened(event(60, 'hook.Stop', { lastMessage: writing('the next', 24) }), false);
+  await cut.returns(p);
+  assert.deepEqual([atFirst(p, 'the next'), p.text('chat-new')], [true, null]);
+  await p.close();
+});

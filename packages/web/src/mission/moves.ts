@@ -26,17 +26,6 @@ function together(shown: readonly Move[], more: readonly Move[]): Move[] {
   return [...all.values()].filter((m) => m.from !== m.to);
 }
 
-/** Whether this tab is the one looked at. */
-export function usePageShown(): boolean {
-  const [shown, set] = useState(() => document.visibilityState !== 'hidden');
-  useEffect(() => {
-    const look = () => set(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
-  }, []);
-  return shown;
-}
-
 /** Calls `over` once `what` was looked at for SHOWN_MS: they start again when it changes and when the owner comes back. */
 export function useUntilLooked(what: unknown, seen: boolean, over: () => void): void {
   useEffect(() => {

@@ -6,13 +6,15 @@ import { useFleet } from '../kit/index.ts';
 import { askHistory, HISTORY, historyView, keepCame, overOlderLog, settleHistory, type History } from './her.ts';
 import { useSame } from './useLysica.ts';
 
-/** `sid`: whose (null: nothing is asked for). `live`: its events among the fleet's newest. `again`: asks once more, after it failed. */
-export function useHistory(sid: string | null): { shown: ReturnType<typeof historyView>; live: FleetEvent[]; again: () => void } {
+/** `sid`: whose (null: nothing is asked for). `live`: its events among the fleet's newest. `again`: asks once more, after it failed. `behind`: the link to the hub is cut, or it was and what came meanwhile is still asked for. */
+export function useHistory(sid: string | null): { shown: ReturnType<typeof historyView>; live: FleetEvent[]; again: () => void; behind: boolean } {
   const fleet = useFleet();
   const [hist, setHist] = useState<History | null>(null);
   const [known, setKnown] = useState(fleet.back);
   // The hub is back with an older log: what of hers is not in it goes before anything is drawn again, for its numbers are other events' now.
   if (known !== fleet.back) { setKnown(fleet.back); setHist((h) => (h && fleet.back ? overOlderLog(h, fleet.back, fleet.events) : h)); }
+  const [behind, setBehind] = useState(false);
+  if (sid && !fleet.connected && !behind) setBehind(true);
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each load of her history has its number (History.gen)
   const load = useRef<string | null>(null); // the one on show: whose, and after which "Try again"
@@ -34,10 +36,10 @@ export function useHistory(sid: string | null): { shown: ReturnType<typeof histo
     void lysicaApi.events(sid, HISTORY, ctl.signal)
       .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { events })); })
       .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { failed: true })); })
-      .finally(() => clearTimeout(timer));
+      .finally(() => { clearTimeout(timer); if (!moved) setBehind(false); });
     return () => { moved = true; clearTimeout(timer); ctl.abort(); };
   }, [sid, retry, fleet.connected]);
   // After the request, which notes how far the page had her words until then.
   useEffect(() => { if (sid) setHist((h) => keepCame(h, sid, live)); }, [live, sid]);
-  return { shown: historyView(hist, sid ?? ''), live, again: () => setRetry((n) => n + 1) };
+  return { shown: historyView(hist, sid ?? ''), live, again: () => setRetry((n) => n + 1), behind };
 }

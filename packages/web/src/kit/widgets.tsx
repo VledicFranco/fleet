@@ -160,6 +160,17 @@ export function WordsBack({ shown, says = 'What you wrote last time is still her
   );
 }
 
+/** Whether this tab is the one looked at. */
+export function usePageShown(): boolean {
+  const [shown, set] = useState(() => document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const look = () => set(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
+  return shown;
+}
+
 /** Whether what asks is still on the page: what ends after the owner left a form closes nothing they opened since and goes nowhere. */
 export function useHere(): { readonly current: boolean } {
   const here = useRef(false);

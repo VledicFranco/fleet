@@ -4,20 +4,20 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import type { SessionInfo } from '@fleet/protocol';
 import { asksToChoose, picturesText, WORDS_LIVE } from '@fleet/protocol/browser';
 import { useOnItsWay, words } from '../data/index.ts';
-import { asksItsFolder, choosing, Icon, reportedText, useLost, whenText } from '../kit/index.ts';
+import { asksItsFolder, choosing, Icon, reportedText, useFleet, useLost, usePageShown, whenText } from '../kit/index.ts';
 import { Before, HISTORY, plainText, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
 import { QUESTION, reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
 
-export interface Talk { turns: Turn[]; load: ReturnType<typeof useHistory>['shown']['load']; /** Something was said before the first of these. */ more: boolean; again: () => void }
+export interface Talk { turns: Turn[]; load: ReturnType<typeof useHistory>['shown']['load']; /** Something was said before the first of these. */ more: boolean; again: () => void; /** The link to the hub was cut, and what came meanwhile is not all here yet. */ behind?: boolean }
 
 /** What the page has of its conversation while that is on show (`on`). */
 export function useTalk(s: SessionInfo, on: boolean): Talk {
-  const { shown, live, again } = useHistory(on ? s.id : null);
+  const { shown, live, again, behind } = useHistory(on ? s.id : null);
   const now = useSyncExternalStore(words.subscribe, () => words.of(s.id));
   const made = useMemo(() => turnsFrom([...shown.events, ...shown.came, ...live], s.cwd, now), [shown.events, shown.came, live, s.cwd, now]);
   const had = useRef<Turn[]>([]), turns = useMemo(() => reused(had.current, withWhole(made, s, now)), [made, s.lastPrompt, s.lastMessage]);
   had.current = turns;
-  return { turns, load: shown.load, more: shown.events.length >= HISTORY, again };
+  return { turns, load: shown.load, more: shown.events.length >= HISTORY, again, behind };
 }
 
 /** Its terminal alone can answer what it asks: a menu, another folder, a setup screen, a question with answers of its own. */
@@ -163,11 +163,20 @@ function useSends(id: string): number {
   return n.current;
 }
 
-export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
+/** Whether they are at this page: not from when it goes out of sight, or loses its link to the hub, until all that came meanwhile is here. One that is opened without that link is looked at as it is. */
+function useThere(behind: boolean): boolean {
+  const { connected, greeted } = useFleet(), looked = usePageShown(), [linked, setLinked] = useState(connected), [gone, setGone] = useState(!looked);
+  if (connected && !linked) setLinked(true);
+  if (!gone && (!looked || (linked && !connected))) setGone(true);
+  if (gone && looked && connected && greeted && !behind) setGone(false);
+  return !gone;
+}
+
+export function Chat({ s, online, talk: { turns, load, more, again, behind = false }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
   const lines = useMemo(() => turns.map((t) => ({ id: t.id, of: messageOf(t), kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind, ...(t.kind === 'says' || t.kind === 'answer' ? { letters: t.text.length, short: t.cut && (t.kind === 'says' || t.text.length > REPLY_CAP) } : {}) })), [turns]);
   const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'report' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
-  const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
+  const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn, undefined, useThere(behind));
   // What was said before is not read out as it loads: only what comes after.
   const [heard, setHeard] = useState(false);
   useEffect(() => setHeard(load !== 'loading'), [load]);

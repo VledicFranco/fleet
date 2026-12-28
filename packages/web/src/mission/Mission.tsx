@@ -5,7 +5,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
-import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, usePageShown, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
@@ -13,7 +13,7 @@ import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
 import { useTasksDrawn } from './ended.ts';
-import { useMoves, usePageShown } from './moves.ts';
+import { useMoves } from './moves.ts';
 import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';

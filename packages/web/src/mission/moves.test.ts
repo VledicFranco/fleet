@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { draw, newPage, seen, wait } from '../page.testkit.ts';
-import { movesSince, useMoves, usePageShown } from './moves.ts';
+import { usePageShown } from '../kit/index.ts';
+import { movesSince, useMoves } from './moves.ts';
 
 beforeEach(newPage);
 

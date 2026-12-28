@@ -6,24 +6,16 @@ import { act, createElement } from 'react';
 import { sendPrompt, wsManager } from '../data/index.ts';
 import { draw, hub, hubSocket, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { Chat } from './Chat.tsx';
+import { answer, box, did, event, goes, long, minute, of, scrolled, scrolls, stands, writing } from './chat.testkit.ts';
 import { fleet, session } from './lost.testkit.ts';
-import type { Talk } from './Chat.tsx';
 import { turnsFrom, type Turn } from './turns.ts';
 
-const answer = (id: number): Turn => ({ kind: 'answer', id, at: '', text: `answer ${id}`, cut: false });
-const did: Turn = { kind: 'steps', id: 50, at: '', steps: [{ id: 50, tool: 'Read', label: 'Read a file', given: '', detail: '', state: 'over' }], failed: [], denied: [], before: [] };
+beforeEach(newPage);
+
 const view = (more: number[], drawn: boolean) => createElement(Chat, {
   s: session(), online: true, drawn, onAsked: () => undefined,
   talk: { turns: [...[10, 20, 30, 40, 60, 61, 62, ...more].map(answer), did].sort((a, b) => a.id - b.id), load: 'loaded', more: false, again: () => undefined },
 });
-/** A worker's conversation whose place is measured: each line of it is as high as what is in it, the view `high`. */
-const of = (turns: Turn[], drawn: boolean, load: Talk['load'] = 'loaded') => createElement(Chat, { s: session(), online: true, drawn, onAsked: () => undefined, talk: { turns, load, more: false, again: () => undefined } });
-interface Box { scrollTop: number; scrollHeight: number; all(): { textContent: string; offsetTop: number }[] }
-const box = (p: Drawn) => p.node('chat') as Box;
-/** How far down the view the line stands that says this alone. */
-const stands = (p: Drawn, words: string) => box(p).all().find((n) => n.textContent === words)!.offsetTop - p.down('chat') - box(p).scrollTop;
-const scrolls = (high: number) => ({ clientHeight: high, scrollTo(this: { scrollTop: number }, o: { top: number }) { this.scrollTop = o.top; } }) as never;
-beforeEach(() => newPage());
 
 test('more comes in above while the browser covers the conversation: uncovered, the line that was read stands where it stood', async () => {
   let top = 0;
@@ -73,12 +65,9 @@ test('its history comes at the second try, with a newer answer than the long one
   await p.close();
 });
 
-/** An answer higher than the view. */
-const long = (id: number): Turn => ({ kind: 'answer', id, at: '', text: [`answer ${id}`, ...Array.from({ length: 12 }, (_, i) => `line ${i}`)].join('\n\n'), cut: false });
-
-test('an answer that came while the browser covered the conversation is read from its first line as it is uncovered, also where its words came as they were written; one they saw begin is where they left it', async () => {
+test('an answer that came while the browser covered the conversation is read from its first line as it is uncovered, also where its words came as they were written, or had begun to', async () => {
   const writes = (id: number): Turn => ({ kind: 'says', id, at: '', text: 'answer 30', live: true });
-  for (const [before, meanwhile, from] of [[[], [], true], [[], [writes(30)], true], [[writes(30)], [writes(30)], false]] as const) {
+  for (const [before, meanwhile] of [[[], []], [[], [writes(30)]], [[writes(30)], [writes(30)]]] as const) {
     const at = (more: readonly Turn[], drawn: boolean) => of([answer(10), answer(20), ...more], drawn), p = await draw(at(before, true));
     await p.lay('chat', scrolls(100));
     await wait(1000);
@@ -87,7 +76,7 @@ test('an answer that came while the browser covered the conversation is read fro
     await p.show(at([long(30)], false));
     await p.show(at([long(30)], true));
     const first = stands(p, 'answer 30');
-    if (from) assert.ok(first >= 0 && first < 100, `its first line is in sight: ${first}`); else assert.equal(box(p).scrollTop, box(p).scrollHeight - 100, 'they were at its end, and are');
+    assert.ok(first >= 0 && first < 100, `its first line is in sight: ${first}`);
     await p.close();
   }
 });
@@ -128,14 +117,7 @@ test('they sent something while its history was on its way: as that comes they g
   wsManager.stop();
 });
 
-/** What Claude writes just now, a paragraph a line. */
-const writing = (words: string, lines: number): string => [words, ...Array.from({ length: lines }, (_, i) => `line ${i}`)].join('\n\n');
-/** The view told of its own scrolling as a browser does it, a frame later. */
-const scrolled = (p: Drawn) => p.fire('chat', 'onScroll');
-
 /** Events of a session and words of Claude's, minute by minute, as its page has them. */
-const minute = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
-const event = (id: number, kind: string, data: object, at = id) => ({ id, at: minute(at), kind, sessionId: 's', data }) as never;
 const HISTORY = [event(1, 'hook.UserPromptSubmit', { prompt: 'first' }), event(2, 'hook.Stop', { lastMessage: 'the oldest answer' }), event(20, 'hook.UserPromptSubmit', { prompt: 'second' })];
 
 test('they went up in what Claude writes, and it is done before their browser told the page of that: «New» stays, and leads to its end', async () => {
@@ -234,7 +216,6 @@ test('they read down by hand into what Claude writes, past the first line «New�
 /** A turn with a sentence before its step and an answer after it, which is written yet or done; and the reader's own hand. */
 const sentence: Turn = { kind: 'says', id: 11.001, at: '', text: writing('it looks', 12) }, step: Turn = { ...did, id: 12 };
 const writes: Turn = { kind: 'says', id: 12.001, at: '', text: writing('it begins', 12), live: true }, wrote: Turn = { kind: 'answer', id: 12.001, at: '', text: writing('it begins', 24), cut: false };
-const goes = async (p: Drawn, top: number) => { await p.fire('chat', 'onWheel'); await p.lay('chat', { scrollTop: top } as never, false); await scrolled(p); };
 
 test('a sentence, a step and an answer come under what they read, and they read down into the answer as it is done: «New» leads to its end, not back up to the sentence', async () => {
   const p = await draw(of([long(10)], true));
