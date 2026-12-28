@@ -1,14 +1,14 @@
 // What she asks stands over the conversation, and under the canvas her conversation scrolls as one (pane.css): each question that comes, goes or gives its place
 // to the next moves all that is under it. Who writes to her, or speaks, keeps the line in sight with its buttons, who writes elsewhere in her conversation (her
 // studio, how workers are managed behind her own tab) that field; who reads on under what she asks keeps the conversation where it is; else the next question
-// begins where the one before it was read (UX.md rule 10). Beside the canvas nothing of it scrolls as one, and all of this moves nothing.
+// begins where the one before it was read (UX.md rule 10). Beside the canvas it scrolls as one only where a long card leaves her line no room.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { takesLetters } from '../kit/index.ts';
+import { onlyBrought, takesLetters } from '../kit/index.ts';
 
-/** Where the owner writes, or she hears them: the line to her as a whole, or another field of her conversation (her studio's, how workers are managed) with the button beside it. A button or a switch that was tapped keeps the focus, and is no writing. */
+/** Where the owner writes, or she hears them: the line to her as a whole, or another field of her conversation (her studio's, how workers are managed) with the button beside it. A button or a switch that was tapped keeps the focus, and is no writing; nor is an empty line that has the keys because her address was gone to. */
 function writesAt(talk: HTMLElement): Element | null {
   const at = document.activeElement, line = talk.querySelector('.lys-composer');
-  if (takesLetters(at) && talk.closest('.lys')!.contains(at)) return line?.contains(at) ? line : (at as HTMLInputElement).form ?? at;
+  if (takesLetters(at) && !onlyBrought(at) && talk.closest('.lys')!.contains(at)) return line?.contains(at) ? line : (at as HTMLInputElement).form ?? at;
   return talk.querySelector('.hearing, .lys-mic.busy') ? line : null;
 }
 

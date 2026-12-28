@@ -190,7 +190,8 @@ function Shell() {
     const on = document.activeElement;
     const go = () => {
       const line = herLineOpen();
-      if (line) writeOn(line);
+      // What she asks stands over her line, and on a low screen a long card puts it past the foot: gone to like this, her page opens at the question, as it does at the map.
+      if (line) writeOn(line, false, true);
       else if (!loadedThere()) awaitLine(() => { if (document.activeElement === on || document.activeElement === document.body) go(); });
     };
     const acted = () => awaitLine(null), ACTS = ['pointerdown', 'keydown'];

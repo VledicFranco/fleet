@@ -62,12 +62,17 @@ export const leftIn = (): HTMLElement | null | undefined => {
 /** The line to Lysica goes: she may have thought for long before she asks, and only now is there none for the words. */
 export const lineGoes = (): void => { at = Date.now(); };
 
-/** Takes what is being written into that field, at its end: a line nobody was in yet would take it in front of what stands there. `asked`: the owner pressed the key that goes there. */
-export const writeOn = (field: HTMLElement, asked = false): void => {
-  field.focus();
+/** Takes what is being written into that field, at its end: a line nobody was in yet would take it in front of what stands there. `asked`: the owner pressed the key that goes there.
+ *  `still`: nothing scrolls for it, for what stands over the line may be a question; the first letter brings it into sight, with the buttons beside it. */
+export const writeOn = (field: HTMLElement, asked = false, still = false): void => {
+  field.focus({ preventScroll: still });
+  if (still) field.addEventListener('input', () => { (field.parentElement ?? field).scrollIntoView({ block: 'nearest' }); }, { once: true });
   if (field.tagName === 'TEXTAREA') { const { value } = field as HTMLTextAreaElement; (field as HTMLTextAreaElement).setSelectionRange(value.length, value.length); }
   brought = asked ? null : field;
 };
+
+/** Whether the keys are in that field only because the page put them there, and nothing is written in it: its owner is not writing. */
+export const onlyBrought = (field: Element | null): boolean => field !== null && field === brought && !(field as HTMLTextAreaElement).value;
 
 /** Esc in a field the page brought the owner to gives the focus back, and that is all it does. Whether it did. */
 export const giveBack = (field: HTMLElement | null): boolean => {

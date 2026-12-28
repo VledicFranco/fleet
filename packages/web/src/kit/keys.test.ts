@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { put } from '../page.testkit.ts';
-import { awaitLine, composes, herLineOpen, herLineUnder, lineIsThere, writes } from './keys.ts';
+import { awaitLine, composes, giveBack, herLineOpen, herLineUnder, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
 
 test('a letter, a sign, an accent that waits for its letter and what Option gives on a Mac write; Space, «/», the browser\'s own and what only moves do not', () => {
   const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => writes({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...held });
@@ -49,4 +49,30 @@ test('whoever waits for her line is told once, as it is first there and takes wo
   awaitLine(null);
   lineIsThere();
   assert.deepEqual([...told], ['first'], 'the owner left her address before it came');
+});
+
+test('a line the page gives the keys to by itself scrolls nothing for it, and is brought into sight with its buttons by the first letter alone; until then nobody writes there', () => {
+  const did: string[] = [];
+  const field = () => {
+    let typed: (() => void) | null = null;
+    return { tagName: 'TEXTAREA', value: '', setSelectionRange: () => undefined, blur: () => undefined, parentElement: { scrollIntoView: () => { did.push('brought'); } },
+      focus: (how: { preventScroll: boolean }) => { did.push(how.preventScroll ? 'the keys' : 'the keys, in sight'); },
+      addEventListener: (what: string, fn: () => void, how: { once: boolean }) => { assert.deepEqual([what, how.once], ['input', true]); typed = fn; }, letter(v: string) { this.value += v; typed?.(); typed = null; } };
+  };
+  const line = field(), her = line as unknown as HTMLElement;
+  writeOn(her, false, true);
+  assert.deepEqual([did, onlyBrought(her)], [['the keys'], true]);
+  line.letter('a');
+  assert.deepEqual([did, onlyBrought(her)], [['the keys', 'brought'], false], 'written in: they write');
+  line.letter('b');
+  assert.equal(did.length, 2, 'once');
+  line.value = '';
+  assert.equal(onlyBrought(her), true);
+  assert.equal(giveBack(her), true);
+  assert.equal(onlyBrought(her), false, 'given back');
+  did.length = 0;
+  writeOn(her, true);
+  assert.deepEqual([did, onlyBrought(her)], [['the keys, in sight'], false], 'gone to by the owner');
+  writeOn(her);
+  assert.deepEqual(did, ['the keys, in sight', 'the keys, in sight'], 'a letter on its way there');
 });

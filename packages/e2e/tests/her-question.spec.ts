@@ -351,3 +351,44 @@ test('her conversation cannot be drawn: what she asks, which stands there otherw
   await expect(tray).toHaveCount(0);
   await page.context().close();
 });
+
+for (const [width, height] of [[1280, 720], [1024, 600]] as const) {
+  test(`ADR-039: with a mouse, a long question of hers that leaves her line no room stands from its beginning at her address too, though the line has the keys; the first letter brings the line, and what is written keeps it in sight as the next one comes (${width}x${height})`, async ({ browser }) => {
+    const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width, height } })).newPage();
+    await login(page, fleet);
+    const here = page.getByTestId('chat-pane').getByTestId('asked-here').getByTestId('decision-card'), line = page.getByTestId('lys-input'), send = page.getByTestId('lys-send');
+    const words = (n: number, of: string) => `${of} `.repeat(n).slice(0, n - 1).trim() + '.', LONG = 'Shall the checks go to main tonight, with all that waits behind them';
+    const long = (days: number, what = LONG) => ask({ what: words(200, what), why: words(400, 'because it matters now'), undo: words(200, 'undone by hand slowly'), recommend: 'now',
+      options: ['now', 'later', 'never', 'other'].map((id) => ({ id, label: words(36, `${id}, as you like it`), cost: words(110, 'costs a lot of time') })) }, days);
+    /** How far the conversation is scrolled, and by how much what is in it is higher than its place. */
+    const down = () => here.evaluate((e) => { const all = e.closest('.lys')!; return { at: Math.round(all.scrollTop), scrolls: all.scrollHeight - all.clientHeight > 20 }; });
+    const first = await long(1);
+    await expect(here).toContainText('Shall the checks');
+    expect(await down(), 'at the map').toEqual({ at: 0, scrolls: true });
+    await page.keyboard.press('y');
+    await expect(page).toHaveURL(/#\/lysica$/);
+    await expect(line).toBeFocused();
+    await page.waitForTimeout(300); // what would move it has
+    expect(await down(), 'at her address').toEqual({ at: 0, scrolls: true });
+    await expect(here.locator('.decision-what')).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`hers-long-${width}x${height}.png`), animations: 'disabled' });
+    await page.keyboard.type('a');
+    await expect(line).toHaveValue('a');
+    for (const [what, e] of [['her line', line], ['Send', send]] as const) await expect(e, `the first letter brings ${what}`).toBeInViewport({ ratio: 1 });
+    // The next one takes its place while words stand in the line: they are writing.
+    await long(2, 'And shall the shop follow tomorrow, once the prices are in');
+    await answered(first);
+    await expect(here).toContainText('And shall the shop');
+    await expect(line).toBeInViewport({ ratio: 1 });
+    // One that comes to an empty line, which has the keys because the page put them there, is read from its beginning.
+    await line.fill('');
+    for (const c of (await fleet.ok<{ cards: DecisionCard[] }>('GET', '/api/cards')).cards) if (c.state === 'open') await answered(c);
+    await expect(page.getByTestId('asked-here')).toHaveCount(0);
+    await long(1);
+    await expect(here).toContainText('Shall the checks');
+    await page.waitForTimeout(300);
+    await expect(line).toBeFocused();
+    expect(await down(), 'one that comes there').toEqual({ at: 0, scrolls: true });
+    await page.context().close();
+  });
+}
