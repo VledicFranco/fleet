@@ -76,6 +76,22 @@ test('its history comes at the second try, with a newer answer than the long one
 /** An answer higher than the view. */
 const long = (id: number): Turn => ({ kind: 'answer', id, at: '', text: [`answer ${id}`, ...Array.from({ length: 12 }, (_, i) => `line ${i}`)].join('\n\n'), cut: false });
 
+test('an answer that came while the browser covered the conversation is read from its first line as it is uncovered, also where its words came as they were written; one they saw begin is where they left it', async () => {
+  const writes = (id: number): Turn => ({ kind: 'says', id, at: '', text: 'answer 30', live: true });
+  for (const [before, meanwhile, from] of [[[], [], true], [[], [writes(30)], true], [[writes(30)], [writes(30)], false]] as const) {
+    const at = (more: readonly Turn[], drawn: boolean) => of([answer(10), answer(20), ...more], drawn), p = await draw(at(before, true));
+    await p.lay('chat', scrolls(100));
+    await wait(1000);
+    await p.show(at(before, false));
+    await p.show(at(meanwhile, false));
+    await p.show(at([long(30)], false));
+    await p.show(at([long(30)], true));
+    const first = stands(p, 'answer 30');
+    if (from) assert.ok(first >= 0 && first < 100, `its first line is in sight: ${first}`); else assert.equal(box(p).scrollTop, box(p).scrollHeight - 100, 'they were at its end, and are');
+    await p.close();
+  }
+});
+
 test('it opened with nothing said yet, and two long answers came before its history did, or did not: they stay at the first, which they read, and «New» leads to the other', async () => {
   for (const load of ['loaded', 'failed'] as const) {
     const p = await draw(of([], true, 'loading'));

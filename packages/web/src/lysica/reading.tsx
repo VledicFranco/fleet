@@ -64,8 +64,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
   /** Where it stands, as last looked at while it was drawn (a box that is not says 0), and, while it is not, where it was left: `news`, she answered or the
-   *  owner sent something meanwhile, or it was never drawn yet; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile. */
-  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[] } | null>(null);
+   *  owner sent something meanwhile, or it was never drawn yet; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile; `ids`, all that was there. */
+  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[]; ids: ReadonlySet<number> } | null>(null);
   /** What was unread as it was last drawn, and that was known: the reader could go to it then, and did not. */
   const known = useRef<{ to: number | null; all: readonly number[] }>({ to: null, all: [] });
   /** Whether what it is to open at was not. */
@@ -115,7 +115,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   /** Whether it is not drawn just now: a move of the page's own ends there. */
   const gone = (): boolean => {
     if (live.current.drawn) return false;
-    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines }; glide.current = null; cancelAnimationFrame(frame.current); }
+    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, ids: was.current?.ids ?? new Set() }; glide.current = null; cancelAnimationFrame(frame.current); }
     return true;
   };
   const back = () => {
@@ -182,8 +182,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const drew = (height: number, view: number) => { was.current = { history: stage, ids: new Set(items.map((i) => i.id)), given: new Set(items.filter((i) => i.given).map((i) => i.id)), says: new Set(items.filter((i) => i.kind === 'says').map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height, view }; };
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
-      if (!then?.ids.size || now !== null || sends) away.current.news = true;
-      if (now !== null || sends) away.current.sent = now === null;
+      // (An answer that was seen being written only while it was not drawn is a new one too.)
+      const { ids } = away.current, answered = now !== null || items.some((i) => i.kind === 'her' && then?.says.has(i.id) && !ids.has(i.id));
+      if (!then?.ids.size || answered || sends) away.current.news = true;
+      if (answered || sends) away.current.sent = !answered;
       away.current.late ||= late;
       drew(then?.height ?? 0, then?.view ?? 0);
       if (!folded) back();
