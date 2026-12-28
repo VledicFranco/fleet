@@ -206,7 +206,7 @@ test('on a phone on its side both buttons of a question of Claude\'s own stand w
   });
   await login(page, fleet);
   await expect(page.getByTestId('session-card-supplier'), 'what the hub says of everything is there first').toBeAttached();
-  for (const [width, height, chip] of [[740, 360, false], [667, 360, false], [844, 390, false], [844, 390, true], [740, 390, true]] as const) {
+  for (const [width, height, chip] of [[740, 360, false], [667, 360, false], [844, 390, false], [844, 390, true], [740, 390, true], [1000, 360, false], [1000, 390, true]] as const) {
     const size = `${width}x${height}${chip ? ', its browser open' : ''}`;
     await page.goto(`${fleet.url}/#/`);
     await page.setViewportSize({ width, height });
