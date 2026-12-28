@@ -7,7 +7,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { lineStands, login } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -201,7 +201,7 @@ test('on a low phone her last words under a card that waits folded are one line,
   }
   await expect.poll(() => covered(page), { message: 'back at 640 px: its three answers and its undo line are whole in sight' }).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { late: string[] }).late), 'the room kept under the folded sheet was her conversation\'s height each time that changed').toEqual([]);
-  await page.waitForTimeout(500); // her words moved with the screen's height, and take no tap for half a second then (kit/moved.ts)
+  await lineStands(page); // her words moved with the screen's height
   await page.getByTestId('lys-said').locator('.lys-said-text').tap();
   await expect(page).toHaveURL(/#\/lysica$/);
   // What must not happen: an answer, which a tap would have sent by now (an answer waits out no more than half a second of a finger's rest).

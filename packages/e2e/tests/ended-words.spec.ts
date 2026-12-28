@@ -6,7 +6,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { TASKS_NOTE, type DecisionCard, type PluginState } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture, turn } from '../src/ui.ts';
+import { lineStands, login, picture, turn } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -59,16 +59,13 @@ async function opens(browser: Browser, viewport: Size, { since, unread, address 
   };
 }
 
-/** Her words came over the line and moved the line between the two, and neither takes a tap for half a second then (kit/moved.ts): until they do. */
-const stands = (page: Page) => page.waitForTimeout(500);
-
 for (const size of [PHONE, ON_ITS_SIDE]) {
   test(`A-25 AC-6, AC-8: her words on ended work, tapped over the line while her earlier conversation is on its way, are what the owner is at before it comes and after, and only what was in sight there counts as seen (${size.width}x${size.height})`, async ({ browser }) => {
     for (const since of [true, false]) for (const unread of [1, 2] as const) for (const by of ['her words', 'the line between the two']) {
       const what = `${unread} unread, ${since ? 'they talked on since' : 'the newest of all'}, by ${by}`, first = unread === 1 ? SHOP : LOGIN;
       const { page, thread, come, under, whole, seen } = await opens(browser, size, { since, unread });
       await expect(page.getByTestId('lys-said-one').first()).toHaveText(first);
-      await stands(page);
+      await lineStands(page);
       if (by === 'her words') await page.getByTestId('lys-said').getByTitle('Open the conversation').tap(); else await page.getByTestId('chat-grip').tap();
       await expect(thread).toBeVisible();
       await page.waitForTimeout(700);
@@ -107,7 +104,8 @@ for (const size of [PHONE, ON_ITS_SIDE]) {
 test('A-25 AC-6: opened over the map on a small phone, where the conversation is hardly higher than «New», that does not lie over an unread answer before its end was in sight, and leads on from there', async ({ browser }) => {
   const { page, thread, come, under, whole } = await opens(browser, SMALL, { since: true, unread: 2, login: LONGER });
   await come();
-  await stands(page);
+  await expect(page.getByTestId('lys-said-one').first()).toHaveText(LONGER);
+  await lineStands(page);
   await page.getByTestId('chat-grip').tap();
   await expect(thread).toBeVisible();
   await page.waitForTimeout(700);
@@ -133,7 +131,7 @@ test('A-25 AC-6: while she is not there her words on ended work come first in th
     if (address === '/' && size === ON_ITS_SIDE) continue;
     const { page } = await opens(browser, size, { since: false, unread: 2, address, keeper, work: [LONGER, LONGER, LONGER] }), what = `${keeper.state} at ${address}, ${size.width}x${size.height}`, said = page.getByTestId('lys-said');
     await expect(page.getByTestId('lys-said-one'), what).toHaveCount(3);
-    await stands(page);
+    await lineStands(page);
     if (address === '/') { await page.getByTestId('chat-grip').tap(); await expect(page.getByTestId('chat-pane')).not.toHaveAttribute('data-short', 'true'); }
     await expect(said, what).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.lys-wake .btn'), what).toHaveText(buttons);
@@ -233,7 +231,7 @@ test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ende
   // Where the conversation is open over the map under such a card, that takes nothing from her words: all of them stand there, as they do with nothing waiting.
   const card = await asks(2), { page } = await opens(browser, { width: 390, height: 800 }, { since: false, unread: 2, keeper: ASLEEP, work: [LONGER, LONGER] });
   await expect(page.getByTestId('lys-said-one')).toHaveCount(2);
-  await stands(page);
+  await lineStands(page);
   expect((await drawn(page)).sentences, 'over her line alone').toBe(1);
   await page.getByTestId('chat-grip').tap();
   await expect(page.getByTestId('chat-pane')).not.toHaveAttribute('data-short', 'true');
@@ -279,7 +277,7 @@ test('A-25 AC-6: under a note below the bar, in a window that leaves her words o
     await expect(page.locator('.hud-notes > .hud-note'), what).toHaveCount(1);
     await expect(page.getByTestId('lys-said-one'), what).toHaveText([LOGIN, SHOP]);
     if (writes) await page.getByTestId('lys-input').fill('and the shop');
-    await stands(page);
+    await lineStands(page);
     expect(await drawn(page), what).toEqual({ sentences: 1, more: ['and 1 more'], lines: 1 });
     await expect(page.getByTestId('lys-said'), what).toBeInViewport({ ratio: 1 });
     if (!writes) await picture(page, `one-line-under-a-note-${size.width}x${size.height}.png`);
@@ -293,7 +291,7 @@ test('A-25 AC-6: under a note below the bar, in a window that leaves her words o
     const { page } = await opens(browser, size, { since: false, unread: 2, address: '/lysica', keeper: ASLEEP }), what = `asleep, ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
     await expect(page.locator('.hud-notes > .hud-note'), what).toHaveCount(1);
     await expect(ones, what).toHaveText([LOGIN, SHOP]);
-    await stands(page);
+    await lineStands(page);
     const there = await drawn(page);
     expect([there.sentences, there.more], what).toEqual([2, []]);
     const [[free, high]] = await found(page, '.lys-wake .btn');

@@ -5,7 +5,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture, showTerminal } from '../src/ui.ts';
+import { lineStands, login, picture, showTerminal } from '../src/ui.ts';
 
 // It holds a request back, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -22,13 +22,11 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await fleet?.stop(); });
 
 type Size = { width: number; height: number };
-/** What came into her line alone, or over it, moved the line between the two, and that takes no tap for half a second then (app/Chat.tsx): until it does. */
-const stands = (page: Page) => page.waitForTimeout(500);
 const phone = async (browser: Browser, viewport: Size, reducedMotion: 'reduce' | 'no-preference' = 'reduce'): Promise<Page> => {
   const page = await (await browser.newContext({ reducedMotion, serviceWorkers: 'block', viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
   await login(page, fleet);
   await expect(page.getByTestId('lys-input')).toBeVisible();
-  await stands(page);
+  await lineStands(page);
   return page;
 };
 const pane = (page: Page) => page.getByTestId('chat-pane'), grip = (page: Page) => page.getByTestId('chat-grip');
@@ -107,7 +105,7 @@ for (const motion of ['reduce', 'no-preference'] as const) {
     await toTheMap(page);
     await says(long('Fifth report'));
     await expect(said).toContainText('Fifth report');
-    await stands(page);
+    await lineStands(page);
     await grip(page).tap();
     await expect(pane(page)).not.toHaveAttribute('data-short', 'true');
     const thread = page.getByTestId('lys-thread');
@@ -290,8 +288,10 @@ test('a tap on the line between the two presses nothing that the opened conversa
       await says(`Seven lines over her line. ${'She goes on about the shelves and the lamps. '.repeat(8)}`);
       await expect(page.getByTestId('lys-said'), round).toContainText('Seven lines over her line.');
     }
+    // Until the hub has said how she is, the page says that she is waking up (`unknown`): what takes the place of that moves the line once more.
+    else await expect(page.getByTestId('lys-waking'), round).toHaveAttribute('data-keeper', state);
     await expect(state === 'awake' ? page.getByTestId('lys-said') : page.getByTestId('lys-waking'), round).toBeVisible();
-    await stands(page);
+    await lineStands(page);
     await grip(page).tap();
     await expect(pane(page), `${round}: opened by the one tap`).not.toHaveAttribute('data-short', 'true');
     // The click of that tap comes within a moment of it, where a browser sends one to what lies under the finger by then.
@@ -326,7 +326,7 @@ test('a second tap from who thinks the first did not count switches nothing on: 
   await page.clock.install();
   await page.reload();
   await expect(pane(page)).toHaveAttribute('data-short', 'true');
-  await expect(page.getByTestId('lys-waking')).toBeVisible();
+  await expect(page.getByTestId('lys-waking'), 'the hub has said that she sleeps').toHaveAttribute('data-keeper', 'asleep');
   const b = (await grip(page).boundingBox())!, at = [b.x + b.width / 2, b.y + b.height / 2] as const, drive = page.getByTestId('lys-drive');
   const onSwitch = () => page.evaluate(() => (window as unknown as { hits: string[] }).hits.filter((h) => h === 'lys-drive').length);
   const drives = async () => (await fleet.ok<{ driveAll: boolean }>('GET', '/api/lysica')).driveAll;
@@ -412,7 +412,7 @@ test('a finger that is not still on the line taps all the same: at 390x844 one t
   await page.reload();
   await expect(page.getByTestId('lys-input')).toBeVisible();
   await expect(pane(page)).toHaveAttribute('data-short', 'true');
-  await stands(page);
+  await lineStands(page);
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   /** A finger comes down on the line (its middle, or the last pixel of it), goes that far in one move, and lifts. */

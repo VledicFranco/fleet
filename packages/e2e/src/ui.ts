@@ -29,6 +29,21 @@ export const turn = (page: Page, hidden: boolean): Promise<number> => page.evalu
   return at;
 }, hidden);
 
+/**
+ * What stands over her line alone came, grew or went and so moved the line between the two: neither takes a tap for 450 ms then (app/Chat.tsx, kit/moved.ts).
+ * Waits until that line has been where it is for 500 ms, however late the last of that came. What the hub has yet to say may still come right after: a test first
+ * waits for what is to stand there, by its words or its state.
+ */
+export const lineStands = (page: Page): Promise<void> => page.getByTestId('chat-pane').evaluate((pane) => new Promise((done) => {
+  let top = NaN, since = 0;
+  const look = () => {
+    const now = pane.getBoundingClientRect().top;
+    if (now !== top) { top = now; since = performance.now(); }
+    if (performance.now() - since >= 500) done(); else requestAnimationFrame(look);
+  };
+  look();
+}));
+
 /** Letters 15 % wider than this browser's, as some phones have them. */
 export const widerLetters = (page: Page) => page.addStyleTag({ content: '* { letter-spacing: .075em !important; }' });
 

@@ -5,7 +5,7 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { FakeGemini, FAKE_GEMINI_KEY } from '../src/fake-gemini.ts';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { lineStands, login, picture } from '../src/ui.ts';
 
 const DESK = { width: 1440, height: 900 }, TABLET = { width: 820, height: 1100 }, PHONE = { width: 390, height: 800 };
 type Size = typeof DESK;
@@ -19,7 +19,7 @@ const open = async (browser: Browser, fleet: Fleet, viewport: Size, at = ''): Pr
   if (at) await page.goto(`${fleet.url}/${at}`);
   for (const id of ['chat-pane', 'lys-input']) await expect(page.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId('session-card-one')).toBeAttached();
-  await page.waitForTimeout(500); // what came into her line alone moved the line between the two, which takes no tap for that long
+  await lineStands(page);
   return page;
 };
 const box = async (l: Locator) => (await l.boundingBox())!;
