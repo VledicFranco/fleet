@@ -53,7 +53,7 @@ const atFirst = (p: Drawn, words: string) => { const y = stands(p, words); retur
 
 /** Each way to look away, and to come back. */
 const WAYS: Record<string, { hears: boolean; leaves(p: Drawn): Promise<void>; returns(p: Drawn): Promise<void> }> = {
-  'behind its browser': { hears: true, leaves: (p) => p.show(page(true)), returns: (p) => p.show(page(false)) },
+  'behind its browser': { hears: true, leaves: async (p) => { await p.show(page(true)); await p.lay('chat', { scrollTop: 0 } as never, false); /* as a box that is not drawn */ }, returns: (p) => p.show(page(false)) },
   'in another app': { hears: true, leaves: () => seen(false), returns: async () => { await seen(true); await pong(); } },
   'with the link cut': { hears: false, leaves: () => socket.gone(), returns: async () => { await wait(1100); await socket.opens(fleet(BUSY, [])); await pong(); await answered(); } },
   'on a locked phone, whose link dies': { hears: false, leaves: async () => { await seen(false); await socket.gone(); }, returns: async () => { await wait(1100); await seen(true); await socket.opens(fleet(BUSY, [])); await pong(); await answered(); } },
@@ -165,16 +165,21 @@ test('the link is cut, and they go elsewhere and open the browser over it: uncov
   await p.close();
 });
 
-test('the link is cut, and what they write takes room from the conversation: who is at its end still is', async () => {
-  const cut = WAYS['with the link cut'], p = await open();
-  await goes(p, end(p));
-  await cut.leaves(p);
-  await p.lay('chat', { clientHeight: 60 });
-  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
-  await p.lay('chat', { clientHeight: 100 });
-  await cut.returns(p);
-  assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [end(p), null]);
-  await p.close();
+test('the link is cut, and what they write, or what says that it is cut, takes room from the conversation: who is at its end, or a little over it, still is, also where that room is given back only as the link is', async () => {
+  const cut = WAYS['with the link cut'];
+  for (const over of [0, 60]) for (const told of [true, false]) {
+    const p = await open(), top = end(p) - over;
+    await goes(p, top);
+    await cut.leaves(p);
+    await p.lay('chat', { clientHeight: 60 });
+    assert.equal(box(p).scrollTop, end(p) - over);
+    await p.lay('chat', { clientHeight: 100 }, told);
+    await cut.returns(p);
+    await laid(p);
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null], `${over}, ${told}`);
+    await p.close();
+    renew();
+  }
 });
 
 test('what they send behind the browser, or while what came as the link was cut is still asked for, takes them to the end; the answer to it is what they come back to', async () => {
@@ -263,4 +268,30 @@ test('a row they open while the link is cut, or before the hub was heard again, 
     await p.close();
     renew();
   }
+});
+
+test('a glance away in which nothing came moves nobody, also who stands a little over the end; what comes after it is followed', async () => {
+  for (const [way, { leaves, returns }] of Object.entries(WAYS)) for (const over of [0, 60]) {
+    const p = await open(FIRST, 300), top = end(p) - over;
+    await goes(p, top);
+    await leaves(p);
+    await returns(p);
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null], `${way}, ${over} over the end`);
+    await says(words('m', 20, 'I look.'));
+    await laid(p);
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [end(p), null], `${way}, ${over} over the end, followed`);
+    await p.close();
+    renew();
+  }
+});
+
+test('the link is cut, and they open a row and go on to a little over the end: back with nothing new, they are there', async () => {
+  const cut = WAYS['with the link cut'], p = await withRow();
+  await cut.leaves(p);
+  await opens(p);
+  const top = end(p) - 60;
+  await goes(p, top);
+  await cut.returns(p);
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null]);
+  await p.close();
 });

@@ -67,9 +67,9 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
   /** Where it stands, as last looked at while it was drawn (a box that is not says 0), and, while it is not or they are not `there`, where it was left: `news`, it was never drawn yet, or, in hers, she answered or the
-   *  owner sent something meanwhile; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile; `had`, all that was there;
+   *  owner sent something meanwhile; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile; `had`, all that was there, and `height`, how high that was;
    *  `covered`, it is not drawn; `hand`, they moved it themselves meanwhile: a link that was cut takes nobody's page away. */
-  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[]; had: Lines; covered: boolean; hand: boolean } | null>(null);
+  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[]; had: Lines; height: number; covered: boolean; hand: boolean } | null>(null);
   /** What was unread as it was last drawn, and that was known: the reader could go to it then, and did not. */
   const known = useRef<{ to: number | null; all: readonly number[] }>({ to: null, all: [] });
   /** Whether what it is to open at was not. */
@@ -143,11 +143,13 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   /** Whether it is not drawn just now, or nobody looks: a move of the page's own ends there. */
   const gone = (): boolean => {
     if (live.current.drawn && live.current.there) return false;
-    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, had: was.current?.lines ?? new Map(), covered: !live.current.drawn, hand: false }; glide.current = null; cancelAnimationFrame(frame.current); }
+    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, had: was.current?.lines ?? new Map(), height: was.current?.height ?? 0, covered: !live.current.drawn, hand: false }; glide.current = null; cancelAnimationFrame(frame.current); }
     return true;
   };
   const back = () => {
     const b = box.current!, left = away.current!, { answer, unread: { to, led }, empty } = live.current, stage = was.current?.history ?? 'loading', given = givenTo(left), { told, now, done, more } = since(left.had, left.late);
+    /** How far over its end they stood. */
+    const over = left.height - (was.current?.view ?? 0) - left.top;
     away.current = null;
     if (was.current) was.current = { ...was.current, lines: drawnNow(), height: b.scrollHeight, view: b.clientHeight };
     if (empty) b.scrollTo({ top: left.top, behavior: 'instant' }); // what an empty one says is read from its beginning, or on from where it was left
@@ -157,7 +159,11 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     else if (left.end && !given) {
       // Of a worker's, the first that was finished meanwhile, also where they had seen it begin: they did not see it go on. Hers were news.
       const first = hers ? null : done[0]?.id ?? now, later = first === null ? [] : told.filter((i) => i.id > first);
-      go(first, true);
+      // With nothing to go to, and as high as it was, it is as they left it: who stood a little over its end stands there.
+      if (!hers && first === null && b.scrollHeight === left.height) {
+        stand.current = { top: place(null) - over, end: true };
+        b.scrollTo({ top: stand.current.top, behavior: 'instant' });
+      } else go(first, true);
       if (later.length && !stand.current.end) unseen(later.find(isHers), stand.current.top, done);
     } else {
       // What came in above meanwhile moves nobody: the line that was read is where it stood.
@@ -334,7 +340,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
       if (!live.current.drawn || (away.current && !away.current.hand)) return;
-      if (away.current) { before(); Object.assign(away.current, seen.current, { end }); }
+      if (away.current) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
       if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
       strayed();
       // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.

@@ -302,7 +302,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   than 400 events of hers in that time the conversation begins with the newest 400. What a restored backup of the hub's data no longer has goes from
   her page too. A worker's conversation on its session's page stands by the same rules, but for what is unread: it opens at Claude's newest answer, or at its end
   once something was asked since, and «New» tells only what came. Who looked away from it (that session's browser stood in its place, another tab or app, a locked phone), or had the link to the hub cut, comes back, as soon as what came meanwhile is here,
-  to the first line of the first answer that was finished in that time, if they stood at its end; with none, to its end. Who read further up is where they read, with «New».
+  to the first line of the first answer that was finished in that time, if they stood at its end; with none, to its end, or, where nothing came at all, to where they were. Who read further up is where they read, with «New».
 - **Her state is said as it is known.** Out of usage: until when, in the owner's own time where Fleet
   has the hour, else in Claude Code's words with the zone it says it in, for that is her computer's; that no other account is
   free, where none is, or which one only has to log in, and no other account is ever promised. New session says the same of each used-up account, not that one has to log in.
