@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
-import { AnswerButton } from './widgets.tsx';
+import { AnswerButton, StillBox } from './widgets.tsx';
 import { SECOND_TAP_MS, useMoved, useStill } from './moved.ts';
 
 let taken: string[] = [];
@@ -98,5 +98,65 @@ test('scrolled by the owner it stands; pulled along by a list that got shorter, 
   assert.equal(await takes(p), false, '450 ms from where it came to rest');
   await wait(200);
   assert.equal(await takes(p), true);
+  await p.close();
+});
+
+/** Whether a tap in the box goes on to what is in it; `detail`: 0 of a key's own click. */
+const goesIn = async (p: Drawn, detail = 1) => {
+  let stopped = false;
+  await p.fire('box', 'onClickCapture', { detail, preventDefault: () => undefined, stopPropagation: () => { stopped = true; } });
+  return !stopped;
+};
+const BOX = { key: 'box', className: 'composer', 'data-testid': 'box' }, box = (words: string) => createElement(StillBox, BOX, words);
+
+test('a box that is written in takes no tap for 450 ms after it came or the page laid it elsewhere, whatever did, and shows it; its words changing hold nothing up, nor is a key held up', async () => {
+  const p = await draw(list(box('half')));
+  assert.deepEqual([await goesIn(p), await goesIn(p, 0), p.props('box').className], [false, true, 'composer arriving']);
+  await wait(460);
+  await p.show(list(box('half a prompt')));
+  assert.deepEqual([await goesIn(p), p.props('box').className], [true, 'composer'], 'written in');
+  await p.show(list(ask('zero', 'b'), box('half a prompt')));
+  assert.deepEqual([await goesIn(p), p.props('box').className], [false, 'composer arriving'], 'something came above it');
+  await wait(460);
+  assert.equal(await goesIn(p), true);
+  await p.lay('box', { offsetTop: 40 }, false);
+  assert.equal(await goesIn(p), false, 'found by the tap that came before the browser told');
+  await wait(460);
+  assert.equal(await goesIn(p), true);
+  await p.close();
+});
+
+test('a box the owner scrolls by hand stands: also while the page grows under it, and right after the page moved it, whose pause that does not make longer; one the page scrolled because it got shorter moved', async () => {
+  const p = await draw(list(box('half'), ask('one', 'a')));
+  await p.lay('list', { scrollHeight: 900, clientHeight: 400 });
+  await wait(460);
+  await p.lay('list', { scrollTop: 300, scrollHeight: 960 });
+  assert.equal(await goesIn(p), true);
+  await p.lay('box', { offsetTop: 40 });
+  await wait(300);
+  await p.lay('list', { scrollTop: 200 });
+  assert.equal(await goesIn(p), false);
+  await wait(160);
+  assert.equal(await goesIn(p), true, '450 ms from where the page laid it, wherever they scrolled since');
+  // Scrolled to 200 of what was 560: now it ends at 100.
+  await p.lay('list', { scrollHeight: 500 });
+  assert.equal(await goesIn(p), false);
+  await p.close();
+});
+
+test('a box that sticks to the screen\'s foot is told as laid elsewhere with each scroll of the owner\'s, and stands; where nothing was scrolled and it is elsewhere all the same, it moved', async () => {
+  const p = await draw(list(createElement(StillBox, { ...BOX, style: { position: 'sticky' } }, 'half'), ask('one', 'a')));
+  await p.lay('list', { scrollHeight: 900, clientHeight: 400 });
+  await wait(460);
+  // Up to where it stands by itself it comes along; from there on it goes with the page.
+  await p.lay('list', { scrollTop: 150 }, false);
+  await p.lay('box', { offsetTop: 100 });
+  assert.equal(await goesIn(p), true, 'scrolled by hand');
+  const screen = window as unknown as { visualViewport?: object };
+  screen.visualViewport = { height: 0, offsetLeft: 0, offsetTop: 40, addEventListener: () => undefined, removeEventListener: () => undefined };
+  try { assert.equal(await goesIn(p), true, 'a page that was pinched larger, moved by hand'); } finally { delete screen.visualViewport; }
+  assert.equal(await goesIn(p), true);
+  await p.lay('box', { offsetTop: 60 });
+  assert.equal(await goesIn(p), false, 'what stood above it folded');
   await p.close();
 });

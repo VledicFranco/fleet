@@ -172,3 +172,73 @@ test('a tap that was on its way to a browser presses no key that waits under it 
   await expect.poll(async () => (await fleet.session('shop')).lastMessage, 'one that is meant does').toContain('Created watched.txt');
   await ctx.close();
 });
+
+test('whatever moves the prompt box and the terminal\'s keys by itself, a tap that was on its way then is none in them: a question answered over the watched picture folds a moment later, that page gets another shape, the browser is back in its place, a question goes with no browser there; what the owner scrolled by hand takes a tap at once, and so does what stood', async ({ browser }) => {
+  const ctx = await browser.newContext({ ...PHONE, viewport: { width: 390, height: 844 } }), page = await ctx.newPage(), sent: string[] = [], say = await hears(page, sent), view = page.getByTestId('browser-view'), key = page.getByTestId('key-1'), send = page.getByTestId('composer-send'), esc = page.getByTestId('key-esc'), body = page.locator('.panel-body'), prompts: string[] = [];
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/prompt')) prompts.push(q.postData() ?? ''); });
+  const typed = () => sent.filter((m) => m.includes('"t":"input"')), asks = async (file: string) => {
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}.txt` });
+    await expect(page.getByTestId('permission-panel')).toBeVisible();
+    await expect(page.getByTestId('composer-waits')).toBeAttached();
+  }, answered = async () => { await expect(page.getByTestId('composer-waits')).toHaveCount(0); }, idle = () => fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'it is done with that');
+  /** On the page's own clock, which stands still but for what `moves` needs: on a busy computer a tap of this test comes later than a finger that was on its way. */
+  const still = async () => { await expect(page.locator('.arriving'), 'all of it has stood for a while').toHaveCount(0); await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); };
+  const lands = async (on: Locator, how: string, moves: () => Promise<number | void>) => {
+    await body.evaluate((e) => { e.scrollTop = 0; });
+    await still();
+    const [, stood] = await middle(on), from = (await moves()) ?? stood, spot = await middle(on);
+    expect(Math.abs(spot[1] - from), `${how}: how far it moved`).toBeGreaterThan(8);
+    expect(await on.evaluate((e, [x, y]) => { const at = document.elementFromPoint(x, y); return !!at && (e.contains(at) || at.contains(e)); }, spot), `${how}: nothing is over it`).toBe(true);
+    sent.length = 0;
+    await page.touchscreen.tap(...spot);
+    await page.clock.resume();
+    await page.waitForTimeout(300);
+    expect([typed(), prompts, await page.getByTestId('composer').inputValue()], how).toEqual([[], [], 'and the prices']);
+  };
+  await page.clock.install();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('view-terminal').tap();
+  await page.getByTestId('composer').fill('and the prices');
+  await page.getByTestId('view-browser').tap();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  for (const [name, on] of [['key', key], ['send', send]] as const) {
+    await asks(`folds-${name}`);
+    await lands(on, `the answered question folds, ${name}`, async () => {
+      const top = (await view.boundingBox())!.y;
+      await page.getByTestId('perm-1').tap();
+      await answered();
+      for (let i = 0; i < 60 && (await view.boundingBox())!.y === top; i++) await page.clock.runFor(50);
+      expect((await view.boundingBox())!.y, 'the picture has moved').toBeLessThan(top);
+    });
+    await idle();
+  }
+  for (const [name, on, shape] of [['key', key, 1.4], ['send', send, 1.9]] as const) await lands(on, `another shape, ${name}`, async () => { await page.addStyleTag({ content: `.bv-stage { --bv-shape: ${shape} !important; }` }); });
+  await lands(send, 'the browser is back', async () => {
+    say(s, gone);
+    await expect(view).toHaveCount(0);
+    await page.clock.runFor(1000);
+    await expect(page.locator('.arriving')).toHaveCount(0);
+    const [, stood] = await middle(send);
+    say(s, {});
+    await expect(view).toBeVisible();
+    return stood;
+  });
+  // By hand, under the browser and at the screen's foot: nothing holds it up, and nothing that was written does.
+  for (const where of ['browser', 'terminal']) {
+    await page.getByTestId(`view-${where}`).tap();
+    await body.evaluate((e) => { e.scrollTop = 0; });
+    await still();
+    await page.getByTestId('composer').fill('and the prices, please');
+    await body.evaluate((e) => { e.scrollTop += 60; });
+    sent.length = 0;
+    await page.touchscreen.tap(...await middle(esc));
+    await expect.poll(() => typed().length, `scrolled by hand, «${where}»`).toBe(1);
+    await page.clock.resume();
+    await page.getByTestId('composer').fill('and the prices');
+  }
+  await asks('goes');
+  await lands(send, 'a question goes, no browser', async () => { await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 }); await answered(); });
+  await idle();
+  await ctx.close();
+});

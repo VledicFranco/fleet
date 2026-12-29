@@ -28,7 +28,7 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 390, 
     // What it asks stands over the conversation, with the prompt box still in sight.
     await expect(page.getByTestId('permission-panel')).toBeVisible();
     await expect(page.getByTestId('chat-now')).toContainText('It waits for your answer, above.');
-    expect(await covered(page), 'the answers and the prompt box, wholly in sight').toEqual([]);
+    await expect.poll(() => covered(page), { message: 'the answers and the prompt box, wholly in sight, once it takes a tap where the question moved it' }).toEqual([]);
     await picture(page, `asks-${width}.png`);
     await page.getByTestId('perm-1').click();
     await expect(page.getByTestId('chat-answer')).toContainText(`Created ${name}.txt`);
@@ -162,7 +162,7 @@ test('on a phone a question that comes while the page is scrolled a little stand
   expect(await scrolled(40)).toBe(40);
   await prompt(s, 'create file scrolled.txt');
   await expect(page.getByTestId('perm-1')).toBeInViewport({ ratio: 1 });
-  expect(await covered(page)).toEqual([]);
+  await expect.poll(() => covered(page)).toEqual([]);
   await scrolled(5000);
   await expect(page.getByTestId('perm-1')).not.toBeInViewport();
   await page.getByTestId('chat-to-asked').tap();

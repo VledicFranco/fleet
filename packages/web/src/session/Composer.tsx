@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { PICTURES_OLD_NODE } from '@fleet/protocol/browser';
 import { NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Sent } from '../data/index.ts';
-import { Icon, Kbd, useLost, WhyBack } from '../kit/index.ts';
+import { Icon, Kbd, StillBox, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 import { PictureButton, PictureRow, usePictures } from './Pictures.tsx';
@@ -70,14 +70,14 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
   return (
     <div className="composer-wrap" {...pictures.drop}>
       {!disabled && <KeysLost session={s.id} onGoOn={onGoOn} />}
-      <div className="composer" data-over={pictures.over || undefined}>
+      <StillBox className="composer" data-over={pictures.over || undefined}>
         {(takes || now.pictures.length > 0) && <PictureRow tray={tray} now={now} onRemoved={() => box.current?.focus()} />}
         {takes && <PictureButton add={pictures.add} refuse={refused ? pictures.refuse : null} />}
         <textarea ref={box} rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
           onChange={(e) => setText(e.target.value)} onPaste={pictures.onPaste}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) send(); } }} />
         <button className="btn btn-primary" disabled={disabled || busy || waits !== null || holds !== null || nothing} title={waits ?? holds ?? undefined} onClick={send} data-testid="composer-send"><Icon name="send" /> <span className="composer-word">{busy ? 'Sending…' : 'Send'}</span> <Kbd>⌘↵</Kbd></button>
-      </div>
+      </StillBox>
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">
           <span role="status">Fleet keeps trying. {looking.length === 1 ? 'It' : 'Each'} goes in only once:</span>

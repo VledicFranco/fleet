@@ -138,7 +138,7 @@ put('history', { state: {}, replaceState: () => undefined, pushState: () => unde
 put('HTMLIFrameElement', class {});
 /** Whether what the page draws is in sight: a test lays a page over it (`sight.hidden = true`), as the stylesheet does in a browser. */
 export const sight = { hidden: false };
-put('getComputedStyle', () => ({ visibility: sight.hidden ? 'hidden' : 'visible' }));
+put('getComputedStyle', (e?: { style?: { position?: string } }) => ({ visibility: sight.hidden ? 'hidden' : 'visible', position: e?.style?.position }));
 const onWindow = new Map<string, Set<(e: object) => void>>();
 put('addEventListener', (what: string, fn: (e: object) => void) => { onWindow.set(what, (onWindow.get(what) ?? new Set()).add(fn)); });
 /** What the browser tells the whole page: a finger that goes down or up, wherever it is. */

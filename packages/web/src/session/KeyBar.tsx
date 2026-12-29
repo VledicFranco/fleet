@@ -2,7 +2,7 @@
 // is said on the prompt box, and none follows before the owner has looked (KeysLost.tsx).
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { wsManager } from '../data/index.ts';
-import { useLost } from '../kit/index.ts';
+import { StillBox, useLost } from '../kit/index.ts';
 
 /** The most used first: on a phone the bar scrolls, and what answers a question is in sight without that. */
 const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
@@ -24,10 +24,10 @@ export function KeyBar({ sessionId }: { sessionId: string }) {
   const lost = useLost() !== null;
   const send = (key: string) => { wsManager.type(sessionId, key in KEYS ? KEYS[key as KeyName] : key); };
   return (
-    <div className="keybar" aria-label="Send a key to the session">
+    <StillBox className="keybar" aria-label="Send a key to the session">
       {KEY_BAR.map((k) => (
         <button key={k.testId} className="btn btn-key" disabled={lost} onClick={() => send(k.key)} data-testid={k.testId}>{k.label}</button>
       ))}
-    </div>
+    </StillBox>
   );
 }

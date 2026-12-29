@@ -153,7 +153,7 @@ section { margin-bottom: 22px; }
 /* At the corner where nothing is to be pressed: the tray, the pages and the camera are on the right. */
 .toasts { position: fixed; z-index: 80; left: var(--edge-gap); bottom: 80px; display: flex; flex-direction: column; gap: 10px; max-width: min(380px, calc(100vw - 36px)); }
 .toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-3); border: 1px solid transparent; cursor: pointer; animation: toast-in .28s var(--ease) both; }
-/* A panel or a dialog that just opened under a finger (kit, useArriving): a second tap lands on it, and on nothing in it. */
+/* A panel or a dialog that just opened under a finger (kit, useArriving), and a box that the page just moved (StillBox): a second tap lands on it, and on nothing in it. */
 .arriving > * { pointer-events: none; }
 .toast .btn { flex: none; margin: -4px; }
 /* A folder or a branch in a toast (a worktree that stays, N-7) breaks where it must, inside the toast. */

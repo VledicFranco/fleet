@@ -6,7 +6,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
 import { del, errorText, give, named, post, sessionName, wsManager } from '../data/index.ts';
 import { BrowserChip, BrowserView, usePane, type Pane } from '../browser/index.ts';
-import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, useMoved, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { asksInTerminal, Chat, useTalk } from './Chat.tsx';
@@ -56,10 +56,9 @@ function Page({ s }: { s: SessionInfo }) {
   const uncover = () => { if (pane.over) flushSync(() => pane.show(false)); };
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
-  // The keys and the prompt box wait under the browser that stands in the place of the rest (browser/browser.css), but where the session asks and the owner only looks. They move as
-  // it comes and goes and as a hold begins and ends, also where they wait under it before and after, or at the foot: a tap that was on its way to the picture then sends nothing and
-  // presses no key, least of all the one that answers.
-  const [drives, setDrives] = useState(false), footUnder = pane.over && (!asks || drives), footCame = useMoved(pane.over ? `${footUnder} ${drives}` : '');
+  // The keys and the prompt box wait under the browser that stands in the place of the rest (browser/browser.css), but where the session asks and the owner only looks.
+  // Whatever moves them there, a tap that was on its way to the picture presses nothing in them (StillBox): least of all the key that answers.
+  const [drives, setDrives] = useState(false), footUnder = pane.over && (!asks || drives);
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
   const openTerminal = () => { uncover(); flushSync(() => show('terminal')); toView.current?.focus(); }, goToTerminal = () => { if (chat) openTerminal(); else { uncover(); enterTerminal.current(); } };
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
@@ -84,7 +83,7 @@ function Page({ s }: { s: SessionInfo }) {
           {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
             : <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />}
           {(live || box) && (
-            <div className={`session-foot${footCame ? ' arriving' : ''}`}>
+            <div className="session-foot">
               {live && !chat && <KeyBar sessionId={s.id} />}
               {box && <Composer key={s.id} s={s} asks={asks} onGoOn={goToTerminal} />}
             </div>

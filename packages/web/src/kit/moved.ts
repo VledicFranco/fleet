@@ -1,6 +1,7 @@
 // What asks the owner something stands in a page that moves by itself, and a tap that was on its way then was meant for
-// what stood there before (UX.md rule 2). One rule for all of it (`useStill`, worn by `AnswerButton`, widgets.tsx): a button
-// takes no tap for a moment after it appeared, after its words changed, or after it moved, whatever moved it.
+// what stood there before (UX.md rule 2). One rule for all of it (`useStill`, worn by `AnswerButton` and `StillBox`, widgets.tsx):
+// a button takes no tap for a moment after it appeared, after its words changed, or after it moved, whatever moved it. A box that is
+// written in (the prompt box, the terminal's keys) takes none after it appeared or the page laid it elsewhere: there what is written changes the words, and the owner scrolls it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 /** Longer than a double tap, shorter than it takes to read what came instead. */
@@ -35,27 +36,32 @@ const ROUNDING_PX = 2;
  * `seen`: where a finger finds it. `laid`: where it stands in what it scrolls with, and how far that scrolls. A transform
  * counts in neither: a button that gives under the finger, and a banner that rises as it comes, stand where they will be.
  * Scrolling is the owner's: nothing that asks stands in a list that the page scrolls by itself (her question is under her thread).
+ * `stands`: the same for a box, whatever the length of the page after it. What sticks to an edge of the screen is told as laid elsewhere with each scroll: there (`sticks`)
+ * only its place in what sticks counts, and how high that is. `along`, `room`: how far all of it is scrolled, and how far it can be. `by`: all that a finger scrolls, a page that was pinched larger too.
  */
-function placeOf(e: HTMLElement): { seen: [number, number]; laid: string } {
-  let x = 0, y = 0, over = 0, along = 0, far = '';
-  for (let at: HTMLElement | null = e; at; at = at.offsetParent as HTMLElement | null) { x += at.offsetLeft; y += at.offsetTop; }
-  for (let at = e.parentElement; at; at = at.parentElement) { over += at.scrollLeft; along += at.scrollTop; far += ` ${at.scrollHeight - at.clientHeight}`; }
+function placeOf(e: HTMLElement): { seen: [number, number]; laid: string; stands: string; sticks: boolean; along: number; room: number; by: string } {
+  let x = 0, y = 0, over = 0, along = 0, room = 0, far = '', stuck: string | null = null;
+  for (let at: HTMLElement | null = e; at; at = at.offsetParent as HTMLElement | null) {
+    if (getComputedStyle(at).position === 'sticky') stuck = `${x} ${y} of ${at.offsetHeight}`;
+    x += at.offsetLeft; y += at.offsetTop;
+  }
+  for (let at = e.parentElement; at; at = at.parentElement) { over += at.scrollLeft; along += at.scrollTop; room += at.scrollHeight - at.clientHeight; far += ` ${at.scrollHeight - at.clientHeight}`; }
   // What a phone's keyboard leaves of the screen: as it goes, all of the page moves.
-  const screen = window.visualViewport;
+  const screen = window.visualViewport, high = Math.round(screen?.height ?? 0), right = screen?.offsetLeft ?? 0, down = screen?.offsetTop ?? 0;
   return {
-    seen: [x - over - (screen?.offsetLeft ?? 0), y - along - (screen?.offsetTop ?? 0)],
-    laid: `${x} ${y}${far} ${Math.round(screen?.height ?? 0)}`,
+    seen: [x - over - right, y - along - down],
+    laid: `${x} ${y}${far} ${high}`, stands: `${stuck ?? `${x} ${y}`} ${high}`, sticks: stuck !== null, along, room, by: `${over} ${along} ${right} ${down}`,
   };
 }
 
-/** One button on the page, for as long as it is there. */
+/** One button on the page, or one box, for as long as it is there. */
 class Stand {
   /** It takes no tap now. */
   held = false;
+  private at: Pick<ReturnType<typeof placeOf>, 'laid' | 'stands' | 'along' | 'by'> | null = null;
   private seen: [number, number] = [0, 0];
-  private laid = '';
   private says = '';
-  private answers = '';
+  private answers: string | null = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly around = new WeakSet<Element>();
   private readonly again = (): void => { this.look(); };
@@ -67,7 +73,7 @@ class Stand {
   }
 
   /** After a render, which may have put something new beside it: whatever is beside it, or beside what it is in, pushes it when its size changes. */
-  drawn(answers: string): void {
+  drawn(answers: string | null): void {
     this.answers = answers;
     this.look();
     for (let at: Element = this.button; at.parentElement; at = at.parentElement) {
@@ -77,13 +83,20 @@ class Stand {
 
   /** Looks where it stands. Called by the tap itself too: that may come before the browser has told of what it just moved. */
   look(): boolean {
-    const { seen, laid } = placeOf(this.button), says = `${this.answers}\n${this.button.textContent}`;
-    // Seen elsewhere in a list that is as it was: the owner scrolled it, or a move that holds it already goes on.
-    const elsewhere = seen.some((at, i) => Math.abs(at - this.seen[i]) > ROUNDING_PX);
-    if (says !== this.says || (elsewhere && (this.held || laid !== this.laid))) this.hold();
-    if (elsewhere) this.seen = seen;
-    Object.assign(this, { laid, says });
+    const now = placeOf(this.button), was = this.at, says = this.answers === null ? '' : `${this.answers}\n${this.button.textContent}`;
+    const elsewhere = now.seen.some((at, i) => Math.abs(at - this.seen[i]) > ROUNDING_PX);
+    if (!was || says !== this.says || (elsewhere && this.pushed(now, was))) this.hold();
+    if (elsewhere) this.seen = now.seen;
+    Object.assign(this, { at: now, says });
     return this.held;
+  }
+
+  /** What is seen elsewhere was not scrolled there by the owner. */
+  private pushed(now: ReturnType<typeof placeOf>, was: NonNullable<Stand['at']>): boolean {
+    // A button in a list that is as it was: the owner scrolled it, or a move that holds it already goes on.
+    if (this.answers !== null) return this.held || now.laid !== was.laid;
+    // A box: laid elsewhere, or scrolled because the page is shorter now than it was scrolled. One that sticks to an edge moved by itself where nothing was scrolled.
+    return now.stands !== was.stands || was.along > now.room + 1 || (now.sticks && now.by === was.by);
   }
 
   private hold(): void {
@@ -101,9 +114,9 @@ class Stand {
   }
 }
 
-/** The rule for one button, or for what a switch stands in with its words. `answers`: what it answers, in words. `takes`: whether a tap that lands now is meant for it.
+/** The rule for one button, or for what a switch stands in with its words. `answers`: what it answers, in words; null: a box, of which only where it stands counts. `takes`: whether a tap that lands now is meant for it.
  *  `ms`: for how long it takes none; longer (`SECOND_TAP_MS`) for what gives much away where a tap that seemed not to count is tapped again. */
-export function useStill<E extends HTMLElement = HTMLButtonElement>(answers: string, ms = STILL_MS): { ref: RefObject<E>; held: boolean; takes: () => boolean } {
+export function useStill<E extends HTMLElement = HTMLButtonElement>(answers: string | null, ms = STILL_MS): { ref: RefObject<E>; held: boolean; takes: () => boolean } {
   const ref = useRef<E>(null), stand = useRef<Stand | null>(null);
   const [held, draw] = useState(true);
   useLayoutEffect(() => {
