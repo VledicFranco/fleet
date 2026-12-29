@@ -99,7 +99,7 @@ test('an event of a prompt is a report where its computer, which had all of it, 
 });
 
 test('words that hold a tag of such a wrapper are known for it, also where it comes to one only once Claude Code dropped what it does not take', () => {
-  for (const tag of ['<task-notification>', '<agent-message from="a1">x', 'x </cross-session-message>', '<task-notification note="x">', '<\u200btask-notification>', '<task-\u0000notification>', '<task\u00ad-notification>', '<task-\nnotification>', '\n\n <agent-message',
+  for (const tag of ['<task-notification>', '<agent-message from="a1">x', 'x </cross-session-message>', '<task-notification note="x">', '<\u200btask-notification>', '<task-\u0000notification>', '<task\u00ad-notification>', '<task-\nnotification>', '\n\n <agent-message', '<task-\u3164notification>', '<task-\ufe0fnotification>', '<\u2800agent-message', '<cross-\u{e0100}session-message',
     // Claude Code takes these out whole, with the words in them; of any other control character nobody knows what goes with it.
     '<task-\x90x\x9cnotification>', '<task-\x9dx\x07notification>', '<\x98x\x9cagent-message from="a1">', '<cross-\x9ex\x9csession-message', '<agent-\x9fx\x9cmessage', '<\x9dx\x9ctask-notification', '<task-\x01xnotification>'])
     assert.equal(holdsReportTag(tag), true, JSON.stringify(tag));

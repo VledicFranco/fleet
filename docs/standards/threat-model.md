@@ -151,7 +151,9 @@ session's events, whichever link sent them
 (`packages/hub/src/api/common.ts#conversationTaint(hub.db.sessionEvents(x.id,`). So any node, under its own id, can send
 a fresh start for her session on another computer and reset her taint. Only a forged prompt is caught: the hub names a
 sender only for words it sent her itself (`packages/hub/src/fleet/prompts.ts#this.taken(e.sessionId,`), so a prompt
-from anywhere else counts as outside text.
+that the computer her session is on makes up counts as outside text, and one from any other computer is not taken. That
+refusal works for a node that claimed a session, too: the prompts and ends that the session's true computer tells are
+dropped, with no line in the log, until it reports the session again.
 All of this comes from reading the code, not from a run. That is one of two ways to take another computer's sessions;
 the other is a hello: whoever holds the node token can say hello as any node, and the hub takes the `nodeId` the hello
 names and closes the link it had (`packages/hub/src/fleet/nodes.ts#this.conns.get(msg.nodeId)`). An impostor then gets
@@ -292,7 +294,7 @@ this one apart, until O-2 ships: only TM-2 takes the owner's acts from it.
 - Test: `packages/vault/src/keys.test.ts` — the key file: 32 bytes, mode 0600, written through a temporary file, never overwritten, wrong size refused
 
 **(e) As another local user, through what Fleet leaves open (Linux and macOS).** Fleet sets no mode on a session's
-folder and its `settings.json` (`packages/node/src/session/managed-session.ts#settingsFile`), on the node's data dir
+folder and its `settings.json` (`packages/node/src/session/settings.ts#writeSettings`), on the node's data dir
 (`packages/node/src/daemon/daemon.ts#!0o`), or on the hub's data dir, `fleet.db` and `memory.db`
 (`packages/hub/src/store/db.ts#!0o`), so what another user reads of them depends on the home folder's own mode. With
 `fleet.db` read, a `plugin-key.<connection>` revealed through the port (c) opens WhatsApp's keys, which write as the

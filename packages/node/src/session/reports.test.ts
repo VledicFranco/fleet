@@ -40,6 +40,14 @@ test('what Fleet typed is a prompt, whoever asked it to and whatever its words: 
   }));
 });
 
+test('nor is it once Fleet typed a prompt without a tag after it: both can wait in the session, the one with the tag first', async (t) => {
+  const w = typed(t, true);
+  w.draw(BOX);
+  for (const text of [REPORT, 'Go on']) assert.deepEqual(await w.s.submit(text), { accepted: true });
+  takes(w, REPORT); // the two it was given are told already
+  assert.deepEqual(reported(w), [null, null, null]);
+});
+
 test('nor is one that the supervisor wrote there key by key', async (t) => {
   const w = typed(t);
   w.draw(BOX);

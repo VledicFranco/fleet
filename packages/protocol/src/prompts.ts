@@ -96,7 +96,7 @@ const TAG = new RegExp(`</?(?:${Object.keys(WRAPPERS).join('|')})`);
 /** A control character that ends no line and is no tab: words can go with it, as Claude Code takes whole control strings out of a paste (`STRINGS`, hers.ts). */
 const TAKES_WORDS = /[^\P{Cc}\t\n\r]/u;
 /**
- * Whether a tag of such a wrapper is in these words, or could be in what a session takes of them: once what shows nothing is dropped, or, where a `<` stands with such a character,
- * whatever goes with that. Fleet types none by itself: who asked it to wrote it (node session/typing.ts).
+ * Whether a tag of such a wrapper is in these words, or could be in what a session takes of them: once all that is not plain ASCII is dropped (which characters Claude Code takes for
+ * unseen is its own list, and longer than `visible`), or, where a `<` stands with a control character, whatever goes with that. Fleet types none by itself: who asked it to wrote it (node session/typing.ts).
  */
-export const holdsReportTag = (words: string): boolean => TAG.test(visible(words).replace(/[\p{C}\s]/gu, '')) || (words.includes('<') && TAKES_WORDS.test(words));
+export const holdsReportTag = (words: string): boolean => TAG.test(words.replace(/[^!-~]/g, '')) || (words.includes('<') && TAKES_WORDS.test(words));
