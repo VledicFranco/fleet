@@ -1,6 +1,7 @@
 // Claude's last answer beside the session's terminal, set as words, and what it was told last.
 import { useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
+import { picturesText, withoutPictures } from '@fleet/protocol/browser';
 import { Rich } from '../lysica/index.ts';
 
 export function LastAnswer({ s }: { s: SessionInfo }) {
@@ -20,6 +21,7 @@ export function LastAnswer({ s }: { s: SessionInfo }) {
  * cut takes a tap, by its measure: how much two lines hold is the column's width.
  */
 function LastPrompt({ text }: { text: string }) {
+  const { pictures, words: said } = withoutPictures(text);
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const short = useRef<HTMLSpanElement>(null);
@@ -30,7 +32,7 @@ function LastPrompt({ text }: { text: string }) {
     watch.observe(e);
     return () => watch.disconnect();
   }, [open, cut]);
-  const words = <span ref={open ? null : short} className={open ? '' : 'two-lines'} data-testid="session-last-prompt-words">Last prompt: {text}</span>;
+  const words = <span ref={open ? null : short} className={open ? '' : 'two-lines'} data-testid="session-last-prompt-words">Last prompt: {pictures > 0 && `${picturesText(pictures)}${said && ' · '}`}{said}</span>;
   if (!cut && !open) return <div className="muted small last-prompt" data-testid="session-last-prompt">{words}</div>;
   return <button type="button" className="muted small last-prompt" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="session-last-prompt">{words}</button>;
 }

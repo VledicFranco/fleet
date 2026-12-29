@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';
+import { eventDetail } from './events.ts';
 import { timelineOf } from './timeline.ts';
 
 let id = 0;
@@ -23,6 +24,9 @@ test('a prompt whose sender is on record is said once, whichever was written fir
   assert.deepEqual(says(took('fix it'), sent('fix it\n')), ['prompt fix it']);
   assert.deepEqual(says(sent('fix it'), took('fix it')), ['prompt fix it']);
   assert.deepEqual(says(took('by hand')), ['UserPromptSubmit by hand']);
+  // With images (ADR-044) too, words or none; that one reached the computer before is no line of its own.
+  assert.deepEqual(says(event('audit.picture', { type: 'image/png', bytes: 9 }), sent('fix it', { pictures: [9] }), took('[Image #1] \nfix it')), ['prompt fix it']);
+  assert.deepEqual([says(sent('', { pictures: [9, 9] }), took('[Image #2] [Image #3]')), eventDetail(sent('', { pictures: [9, 9] })), eventDetail(sent('fix it', { pictures: [9] }))], [['prompt'], '2 images', '1 image · fix it']);
   assert.deepEqual(says(took('again'), sent('again'), took('again')), ['UserPromptSubmit again', 'prompt again'], 'one record answers for one prompt');
   assert.deepEqual(says(sent('fix it', { refused: 'it is at work' }), took('fix it')), ['prompt fix it', 'UserPromptSubmit fix it'], 'a refused one was never typed');
   assert.deepEqual(says(event('audit.prompt', { login: true }), event('hook.UserPromptSubmit')), ['prompt', 'UserPromptSubmit'], 'no words, no match');

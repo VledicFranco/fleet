@@ -1,0 +1,81 @@
+// The pictures of the owner's next message, in and over a session's prompt box (ADR-044): pasted, dropped or picked, each a small square with a
+// button that takes it out, and how far it got. A phone offers its library and its camera for the picker's field by itself. What is kept of
+// them, and how they go, is data/pictures.ts's.
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { PICTURE_TYPES, picturesText } from '@fleet/protocol/browser';
+import type { Tray, trayOf } from '../data/index.ts';
+import { Icon } from '../kit/index.ts';
+
+type Owns = ReturnType<typeof trayOf>;
+const TYPES = Object.keys(PICTURE_TYPES).join(',');
+const holdsFiles = (e: { dataTransfer: DataTransfer | null }): boolean => [...(e.dataTransfer?.types ?? [])].includes('Files');
+
+/**
+ * What a paste brings that is a picture. One that has words too is words (a table's cells come with a picture of them), but for a file's
+ * own name, which comes with the file.
+ */
+export function pastedPictures(data: Pick<DataTransfer, 'files' | 'getData'>): File[] {
+  const files = [...data.files], text = data.getData('text/plain').trim();
+  return files.some((f) => f.type.startsWith('image/')) && (!text || files.some((f) => text.split(/[\n/]/).includes(f.name))) ? files : [];
+}
+
+/** Adds them, and takes a drop anywhere on the box; one beside it is left alone, where the browser would open the picture in the page's place. */
+export function usePictures(tray: Owns, takes: boolean, refused: string | null) {
+  const [over, setOver] = useState(false);
+  const add = (files: Iterable<File>) => { const all = [...files]; if (all.length) tray.add(all, refused); };
+  useEffect(() => {
+    if (!takes) return;
+    const stay = (e: globalThis.DragEvent) => { if (holdsFiles(e)) e.preventDefault(); };
+    window.addEventListener('dragover', stay);
+    window.addEventListener('drop', stay);
+    return () => { window.removeEventListener('dragover', stay); window.removeEventListener('drop', stay); };
+  }, [takes]);
+  const drop = !takes ? {} : {
+    onDragOver: (e: DragEvent) => { if (holdsFiles(e)) { e.preventDefault(); setOver(true); } },
+    onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); },
+    onDrop: (e: DragEvent) => { if (!holdsFiles(e)) return; e.preventDefault(); setOver(false); add(e.dataTransfer.files); },
+  };
+  const onPaste = (e: ClipboardEvent) => { const files = takes ? pastedPictures(e.clipboardData) : []; if (files.length) { e.preventDefault(); add(files); } };
+  return { add, refuse: () => tray.add([], refused), over: over && takes, drop, onPaste };
+}
+
+/** `refuse`: says why none is taken, in the place of the picker; null: they are. */
+export function PictureButton({ add, refuse }: { add: (files: Iterable<File>) => void; refuse: (() => void) | null }) {
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={field} type="file" accept={TYPES} multiple hidden data-testid="picture-field" onChange={(e) => { add(e.target.files ?? []); e.target.value = ''; }} />
+      <button type="button" className="icon-btn picture-add" title="Add images" aria-label="Add images" data-testid="picture-add"
+        onClick={() => { if (refuse) refuse(); else field.current?.click(); }}><Icon name="image" /></button>
+    </>
+  );
+}
+
+/** What went wrong with each, by its place. */
+const troubles = (t: Tray): string[] => t.pictures.flatMap((p, i) => (p.why ? [`Image ${i + 1}: ${p.why}.`] : []));
+/** What somebody who does not see them hears. */
+function heard({ pictures }: Tray): string {
+  const here = pictures.filter((p) => p.id).length, going = pictures.filter((p) => !p.id && !p.why).length;
+  return !pictures.length ? '' : going ? `Adding ${picturesText(going)}…` : here ? `${picturesText(here)} to send.` : '';
+}
+
+export function PictureRow({ tray, now, onRemoved }: { tray: Owns; now: Tray; /** The button that had the keyboard is gone. */ onRemoved: () => void }) {
+  const wrong = [...troubles(now), ...(now.note ? [now.note.replace(/[^.]$/, '$&.')] : [])];
+  return (
+    <>
+      <span className="sr" role="status" data-testid="pictures-heard">{heard(now)}</span>
+      {now.pictures.length > 0 && (
+        <ul className="pictures" aria-label="Images to send" data-testid="pictures">
+          {now.pictures.map((p, i) => (
+            <li key={p.key} className="picture" data-state={p.id ? 'here' : p.why ? 'failed' : 'going'} data-testid="picture">
+              {p.thumb ? <img src={p.thumb} alt={`Image ${i + 1}`} /> : <Icon name="image" />}
+              {p.again && <button type="button" className="icon-btn picture-again" onClick={p.again} title="Try again" aria-label={`Try image ${i + 1} again`} data-testid="picture-again"><Icon name="refresh" /></button>}
+              <button type="button" className="icon-btn picture-remove" onClick={() => { tray.remove(p.key); onRemoved(); }} title="Remove" aria-label={`Remove image ${i + 1}`} data-testid="picture-remove"><Icon name="close" size={14} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {wrong.length > 0 && <div className="error" role="alert" data-testid="pictures-wrong">{wrong.map((w) => <div key={w}>{w}</div>)}</div>}
+    </>
+  );
+}

@@ -1,14 +1,16 @@
-// The box under a session's terminal: what the owner tells Claude next. What they wrote stays until it was taken, also across
+// The box under a session's terminal: what the owner tells Claude next. What they wrote, and the pictures beside it (Pictures.tsx), stay until they were taken, also across
 // pages, and while the session asks something nothing is sent. What was sent and is not known to have arrived is said to be
 // just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too, so what the
 // terminal's keys need said stands on it (KeysLost.tsx), and what it says is short: it lies over the page. On Lysica's own session it
 // tells the hub that they write to her (E-12).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { NOBODY_KNOWS, NOT_TAKEN, reads, sendFrom, useDraft, useOnItsWay, wsManager, type Sent } from '../data/index.ts';
+import { PICTURES_OLD_NODE } from '@fleet/protocol/browser';
+import { NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Sent } from '../data/index.ts';
 import { Icon, Kbd, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
+import { PictureButton, PictureRow, usePictures } from './Pictures.tsx';
 
 /** Longer than a session stands idle before it takes what waits for it. */
 const TAKES_MS = 1500;
@@ -17,21 +19,21 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
   const [text, setText, , back] = useDraft(s.id);
   useWriting(text, false, isLysica(s));
   /** The words that were sent and typed, and may not be read yet. `queued`: once what the session asks is answered, or as it is done. */
-  const [sent, setSent] = useState<{ text: string; queued: boolean } | null>(null);
+  const [sent, setSent] = useState<{ text: string; pictures: readonly Attached[]; queued: boolean } | null>(null);
   /** Those that were last said to wait, and the newest event by then: one after it says that their Enter was never pressed, also once nothing is said of them any more. */
-  const waiting = useRef<{ text: string; after: number } | null>(null);
+  const waiting = useRef<{ text: string; pictures: readonly Attached[]; after: number } | null>(null);
   const undelivered = useSyncExternalStore(wsManager.subscribe, () => wsManager.getState().events.findLast((e) => e.sessionId === s.id && e.kind === 'session.submit.undelivered')?.id ?? 0);
-  const taken = (words: string, r: Sent) => {
+  const taken = (words: string, r: Sent, _: string, pictures: readonly Attached[]) => {
     if (r.accepted || s.role === 'login' || s.gate === 'login') return; // a login's code is no prompt: nothing ever says it was read
-    if (r.queued) waiting.current = { text: words, after: wsManager.getState().events.at(-1)?.id ?? 0 };
-    setSent({ text: words, queued: r.queued === true });
+    if (r.queued) waiting.current = { text: words, pictures, after: wsManager.getState().events.at(-1)?.id ?? 0 };
+    setSent({ text: words, pictures, queued: r.queued === true });
   };
   const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed: () => { /* why stands with the words that are back */ } });
   const lost = useLost() !== null;
   const disabled = s.state === 'exited';
   const waits = asks ?? (lost ? 'Fleet is out of reach' : null);
   // Claude reads it in the end, alone or with others that waited, or the session is over: nothing is left to say.
-  const read = sent !== null && (disabled || reads(s.lastPrompt ?? '', sent.text));
+  const read = sent !== null && (disabled || readsIt(s.lastPrompt ?? '', sent));
   useEffect(() => { if (read) setSent(null); }, [read]);
   // Nor once nothing can still wait: it was read among others, or a Stop took it away.
   const waitsNoMore = sent?.queued === true && s.state === 'idle' && !asks;
@@ -40,37 +42,45 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     const t = setTimeout(() => setSent(null), TAKES_MS);
     return () => clearTimeout(t);
   }, [waitsNoMore, sent]);
-  useEffect(() => { if (waiting.current && reads(s.lastPrompt ?? '', waiting.current.text)) waiting.current = null; }, [s.lastPrompt]);
+  useEffect(() => { if (waiting.current && readsIt(s.lastPrompt ?? '', waiting.current)) waiting.current = null; }, [s.lastPrompt]);
   useEffect(() => {
     const w = waiting.current;
     if (!w || undelivered <= w.after) return;
     waiting.current = null;
-    setSent({ text: w.text, queued: false });
+    setSent({ text: w.text, pictures: w.pictures, queued: false });
   }, [undelivered]);
+  // Pictures (ADR-044): a worker's alone. One that is still on its way to the session's computer, or did not get there, holds the message back.
+  const box = useRef<HTMLTextAreaElement>(null), tray = trayOf(s.id), now = useTray(s.id), takes = s.role === 'worker' && !disabled;
+  const refused = useSyncExternalStore(wsManager.subscribe, () => { const n = wsManager.getState().nodes.find((x) => x.id === s.nodeId); return n?.online && !n.pictures ? PICTURES_OLD_NODE : null; });
+  const pictures = usePictures(tray, takes, refused), going = now.pictures.some((p) => !p.id && !p.why), wrong = now.pictures.some((p) => p.why);
+  const holds = going ? 'The images are still on their way to its computer' : wrong ? 'Remove the image that was not taken, or try it again' : null;
+  const nothing = !text.trim() && !now.pictures.length;
   const send = () => {
-    if (!text.trim() || busy || waits) return;
+    if (nothing || busy || waits || holds) return;
     waiting.current = null;
     setSent(null);
     setText(''); // before the answer: leaving the page meanwhile must not bring a sent prompt back as a draft
-    void sendFrom(s, text);
+    void sendFrom(s, text, tray.take());
   };
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" {...pictures.drop}>
       {!disabled && <KeysLost session={s.id} onGoOn={onGoOn} />}
-      <div className="composer">
-        <textarea rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
-          onChange={(e) => setText(e.target.value)}
+      <div className="composer" data-over={pictures.over || undefined}>
+        {(takes || now.pictures.length > 0) && <PictureRow tray={tray} now={now} onRemoved={() => box.current?.focus()} />}
+        {takes && <PictureButton add={pictures.add} refuse={refused ? pictures.refuse : null} />}
+        <textarea ref={box} rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
+          onChange={(e) => setText(e.target.value)} onPaste={pictures.onPaste}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) send(); } }} />
-        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || !text.trim()} title={waits ?? undefined} onClick={send} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
+        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || holds !== null || nothing} title={waits ?? holds ?? undefined} onClick={send} data-testid="composer-send"><Icon name="send" /> <span className="composer-word">{busy ? 'Sending…' : 'Send'}</span> <Kbd>⌘↵</Kbd></button>
       </div>
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">
           <span role="status">Fleet keeps trying. {looking.length === 1 ? 'It' : 'Each'} goes in only once:</span>
-          <span className="two-lines">{looking.map((x) => `«${x.text}»`).join(' ')}</span>
+          <span className="two-lines">{looking.map(saidOf).join(' ')}</span>
         </div>
       )}
       {sent && <div className="muted small" role="status" data-testid="composer-sent">{!sent.queued ? NOT_TAKEN : asks ? 'Sent. Claude reads it once you have answered what it asks.' : 'Sent. Claude is working and reads it when it is done.'}</div>}
-      {waits && (text.trim() || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{text.trim() ? ' What you wrote stays here.' : ''}</div>}
+      {waits && (!nothing || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{nothing ? '' : text.trim() ? ' What you wrote stays here.' : ' Your images stay here.'}</div>}
       <WhyBack back={back} unknown={NOBODY_KNOWS} testId="composer-error" />
     </div>
   );

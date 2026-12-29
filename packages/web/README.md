@@ -122,7 +122,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   session asks above it (`Asks.tsx`), the first task it never had, to be put in its prompt box (`FirstPrompt.tsx`), what Claude said last beside it (`LastAnswer.tsx`), what is left to do once it ended, to start a worker again and to take it off the list (`Ended.tsx`), whether its prompt box has a use
   (`box.ts`: not once it ended, unless words stand in it or are on their way), the page a login asks to open
   (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), the end of a login (`login.ts`), and under it the keys for a hand
-  without a keyboard (`KeyBar.tsx`) and the prompt box (`Composer.tsx`), on which stands what became of keys that may be lost
+  without a keyboard (`KeyBar.tsx`) and the prompt box (`Composer.tsx`) with the images that go with its words (`Pictures.tsx`; `data/pictures.ts` takes each to the session's computer, ADR-044), on which stands what became of keys that may be lost
   (`KeysLost.tsx`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 

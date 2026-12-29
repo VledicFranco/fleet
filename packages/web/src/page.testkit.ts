@@ -219,7 +219,7 @@ export function takesPrompts(session: string): { typed: string[]; asked: Array<R
   hub.set(`/api/sessions/${session}/prompt`, (body) => {
     at.asked.push(body);
     if (at.lost === 'there') throw new TypeError('Failed to fetch');
-    const { mark, words, age } = body as { mark: string; words: string; age: number };
+    const { mark, age } = body as { mark: string; age: number }, words = String(body.words ?? body.caption ?? '');
     if (!became.has(mark)) became.set(mark, first(words, mark, age >= MARK_LATE_MS));
     if (at.lost === 'back') throw new TypeError('Failed to fetch');
     return became.get(mark)!();

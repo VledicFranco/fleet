@@ -24,5 +24,7 @@ test('the answer without its marks; a prompt that two lines cut opens at a tap a
   assert.equal(p.props('session-last-prompt').onClick, undefined, 'the window was made wider');
   await p.show(view({ lastPrompt: 'Go on' }));
   assert.deepEqual([p.text('session-last-prompt'), p.props('session-last-prompt').onClick], ['Last prompt: Go on', undefined]);
+  await p.show(view({ lastPrompt: '[Image #1]\nGo on' }));
+  assert.equal(p.text('session-last-prompt'), 'Last prompt: 1 image · Go on');
   await p.close();
 });

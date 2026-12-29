@@ -104,6 +104,14 @@ test('a prompt is shown with what cannot be seen in it spelled out, as a step is
   assert.deepEqual(withWhole(turns, { lastPrompt: long }).map((t) => t.kind === 'told' && [t.text === `${shown}${'x'.repeat(5000)}`, t.cut]), [[true, false]]);
 });
 
+test('images that went with a prompt are counted, and what stands for them in it is no word of it, also in the whole of a long one', () => {
+  const said = (prompt: string) => { const [t] = turnsFrom([told(prompt)]); return t.kind === 'told' ? [t.pictures, t.text] : null; };
+  assert.deepEqual([said('[Image #1] [Image #2] \nwhat is this?'), said('[Image #4]'), said('see [Image #1]')], [[2, 'what is this?'], [1, ''], [undefined, 'see [Image #1]']]);
+  const long = `[Image #1]\n${'word '.repeat(PROMPT_CAP)}end`;
+  const [t] = withWhole(turnsFrom([told(long.slice(0, PROMPT_CAP))]), { lastPrompt: long });
+  assert.deepEqual(t.kind === 'told' && [t.pictures, t.text, t.cut], [1, long.slice(11), false]);
+});
+
 test('in a prompt an emoji of several and Persian read as they were written; the same signs with nothing beside them that shows, and others that join nothing, are spelled out, and in a step all are', () => {
   const plain = ['👩\u200d💻 done', '👨\u200d👩\u200d👧', '❤\ufe0f\u200d🔥', 'می\u200cخواهم'];
   assert.deepEqual(plain.map((prompt) => (turnsFrom([told(prompt)])[0] as { text: string }).text), plain);

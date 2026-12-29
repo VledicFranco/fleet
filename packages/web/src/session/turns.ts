@@ -3,7 +3,7 @@
 // of a long prompt or answer the beginning. A hook names the tool that ended, not which call of it: where several of one tool were under way together, or one never said that it
 // ended, nobody can tell them apart, and this never guesses. Pure.
 import type { FleetEvent, Reported, Words, WordsMarks } from '@fleet/protocol';
-import { CHOOSES, reportText, spelledOut, WORDS_KEPT } from '@fleet/protocol/browser';
+import { CHOOSES, reportText, spelledOut, withoutPictures, WORDS_KEPT } from '@fleet/protocol/browser';
 import { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from '../lysica/index.ts';
 
 /**
@@ -13,7 +13,7 @@ import { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from '../lysica/index.ts';
 export interface Step { id: number; tool: string; label: string; given: string; detail: string; state: 'open' | 'maybe' | 'over' | 'failed' | 'denied'; /** It asked to be allowed. */ asked?: boolean }
 export type Turn =
   /** Nobody is recorded to have sent a worker its prompts (docs/spec.md, «Who sent a prompt»), so nobody is named. `text` null: the words were not kept. */
-  | { kind: 'told'; id: number; at: string; text: string | null; cut: boolean }
+  | { kind: 'told'; id: number; at: string; text: string | null; /** How many went with it (ADR-044): `text` is without what stands for them. */ pictures?: number; cut: boolean }
   /** A turn that Claude Code began by itself, as what works in the background reported (`from`), another session's message included: nobody's prompt. */
   | { kind: 'report'; id: number; at: string; from: Reported[]; text: string; cut: boolean }
   /** `of`: the message it is, where its words came while it was written: it has their place, and began at `at`. */
@@ -189,7 +189,7 @@ export function turnsFrom(events: readonly FleetEvent[], cwd = '', words: readon
       const text = typeof d.prompt === 'string' ? d.prompt : null, from = reportOf(d, sent);
       under = new Map();
       if (from && text) out.push({ kind: 'report', ...at, from, text: promptText(reportText(text)), cut: text.length >= PROMPT_CAP });
-      else out.push({ kind: 'told', ...at, text: text === null ? null : promptText(text), cut: (text?.length ?? 0) >= PROMPT_CAP });
+      else out.push({ kind: 'told', ...at, ...toldOf(text), cut: (text?.length ?? 0) >= PROMPT_CAP });
     } else if (e.kind === 'hook.Stop' || e.kind === 'hook.StopFailure') {
       under = new Map(); // (its answer: `placed`)
       if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', ...at, text: str(d.message) || str(d.error) });
@@ -216,11 +216,18 @@ export function reused(was: readonly Turn[], now: readonly Turn[]): Turn[] {
   return now.map((t) => { const old = before.get(t.id); return old && JSON.stringify(old) === JSON.stringify(t) ? old : t; });
 }
 
+/** A prompt's words as they are shown, and how many pictures went with it. */
+function toldOf(prompt: string | null): { text: string | null; pictures?: number } {
+  if (prompt === null) return { text: null };
+  const { pictures, words } = withoutPictures(prompt);
+  return { text: promptText(words), ...(pictures ? { pictures } : {}) };
+}
+
 /** The newest prompt and answer whole, from the session itself, where its events hold only their beginning. Until the session is here with it, an answer is as long as its words were while it was written. */
 export function withWhole(turns: Turn[], { lastPrompt, lastMessage }: { lastPrompt?: string | null; lastMessage?: string | null }, words: readonly Words[] = []): Turn[] {
   const told = turns.findLastIndex((t) => t.kind === 'told' || t.kind === 'report'), answer = turns.findLastIndex((t) => t.kind === 'answer');
   return turns.map((t, i) => {
-    const whole = i === told ? lastPrompt && promptText(t.kind === 'report' ? reportText(lastPrompt) : lastPrompt) : i === answer ? lastMessage : null;
+    const whole = i === told ? lastPrompt && (t.kind === 'report' ? promptText(reportText(lastPrompt)) : toldOf(lastPrompt).text) : i === answer ? lastMessage : null;
     if ((t.kind !== 'told' && t.kind !== 'report' && t.kind !== 'answer') || !t.cut) return t;
     if (whole && whole.startsWith(t.text!)) return { ...t, text: whole, cut: false };
     const written = t.kind === 'answer' && t.of !== undefined ? words.find((w) => w.id === t.of) : undefined;

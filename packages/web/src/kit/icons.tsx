@@ -53,6 +53,7 @@ const ICONS = {
   open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   bell: 'M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0',
   close: 'M6 6l12 12M18 6L6 18',
+  image: 'M4 5h16v14H4zM4 16l4.5-4.5 4 4L15 13l5 4M15.5 9.5h.01',
   file: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 12h.01M17.5 12h.01',

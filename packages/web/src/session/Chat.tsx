@@ -2,7 +2,7 @@
 // them what it did, folded, one row for the steps that came one after another, and what Claude says between two of them, or writes just now (ADR-043). Its words are only text to the page (Rich): no HTML of theirs reaches it, and a link says its host.
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { asksToChoose, WORDS_LIVE } from '@fleet/protocol/browser';
+import { asksToChoose, picturesText, WORDS_LIVE } from '@fleet/protocol/browser';
 import { useOnItsWay, words } from '../data/index.ts';
 import { asksItsFolder, choosing, Icon, reportedText, useLost, whenText } from '../kit/index.ts';
 import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
@@ -80,7 +80,7 @@ const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean;
   if (t.kind === 'told') return (
     <div ref={own} className="chat-told" role="group" aria-label="Prompt" data-testid="chat-told">
       {dated && <Said at={t.at} />}
-      <div className="chat-bubble">{t.text === null ? <span className="muted">Its words are not kept.</span> : t.text}{t.cut && <Cut of="a prompt" cap={PROMPT_CAP} />}</div>
+      <div className="chat-bubble">{!!t.pictures && <span className="chat-pictures" data-testid="chat-pictures"><Icon name="image" size={14} /> {picturesText(t.pictures)}</span>}{t.text === null ? <span className="muted">Its words are not kept.</span> : t.text}{t.cut && <Cut of="a prompt" cap={PROMPT_CAP} />}</div>
     </div>
   );
   // While it is written nothing of it is read out. Once it is done it stands there anew, for whoever hears the page: all of it at once.

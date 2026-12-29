@@ -1,0 +1,27 @@
+/* The images beside the words of the owner's next message, in its prompt box (session/Pictures.tsx). They stand over the line they are written
+   on, each in a square that is as large from the start as it stays, so that nothing moves as one gets there or does not. */
+.composer:has(> .pictures, > .error) { flex-wrap: wrap; }
+.composer textarea { min-width: 96px; }
+.composer[data-over] { background: rgba(255, 142, 99, .16); }
+.composer > .picture-add { align-self: flex-end; height: 40px; }
+.composer > .error { flex: 1 0 100%; margin: 0; overflow-wrap: anywhere; }
+.pictures { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; max-height: 160px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.picture { position: relative; display: grid; place-items: center; flex: none; width: 72px; height: 72px; overflow: hidden; border: 1px solid var(--box); border-radius: var(--r-1); background: var(--glass-2); color: var(--muted); }
+.picture > img { width: 100%; height: 100%; object-fit: cover; transition: opacity .15s; }
+.picture[data-state='going'] > img { opacity: .4; }
+.picture[data-state='going']::after { content: ''; position: absolute; inset: auto 8px 8px; height: 3px; border-radius: 999px; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 200% 100%; animation: picture-going 1.2s linear infinite; }
+.picture[data-state='failed'] { background: rgba(255, 107, 107, .22); color: var(--err); }
+.picture[data-state='failed'] > img { opacity: .4; }
+/* The button is as large as a finger needs, and what is seen of it a small disc in the corner. */
+.picture > .icon-btn { position: absolute; color: var(--text); background: none; border: 0; }
+.picture > .icon-btn > .icon { box-sizing: content-box; padding: 4px; border-radius: 50%; background: rgba(10, 12, 17, .8); }
+.picture > .picture-remove { top: 0; right: 0; width: 28px; height: 28px; place-content: start end; align-items: flex-start; justify-content: flex-end; padding: 3px; }
+.picture > .picture-again { bottom: 0; left: 0; width: 28px; height: 28px; align-items: flex-end; justify-content: flex-start; padding: 3px; }
+.chat-pictures { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+@keyframes picture-going { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .picture[data-state='going']::after { animation: none; background: var(--accent); } }
+@media (pointer: coarse) { .picture > .icon-btn { height: 44px; } }
+/* On the narrowest phone the words keep the room: Send is its picture alone, and says its word to who hears it. */
+@container panel (max-width: 350px) {
+  .composer-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
