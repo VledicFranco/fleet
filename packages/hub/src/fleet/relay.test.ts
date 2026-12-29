@@ -147,3 +147,23 @@ test('what comes while nothing is asked for is kept for nobody, and the next sna
   output(55);
   assert.equal(kept(), 0, 'nor while its computer is away');
 });
+
+test('a viewer whose socket is more than 8 MiB behind is sent no more of it, but a new snapshot and exactly what comes after that', async (t) => {
+  const p = bench(t);
+  p.say('attach');
+  asked[0].give(1);
+  await heard();
+  p.bufferedAmount = 8 * 1024 * 1024;
+  output(2);
+  assert.equal(asked.length, 1, 'as far behind as it may be');
+  p.bufferedAmount++;
+  output(3);
+  output(4);
+  assert.equal(asked.length, 2, 'asked once, however much comes meanwhile');
+  p.bufferedAmount = 0;
+  output(5);
+  asked[1].give(4);
+  await heard();
+  output(6);
+  assert.deepEqual(p.got, ['snapshot 1', 'output 2', 'snapshot 4', 'output 5', 'output 6']);
+});
