@@ -118,6 +118,20 @@ test('a scroll in the moment before the browser is back counts too: what the hub
   } finally { await over(); }
 });
 
+test('the browser it had joined goes, and then the session that has it: the toast says whose it was and that it closed with that one, not that it starts again by itself', async () => {
+  const { socket, stop } = socketOf(), helper = session({ browser: { profile: null, join: 's2' } }), host = (more: object = {}) => ({ t: 'session', session: session({ id: 's2', name: 'market', ...more }) });
+  let pane!: Pane;
+  await socket.opens({ ...fleetOf(helper), sessions: [helper, host(BROWSING).session] });
+  const p = await draw(createElement(Probe, { onPane: (x) => { pane = x; } }));
+  try {
+    await act(async () => { pane.setOne(true); pane.show(true); });
+    await socket.says(host());
+    assert.deepEqual([pane.open, told()], [false, ["shop has no page open now. It works in market's browser, which starts when market next needs the web."]]);
+    await socket.says(host({ state: 'exited' }));
+    assert.deepEqual(told(), ["shop has no page open now. It worked in market's browser, which closed with that session."]);
+  } finally { await p.close(); await answered(); stop(); }
+});
+
 test('the toast of a browser that went says what is so for as long as it stands: it is back, it is the owner\'s again, its session ended', async () => {
   const { p, says, covers, isOpen, over } = await covering();
   try {

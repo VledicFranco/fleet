@@ -8,7 +8,7 @@ import { named, sessionName, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
 import { BrowserView } from './BrowserView.tsx';
 import { hasTheKeys } from './spent.ts';
-import { browsingOf, chipOf, wentWords } from './words.ts';
+import { browsingOf, chipOf, startsWhen, wentWords } from './words.ts';
 
 /** The session whose browser the owner asked to see, from the map, until its page has opened it. */
 let asked: string | null = null;
@@ -59,13 +59,13 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   const browsing = s ? browsingOf(s, sessions) : null, live = browsing !== null, open = now.open && !!s?.browser, over = open && one;
   /** It left its place by itself just now; and whether the owner did anything since, which counts at once: what the hub says next may be drawn before what they did is. */
   const [left, setLeft] = useState(false), acted = useRef(false);
-  const was = useRef({ id: s?.id, live, held: false }), what = live ? 'back' : s?.state === 'exited' ? 'ended' : 'closed', holds = browsing?.held ?? false;
+  const was = useRef({ id: s?.id, live, held: false }), what = live ? 'back' : s?.state === 'exited' ? 'ended' : 'closed', holds = browsing?.held ?? false, starts = s ? startsWhen(s, sessions) : '';
   /** What the toast says now, and whether the owner held it as it went. */
-  const told = useRef({ what: 'back' as 'closed' | 'ended' | 'back', held: false }), key = `browser ${s?.id}`;
+  const told = useRef({ what: 'back' as 'closed' | 'ended' | 'back', held: false, starts: '' }), key = `browser ${s?.id}`;
   const stands = () => ui.get().toasts.some((t) => t.key === key);
   const say = (held: boolean) => {
-    const words = holds ? null : wentWords(what, sessionName(s!), held);
-    told.current = { what, held };
+    const words = holds ? null : wentWords(what, sessionName(s!), held, starts);
+    told.current = { what, held, starts };
     if (words) ui.went(words.title, words.body, key); else ui.unsay(key);
   };
   useLayoutEffect(() => {
@@ -77,8 +77,8 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   }, [s?.id, live]);
   useLayoutEffect(() => { was.current = { id: s?.id, live, held: holds }; });
   // The toast says what is so for as long as it stands, whatever the owner is at by then: the browser is there again, or theirs again, or its session ended (one that is
-  // stopped loses its browser a moment before that). It goes with the page, which alone knows.
-  useLayoutEffect(() => { if ((holds || what !== told.current.what) && stands()) say(told.current.held); }, [what, holds]);
+  // stopped loses its browser a moment before that), or the one it had joined did. It goes with the page, which alone knows.
+  useLayoutEffect(() => { if ((holds || what !== told.current.what || starts !== told.current.starts) && stands()) say(told.current.held); }, [what, holds, starts]);
   useEffect(() => () => ui.unsay(key), [key]);
   // Whatever the owner presses, types, scrolls or goes to since is what they are at: nothing comes over that.
   useEffect(() => {

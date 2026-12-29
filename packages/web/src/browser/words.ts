@@ -42,6 +42,14 @@ const hostName = (s: SessionInfo, sessions: readonly SessionInfo[]): string | nu
   return host ? sessionName(host) : 'another session';
 };
 
+/** What there is to know of a browser that is not open: when it starts, or that it does not. One that was joined starts with the session it belongs to, and not for who joined it (docs/spec.md, «A session in another's browser»). */
+export function startsWhen(s: SessionInfo, sessions: readonly SessionInfo[]): string {
+  const host = hostName(s, sessions);
+  if (host === null) return 'Its browser starts when it next needs the web.';
+  const runs = sessions.some((x) => x.id === s.browser!.join && x.state !== 'exited');
+  return runs ? `It works in ${host}'s browser, which starts when ${host} next needs the web.` : `It worked in ${host}'s browser, which closed with that session.`;
+}
+
 /** The line of a session's card on the map while its browser is open (W-2 AC-1); null while it is not. */
 export function browsingLine(s: SessionInfo, sessions: readonly SessionInfo[]): string | null {
   const b = browsingOf(s, sessions);
@@ -91,14 +99,14 @@ export function phaseOf(o: { ended: boolean; online: boolean; error: string | nu
 /** The state in a word, for the dot and for who hears the page. */
 export const PHASE_WORD: Record<Phase, string> = { ended: 'ended', away: 'offline', error: 'cannot be watched', closed: 'not open', connecting: 'connecting', live: 'live', held: 'you are driving' };
 
-/** What stands in the picture's place while there is none: what is happening, why, and whether «Try again» helps. */
-export function phaseWords(phase: Phase, name: string, node: string, error: string | null): { says: string; more: string | null; again: boolean } | null {
+/** What stands in the picture's place while there is none: what is happening, why, and whether «Try again» helps. `starts`: `startsWhen`'s word on it. */
+export function phaseWords(phase: Phase, name: string, node: string, error: string | null, starts: string): { says: string; more: string | null; again: boolean } | null {
   switch (phase) {
     case 'ended': return { says: `${name} has ended.`, more: 'Its browser closed with it.', again: false };
     case 'away': return { says: `${node} is offline.`, more: `${name}'s browser can be watched again once it is back.`, again: false };
     case 'error': return { says: `${name}'s browser cannot be watched.`, more: error, again: error === null || !FINAL.includes(error) };
     // Also one that closed by itself after an hour without use: nothing is wrong, and nothing is to do.
-    case 'closed': return { says: `${name} has no page open now.`, more: 'Its browser starts when it next needs the web.', again: false };
+    case 'closed': return { says: `${name} has no page open now.`, more: starts, again: false };
     case 'connecting': return { says: `Opening ${name}'s browser…`, more: null, again: false };
     default: return null;
   }
@@ -108,9 +116,9 @@ export function phaseWords(phase: Phase, name: string, node: string, error: stri
  * Of a browser that went by itself from the place it had on the page: the words that stand in the picture's place where it has one of its own, and that the hold is
  * over where the owner had it. `back`: it is there again, which says itself; the hold is not, and is said. Null: nothing to say.
  */
-export function wentWords(what: 'closed' | 'ended' | 'back', name: string, held: boolean): { title: string; body: string } | null {
+export function wentWords(what: 'closed' | 'ended' | 'back', name: string, held: boolean, starts: string): { title: string; body: string } | null {
   if (what === 'back') return held ? { title: `${name}'s browser is open again`, body: 'You are not driving any more: «Take over» drives it again.' } : null;
-  const w = phaseWords(what, name, '', null)!;
+  const w = phaseWords(what, name, '', null, starts)!;
   return { title: w.says.replace(/\.$/, ''), body: `${held ? 'You are not driving any more. ' : ''}${w.more}` };
 }
 

@@ -17,7 +17,7 @@ import { AnswerButton, freshKey, Icon, useFleet, useLost, useMedia, useTick } fr
 import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
 import { hasTheKeys, keysAreNobodys } from './spent.ts';
 import { useInSight, useView } from './useView.ts';
-import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, viewTarget } from './words.ts';
+import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, startsWhen, viewTarget } from './words.ts';
 
 /** How long the button shows what the owner asked for before the fleet has said so. */
 const WISH_MS = 5000;
@@ -164,7 +164,7 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
 
   const [typed, setTyped] = useState('');
   const press = (key: string) => { act({ k: 'key', down: true, key }); act({ k: 'key', down: false, key }); };
-  const where = addressOf(shown?.url), words = phaseWords(phase, name, node?.name ?? 'Its computer', error);
+  const where = addressOf(shown?.url), words = phaseWords(phase, name, node?.name ?? 'Its computer', error, startsWhen(s, fleet.sessions));
   const label = `${PHASE_WORD[phase]}${lost ? ', as it was' : ''}`;
   // What a finger began ends as a hold begins or ends under it: a drag begun in one hold scrolls nothing in the next, and a
   // picture moved while looking does not jump once the hold is handed back.

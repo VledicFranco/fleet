@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import { VIEW_HOLD_IDLE_MS } from '@fleet/protocol/browser';
-import { addressOf, browsingLine, browsingOf, chipOf, holdLeft, middle, NOT_CONNECTED, phaseOf, phaseWords, viewTarget, type Phase } from './words.ts';
+import { addressOf, browsingLine, browsingOf, chipOf, holdLeft, middle, NOT_CONNECTED, phaseOf, phaseWords, startsWhen, viewTarget, type Phase } from './words.ts';
 
 const session = (id: string, more: object = {}) => ({ id, name: id, nodeId: 'n1', role: 'worker', state: 'busy', browser: { profile: null }, ...more }) as unknown as SessionInfo;
 
@@ -25,6 +25,8 @@ test('an address is its site, strong, and the rest of it cut in the middle: neve
   assert.equal(middle('abc', 5), 'abc');
 });
 
+const STARTS = 'Its browser starts when it next needs the web.';
+
 test('the view is in one state, and each says what is happening in words', () => {
   const base = { ended: false, online: true, error: null, open: null, browsing: false, picture: false, held: false };
   const of = (more: object): Phase => phaseOf({ ...base, ...more });
@@ -39,21 +41,29 @@ test('the view is in one state, and each says what is happening in words', () =>
   assert.equal(of({ online: false, picture: true, error: 'no' }), 'away');
   assert.equal(of({ ended: true, online: false }), 'ended');
 
-  assert.deepEqual(phaseWords('closed', 'shop', 'laptop', null), { says: 'shop has no page open now.', more: 'Its browser starts when it next needs the web.', again: false }, 'also after it closed by itself: no fault, and nothing to do');
+  assert.deepEqual(phaseWords('closed', 'shop', 'laptop', null, STARTS), { says: 'shop has no page open now.', more: STARTS, again: false }, 'also after it closed by itself: no fault, and nothing to do');
   // The hub's own words. A computer that is not connected keeps the view a watcher: that is the away state, not a fault.
   assert.equal(of({ error: NOT_CONNECTED, picture: true }), 'away');
   assert.equal(NOT_CONNECTED, 'Its computer is not connected. The picture comes back when it is.');
   for (const final of ['This session is no longer there.', 'This session has no browser.', 'The Fleet on its computer is too old to show a browser. Update it there.']) {
     assert.equal(of({ error: final }), 'error', final);
-    assert.deepEqual(phaseWords('error', 'shop', 'laptop', final), { says: 'shop\'s browser cannot be watched.', more: final, again: false }, 'asking again changes nothing there');
+    assert.deepEqual(phaseWords('error', 'shop', 'laptop', final, STARTS), { says: 'shop\'s browser cannot be watched.', more: final, again: false }, 'asking again changes nothing there');
   }
-  assert.deepEqual(phaseWords('error', 'shop', 'laptop', 'Its computer runs an older Fleet'), { says: 'shop\'s browser cannot be watched.', more: 'Its computer runs an older Fleet', again: true });
-  assert.match(phaseWords('away', 'shop', 'laptop', null)!.says, /^laptop is offline/);
-  assert.match(phaseWords('connecting', 'shop', 'laptop', null)!.says, /Opening shop's browser/);
-  assert.equal(phaseWords('live', 'shop', 'laptop', null), null);
-  assert.equal(phaseWords('held', 'shop', 'laptop', null), null);
+  assert.deepEqual(phaseWords('error', 'shop', 'laptop', 'Its computer runs an older Fleet', STARTS), { says: 'shop\'s browser cannot be watched.', more: 'Its computer runs an older Fleet', again: true });
+  assert.match(phaseWords('away', 'shop', 'laptop', null, STARTS)!.says, /^laptop is offline/);
+  assert.match(phaseWords('connecting', 'shop', 'laptop', null, STARTS)!.says, /Opening shop's browser/);
+  assert.equal(phaseWords('live', 'shop', 'laptop', null, STARTS), null);
+  assert.equal(phaseWords('held', 'shop', 'laptop', null, STARTS), null);
   // One thing to do at most.
-  for (const p of ['ended', 'away', 'closed', 'connecting'] as Phase[]) assert.equal(phaseWords(p, 'shop', 'laptop', null)!.again, false, p);
+  for (const p of ['ended', 'away', 'closed', 'connecting'] as Phase[]) assert.equal(phaseWords(p, 'shop', 'laptop', null, STARTS)!.again, false, p);
+});
+
+test('a browser that is not open: one of its own starts when its session needs the web, one that was joined with the session it belongs to, and once that ended it does not', () => {
+  const shop = session('shop'), helper = session('helper', { browser: { profile: null, join: 'shop' } });
+  assert.equal(startsWhen(shop, [shop, helper]), STARTS);
+  assert.equal(startsWhen(helper, [shop, helper]), "It works in shop's browser, which starts when shop next needs the web.");
+  assert.equal(startsWhen(helper, [session('shop', { state: 'exited' }), helper]), "It worked in shop's browser, which closed with that session.");
+  assert.equal(startsWhen(helper, [helper]), "It worked in another session's browser, which closed with that session.", 'taken off the list since');
 });
 
 test('W-2 AC-1: the map\'s line says where a session browses, that the owner holds its browser, or whose browser it works in', () => {
