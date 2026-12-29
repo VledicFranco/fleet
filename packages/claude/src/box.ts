@@ -51,6 +51,30 @@ const AS_A_HINT: ReadonlySet<string> = new Set([{ dim: true, fg: '' }, { dim: fa
 const BEGINS = /^[\p{L}\p{N}"'“]/u;
 
 /**
+ * The lines of the prompt box, from its first (`at`) to the rule that closes it (`end`). The first as classify.ts finds it: the last one above
+ * that rule that is set in no further than it. The lines of a draft are set in further, so one that looks like a rule and a mark of its own is
+ * never taken for the box's.
+ */
+function linesOf(s: Drawn): { text: string[]; at: number; end: number } {
+  const text = s.rows.map((r) => r.map((x) => x.ch || ' ').join(''));
+  const end = text.findLastIndex((l) => RULE.test(l)), edge = column(text[end] ?? '');
+  return { text, end, at: text.findLastIndex((l, i) => i < end && l.trim() !== '' && column(l) <= edge) };
+}
+
+/**
+ * The numbers of the pictures that stand in its prompt box, where nothing else does: Claude Code writes `[Image #1]` for each file whose path was pasted,
+ * once it has read it (from strings of the program, 2.1.358: nobody recorded one). None where there is anything beside them; a narrow
+ * terminal may break one into two lines anywhere.
+ */
+export function boxPictures(c: Pick<ScreenClass, 'box'>, s: Drawn): number[] {
+  if (s.drawing || !c.box) return [];
+  const { text, at, end } = linesOf(s);
+  if (at < 0 || !MARK.test(text[at]!) || !TOP.test(text[at - 1] ?? '')) return [];
+  const words = text.slice(at, end).join('').replace('❯', '').replace(/\s+/g, '');
+  return /^(?:\[Image#\d+\])+$/.test(words) ? words.match(/\d+/g)!.map(Number) : [];
+}
+
+/**
  * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is a box of one line, the mark (`❯` and a space)
  * at its start, that holds nothing but the caret, or a hint Claude Code is known to draw (HINTS, CUT): its first letter, a letter or a quote,
  * under Claude Code's caret (inverse) and drawn apart from the rest, the rest all drawn in one style that no typed word has (dim, or a
@@ -61,11 +85,7 @@ const BEGINS = /^[\p{L}\p{N}"'“]/u;
 export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null {
   if (s.drawing) return BOX_DRAWING;
   if (!c.box) return BOX_NOT_DRAWN;
-  const text = s.rows.map((r) => r.map((x) => x.ch || ' ').join(''));
-  // The box's first line as classify.ts finds it: the last one above the closing rule that is set in no further than that rule. The lines
-  // of a draft are set in further, so one that looks like a rule and a mark of its own is never taken for the box's.
-  const end = text.findLastIndex((l) => RULE.test(l)), edge = column(text[end] ?? '');
-  const at = text.findLastIndex((l, i) => i < end && l.trim() !== '' && column(l) <= edge), row = s.rows[at] ?? [];
+  const { text, at, end } = linesOf(s), row = s.rows[at] ?? [];
   // A draft taller than the box: words.
   if (at < 0 || !MARK.test(text[at]!) || !TOP.test(text[at - 1] ?? '')) return BOX_HAS_WORDS;
   const mark = row.findIndex((x) => x.ch === '❯'), start = mark + 2;

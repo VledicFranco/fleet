@@ -11,7 +11,7 @@
 // pasted before an Enter go in as one. So Fleet's prompts go into a session one at a time, each after the one before it is in, or in Claude
 // Code's queue, one per line. One that waited for its turn too long is refused by what it takes for the one ahead of it to go in, never by
 // which one that is (`held`): it goes in by itself, or it waits for a key at its terminal, which only someone there can press.
-import { boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen } from '@fleet/claude';
+import { boxPictures, boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen } from '@fleet/claude';
 import { KEYS, keysCanAnswer, promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
 import { sleep } from '../util.ts';
@@ -126,12 +126,12 @@ export class NoteGuard {
 
   /**
    * A prompt of Fleet's whose paste is now (`text` as the paste carries it), as it goes in: `taken`, by a prompt it takes from
-   * now that holds its words (`tookSince`); `entered`, as its Enter is pressed (the time); `others`, whether it took another meanwhile.
+   * now that holds its words (`tookSince`), or, where `text` is what stands for its pictures alone (`pictures`), that, whatever blanks are in it; `entered`, as its Enter is pressed (the time); `others`, whether it took another meanwhile.
    */
-  watch(text: string): { taken: () => boolean; entered: () => number; others: () => boolean } {
+  watch(text: string, pictures = false): { taken: () => boolean; entered: () => number; others: () => boolean } {
     const since = this.submits, at = Date.now();
     let until = Number.POSITIVE_INFINITY;
-    return { taken: () => this.tookSince(since, text, at, until), entered: () => (until = Date.now()), others: () => this.submits > since };
+    return { taken: () => (pictures ? this.took16.some((x) => x.n > since && x.words.replaceAll(' ', '').includes(text.replaceAll(' ', ''))) : this.tookSince(since, text, at, until)), entered: () => (until = Date.now()), others: () => this.submits > since };
   }
 
   /**
@@ -195,6 +195,12 @@ export class NoteGuard {
   box(): string | null {
     const m = this.s.mirror();
     return boxRefusal(classifyScreen(m.screenText()), m.drawn());
+  }
+
+  /** The numbers of the pictures that stand in its prompt box, where nothing else does, by the screen as drawn this very moment. */
+  pictures(): number[] {
+    const m = this.s.mirror();
+    return boxPictures(classifyScreen(m.screenText()), m.drawn());
   }
 
   /**

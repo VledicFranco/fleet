@@ -13,7 +13,7 @@ import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { SessionBrowsers } from '../browser/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
-import { canaryHealth, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
+import { canaryHealth, dropPictures, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, ownProfile, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import type { DaemonConfig } from './config.ts';
 import { conversationsOf, goOn, startAgain } from './conversation.ts';
@@ -144,6 +144,7 @@ export class Daemon implements RpcTarget {
     await this.lock.acquire();
     dropTemps(this.cfg.dataDir);
     const st = loadState(this.stateFile);
+    dropPictures(path.join(this.cfg.dataDir, 'sessions'), new Set(st.sessions.map((s) => s.info.id)));
     this.nodeId = st.nodeId;
     this.accounts.load(st.accounts);
     this.outbox.load();

@@ -6,7 +6,7 @@
 // mirror too (packages/node, session/note.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
+import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE, boxPictures, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
 
 const R = '─'.repeat(120), R60 = '─'.repeat(60), R30 = '─'.repeat(30), RULE = '─'.repeat(40);
 const COLOURS: Record<string, string> = { '‡': '#a8a8a8', '†': '#d77757', '¤': '#5f5f5f', '¦': 'p8' };
@@ -218,4 +218,16 @@ test('no box that Fleet knows: shell mode, a question, a frame half drawn', () =
   assert.equal(read(screen([RULE, ' Bash command', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'])), BOX_NOT_DRAWN);
   const half = box('❯ ^');
   assert.equal(boxRefusal(classifyScreen(half.text), { ...half.drawn, drawing: true }), BOX_DRAWING);
+});
+
+test('the pictures in a box are read where nothing else stands there, on one line or broken into two, and never beside words', () => {
+  const n = (lines: string[], top = RULE) => { const { text, drawn } = screen(['⏺ [Image #7] was read.', top, ...lines, RULE, '  ? for shortcuts']); return boxPictures(classifyScreen(text), drawn); };
+  assert.deepEqual(n(['❯ [Image #1]^']), [1]);
+  assert.deepEqual(n(['❯\u00a0[Image #1] [Image #12]« »']), [1, 12]);
+  assert.deepEqual(n(['❯ [Image #1] [Image #2] [Ima', '  ge #3] ^']), [1, 2, 3]);
+  for (const lines of [['❯ ^'], ['❯ look [Image #1]^'], ['❯ [Image #1] look^'], ['❯ [Image #1]', '  look^'], ['❯ [Pasted text #1]^'], ['❯ /tmp/a.png^'], ['❯ [Image #x]^']]) assert.deepEqual(n(lines), [], lines.join('|'));
+  const { text, drawn } = screen(['[Image #1]', 'no box here']);
+  assert.deepEqual(boxPictures(classifyScreen(text), drawn), []);
+  const half = screen(['⏺ Done.', RULE, '❯ [Image #1]^', RULE]);
+  assert.deepEqual(boxPictures({ box: true }, { ...half.drawn, drawing: true }), [], 'a frame half drawn');
 });

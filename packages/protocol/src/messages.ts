@@ -5,6 +5,7 @@ import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Sugg
 import type { DecisionCard } from './cards.ts';
 import type { Rules } from './rules.ts';
 import type { DomainBrief } from './domains.ts';
+import { PICTURE_ID, PICTURE_MAX, PICTURE_PIECE, PICTURES_MAX } from './pictures.ts';
 import { VIEW_KEY_MAX, VIEW_TEXT_MAX } from './view.ts';
 import type { PluginState } from './plugin.ts';
 import { WORDS_AT_ONCE, WORDS_LIVE, type MoreWords } from './words.ts';
@@ -61,6 +62,8 @@ export const NodeHello = z.object({
    * session join another's (ADR-040). An older node omits it: it is sent none of those, and a `join` is refused.
    */
   views: z.boolean().optional(),
+  /** It takes the owner's pictures and types messages with them (`session.picture`, `session.pictured`, ADR-044). An older node omits it: it is sent none. */
+  pictures: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
@@ -171,6 +174,9 @@ export const Relaunch = {
 /** The mark a page gives a message of the owner's (POST /api/sessions/:id/prompt), by which it is typed once however often it is sent. */
 export const MessageMark = z.string().min(1).max(64);
 
+/** A picture's id (pictures.ts), which is also its file's name: nothing else may ever name one. */
+export const PictureId = z.string().regex(PICTURE_ID);
+
 export const RpcMethods = {
   'session.spawn': SpawnParams,
   'session.kill': z.object({ sessionId: z.string() }),
@@ -205,6 +211,16 @@ export const RpcMethods = {
    * the terminal since refuse it. A method of its own, as session.note is: a node of an older release types nothing for it.
    */
   'session.marked': z.object({ sessionId: z.string(), mark: MessageMark, age: z.number().min(0), text: z.string().optional() }),
+  /**
+   * A piece of a picture of the owner's (ADR-044), in base64, from its byte `from` on: a piece that does not begin where the node has got to
+   * is dropped, and the answer says where that is. Whole, the node looks at its bytes itself (its size, its id, what they are) and keeps it with the session.
+   */
+  'session.picture': z.object({ sessionId: z.string(), id: PictureId, size: z.number().int().min(1).max(PICTURE_MAX), from: z.number().int().min(0), data: z.string().max(Math.ceil(PICTURE_PIECE / 3) * 4) }),
+  /**
+   * A message with a mark and with pictures the node has: typed once for each mark, as session.marked does, whose question without `text` tells
+   * of these too. A method of its own: a node of an older release types nothing for it, where it would drop the pictures and type the words.
+   */
+  'session.pictured': z.object({ sessionId: z.string(), mark: MessageMark, age: z.number().min(0), text: z.string(), pictures: z.array(PictureId).min(1).max(PICTURES_MAX) }),
   'session.interrupt': z.object({ sessionId: z.string() }),
   /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
   'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),
@@ -271,15 +287,18 @@ export interface RpcResults {
    * (if it can never be pressed, the event `session.submit.undelivered` says so). `cut`: to be sent again. A handoff takes the claude that
    * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken. `reason`: why Fleet pressed no further Enter, where somebody typed there behind the supervisor's words or Fleet's own (F12), and nothing says that Claude has it, or
    * that a question of Claude Code's own came over the box as it was typed, which does not show it: anybody's words, to be sent again once that is answered. Where
-   * the node saw an Enter of theirs send both while Claude works, it is `queued`.
+   * the node saw an Enter of theirs send both while Claude works, it is `queued`. `pictures`: the size of each picture that went with it, in bytes (session.pictured).
    */
-  'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string };
+  'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string; pictures?: number[] };
   'session.note': { accepted: boolean; queued?: true; cut?: true; reason?: string };
   /**
    * The answer of session.submit; `refused`: nothing was typed, and why; `unknown`: the node ended with the message in its hands, or cannot
    * read which ones it had, so nobody can tell; null: it never had one with this mark (asked without `text` alone).
    */
   'session.marked': RpcResults['session.submit'] | { refused: string } | { unknown: true } | null;
+  /** `got`: how much of it the node has; `done`: it is whole and kept. */
+  'session.picture': { got: number; done: boolean };
+  'session.pictured': NonNullable<RpcResults['session.marked']>;
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };

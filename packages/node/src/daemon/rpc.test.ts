@@ -46,6 +46,20 @@ test('what Fleet types into a task\'s worker for the owner (`alone`), a retry or
   assert.deepEqual(asked, [{ wait: false, hers: false, alone: true }, { emptyBox: true, wait: false, hers: false, alone: true }]);
 });
 
+test('the owner\'s images go to a worker alone: the supervisor\'s session and a login refuse them, and an id that is no id reaches none (ADR-044)', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const took: unknown[] = [], id = 'a'.repeat(32);
+  const node = (role: string) => ({ session: () => ({ info: { role }, pictures: { piece: (p: { id: string }) => { took.push(p.id); return { got: 1, done: true }; } } }) }) as unknown as Parameters<typeof dispatchRpc>[0];
+  const piece = (role: string, id: string) => dispatchRpc(node(role), 'session.picture', { sessionId: 's1', id, size: 1, from: 0, data: 'AA==' });
+  for (const role of ['supervisor', 'login']) {
+    await assert.rejects(piece(role, id), /only a worker takes images/);
+    await assert.rejects(dispatchRpc(node(role), 'session.pictured', { sessionId: 's1', mark: 'm1', age: 0, text: 'look', pictures: [id] }), /only a worker takes images/);
+  }
+  await assert.rejects(piece('worker', '../../x'));
+  await piece('worker', id);
+  assert.deepEqual(took, [id]);
+});
+
 test('session.note goes only into an empty box; a task\'s brief says too that it is not to be waited for, and whose words it is (A-23)', async () => {
   const { dispatchRpc } = await import('./rpc.ts');
   const asked: unknown[] = [];

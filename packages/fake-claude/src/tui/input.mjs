@@ -2,6 +2,7 @@
 // Ctrl-C) and what each key does on each screen.
 import fs from 'node:fs';
 import { COLOR, FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
+import { holdsPicture, pastePictures } from './pictures.mjs';
 import { S } from './state.mjs';
 import { L, OFFERED, render } from './render.mjs';
 import { afterOnboarding, nextAfterLogin, enterMain, answerAccount, processQueue, submit, exit } from './flows.mjs';
@@ -100,7 +101,8 @@ function onMainKey(k) {
     return;
   }
   switch (k.type) {
-    case 'char': case 'paste': S.input += k.ch; S.note = null; break;
+    case 'paste': if (holdsPicture(k.ch)) { void pastePictures(k.ch).then(render); return; } // falls through: words, as if typed
+    case 'char': S.input += k.ch; S.note = null; break;
     case 'backspace': S.input = S.input.slice(0, -1); break;
     case 'enter': submit(); return;
     case 'shift-tab': { const i = MODES.indexOf(S.mode); S.mode = MODES[(i + 1) % MODES.length] ?? 'default'; break; }

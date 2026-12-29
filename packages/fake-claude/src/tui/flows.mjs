@@ -11,6 +11,7 @@ import { clearConversation, compactConversation, copyConversation, startConversa
 import { COPY, EXIT, LOGIN, goOn, isAnothers } from './account.mjs';
 import { callTool, stopServers } from './mcp.mjs';
 import { tell, work } from './words.mjs';
+import { shown } from './pictures.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -211,6 +212,7 @@ async function runTurn(text) {
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
   else if (script) ({ answer, late } = await work(script, turn));
+  else if (given === undefined && shown(text)) { const { seen, words } = shown(text); answer = `Saw ${seen}.${words ? ` Echo: ${words}` : ''}`; }
   else answer = given ?? `Echo: ${text}`;
   S.busy = false;
   if (!opts.sealed && /\bthen offer$/.test(text)) S.offer = { sel: 0 };

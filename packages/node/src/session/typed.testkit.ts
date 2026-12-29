@@ -77,15 +77,20 @@ export function typed(t: { after(f: () => void): void }, echo = false, saved: Pa
     print(`\x1b[2J\x1b[H${screen}`);
   };
   const spawner = () => {
-    let exited = (_: { exitCode: number }) => {}, exit: { exitCode: number } | null = null, box = '';
+    let exited = (_: { exitCode: number }) => {}, exit: { exitCode: number } | null = null, box = '', images = 0;
     return {
       pid: 2 ** 30, get exit() { return exit; }, resize: () => {},
       write: (d: string) => {
         written.push(d);
         if (offered.includes(d) || (offered.length && d === KEYS.esc)) draw(BOX);
         if (!echo || !/^(\r|\x1b\[200~)/.test(d)) return;
-        if (d === KEYS.enter) hook('UserPromptSubmit', { prompt: box });
-        else { box = d.slice(6, -6); draw(BOX.replace('❯ ', `❯ ${box.replaceAll('\n', '\r\n  ')}`)); }
+        if (d === KEYS.enter) { hook('UserPromptSubmit', { prompt: box.trim() }); if (box.startsWith('[Image')) { box = ''; draw(BOX); } }
+        else {
+          const text = d.slice(6, -6), files = text.split('\n');
+          // As Claude Code does: a paste whose every line is the path of a picture that is there puts each in the box by its number; what is pasted next stands behind them.
+          box = files.every((f) => /\.(png|jpg|gif|webp)$/.test(f) && fs.existsSync(f)) ? files.map(() => `[Image #${++images}] `).join('') : box.startsWith('[Image') ? box + text : text;
+          draw(BOX.replace('❯ ', `❯ ${box.replaceAll('\n', '\r\n  ')}`));
+        }
       },
       onData: (f: typeof print) => { print = f; }, onExit: (f: typeof exited) => { const was = exited; exited = (e) => { was(e); f(e); }; return () => {}; },
       kill: () => { if (!exit) { exit = { exitCode: 0 }; exited(exit); } },

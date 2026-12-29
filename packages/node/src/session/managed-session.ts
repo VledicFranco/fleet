@@ -14,6 +14,7 @@ import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { Marks } from './marks.ts';
 import { holdsWords, type NoteGuard } from './note.ts';
+import { Pictures, picturesDir } from './pictures.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { NO_WORDS, exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
 import { writeSettings } from './settings.ts';
@@ -100,13 +101,13 @@ export class ManagedSession {
   private moving = false;
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
-  /** The messages that came with a mark, each typed once (marks.ts). */
+  /** The messages that came with a mark, each typed once (marks.ts), and the pictures the owner sent it (pictures.ts). */
   readonly marks = new Marks(() => path.join(this.dir, 'marks.json'), () => this.lastHumanInputAt);
+  readonly pictures = new Pictures(() => picturesDir(this.dir));
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
   /** What Claude writes in its running turn (words.ts); null: nobody is told, as of a sealed one or of any that is no worker. */
   readonly words: Words | null;
-
   /** The conversations of Claude Code's it was in: a start goes on in the last one (conversations.ts). */
   readonly conversations: Conversations;
   /** What a resume printed before its start hook came; null: it began, or resumes nothing. */

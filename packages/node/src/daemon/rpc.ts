@@ -3,7 +3,7 @@
 import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem, WorktreeFate } from '@fleet/protocol';
 import { RpcMethods } from '@fleet/protocol';
 import type { SessionBrowsers } from '../browser/index.ts';
-import type { ManagedSession } from '../session/index.ts';
+import { takePiece, typePictured, type ManagedSession } from '../session/index.ts';
 import { WorktreeRefusal } from '../workdirs/index.ts';
 import { checkFile } from './check.ts';
 
@@ -77,6 +77,8 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.input': { const s = d.session(p.sessionId); if (p.by === 'supervisor') await s.hers.type(String(p.data), p.asked as Asked | undefined); else s.write(String(p.data), { human: true }); return { ok: true }; }
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false, hers: p.by === 'supervisor', ...(p.alone ? { alone: true } : {}) });
     case 'session.marked': { const s = d.session(p.sessionId), text = p.text, sentAt = Date.now() - Number(p.age); return typeof text === 'string' ? s.marks.once(String(p.mark), sentAt, () => s.submit(text)) : s.marks.became(String(p.mark), sentAt); }
+    case 'session.picture': return takePiece(d.session(p.sessionId), p as unknown as RpcParams<'session.picture'>);
+    case 'session.pictured': return typePictured(d.session(p.sessionId), p as unknown as RpcParams<'session.pictured'>);
     case 'session.note': return d.session(p.sessionId).submit(String(p.text), { emptyBox: true, wait: p.wait !== false, hers: p.by === 'supervisor', ...(p.alone ? { alone: true } : {}) });
     case 'session.interrupt': d.session(p.sessionId).interrupt(); return { ok: true };
     case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };

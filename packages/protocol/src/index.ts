@@ -25,6 +25,7 @@ export * from './words.ts'; // Claude's words while its turn runs (ADR-043)
 export * from './hers.ts'; // what of the supervisor's words and keys may be typed, by what a session shows (A-23)
 export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
+export * from './pictures.ts'; // the ones the owner sends a session (ADR-044)
 export * from './measure.ts'; // the owner's week: time looked at Fleet, cards, acts done unasked (H-12)
 export * from './observe.ts'; // what failed, was refused and which tools the supervisor used, counted by day (O-4)
 export * from './resources.ts';
