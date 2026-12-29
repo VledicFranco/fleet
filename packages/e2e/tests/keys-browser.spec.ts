@@ -79,6 +79,10 @@ test('what the owner types on for a site as its browser goes, or their hold of i
   await page.waitForTimeout(300);
   await page.keyboard.up('x');
   expect(typed(), 'one that is held down').toHaveLength(1);
+  // One that went down in there goes on repeating, with Shift pressed on top of it too.
+  for (const key of ['Backspace', 'Backspace', 'Shift', 'Backspace', 'Backspace']) await page.keyboard.down(key);
+  for (const key of ['Shift', 'Backspace']) await page.keyboard.up(key);
+  await expect.poll(() => typed().length, 'all four').toBe(5);
   await ctx.close();
   site.close();
 });

@@ -78,11 +78,11 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
     term.open(host);
     if (term.textarea) term.textarea.tabIndex = -1;
     // A key held down since before the terminal had the keys repeats nothing in it: the Enter that led here, or what was meant for a browser that went.
-    let began = '';
-    term.textarea?.addEventListener('focus', () => { began = ''; });
+    const began = new Set<string>();
+    term.textarea?.addEventListener('focus', () => { began.clear(); });
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type === 'keydown' && !e.repeat) began = e.code;
-      if (e.repeat && e.code !== began) { e.preventDefault(); return false; }
+      if (e.type === 'keydown' && !e.repeat) began.add(e.code);
+      if (e.repeat && !began.has(e.code)) { e.preventDefault(); return false; }
       if (e.key !== 'F6') return true;
       if (e.type === 'keydown') { e.preventDefault(); frameRef.current?.focus(); }
       return false;
