@@ -4,4 +4,5 @@
 // ← BrowserView ← Pane.
 export { BrowserView } from './BrowserView.tsx';
 export { BrowserChip, HerBrowserButton, HerBrowserView, usePane, watchBrowser, type Pane } from './Pane.tsx';
+export { useGoesDriven } from './spent.ts';
 export { browsingLine, browsingOf } from './words.ts';

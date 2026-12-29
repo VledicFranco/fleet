@@ -1,6 +1,7 @@
 // What the owner goes on typing for a site once its browser went, or their hold of it ended by itself, is nobody's: the rest of a password belongs in no terminal and no prompt line, and its
 // letters are none of the page's keys (Y leads to the line to Lysica, N to a form with a prompt in it, Enter goes in where the focus is). So from then on no key does anything here, whatever
 // has the focus and whatever closes meanwhile, until the owner presses or taps something themselves, or the key that leaves a picture. The first one that comes says so.
+import { useLayoutEffect, useRef } from 'react';
 import { ui } from '../data/index.ts';
 import { STILL_MS, takesLetters } from '../kit/index.ts';
 import { LEAVE } from './input.ts';
@@ -9,6 +10,16 @@ import { LEAVE } from './input.ts';
 const ITS = '.bv, .view-browser, .bv-chip';
 /** Asked as the page is drawn: what has them may be gone by the time any effect runs. */
 export const hasTheKeys = (): boolean => !!document.activeElement?.closest(ITS);
+
+/**
+ * For what a view stands in, which can go in the same drawing as the word of it (the hub is there again, and does not know her computer yet): then the view is not drawn once more and sees nothing of it.
+ * `at`: where it stands, null while the owner has it closed; `whose`: the session it is of. Another session, or none, in the same place: it went by itself.
+ */
+export function useGoesDriven(at: string | null, whose: string | undefined): void {
+  const was = useRef({ at, whose }), drove = at !== null && at === was.current.at && whose !== was.current.whose ? document.activeElement?.closest('.bv-driving') : null;
+  // One that is there still stands somewhere else: hers over the page of a session that is gone.
+  useLayoutEffect(() => { was.current = { at, whose }; if (drove && !drove.isConnected) keysAreNobodys(); });
+}
 
 const SAID = 'keys are nobody\'s';
 let over = (): void => undefined;

@@ -3,9 +3,10 @@
 import { registerHooks } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { ui, wsManager } from '../data/index.ts';
+import { encodeViewFrame } from '@fleet/protocol/browser';
+import { ui, views as pictures, wsManager } from '../data/index.ts';
 import { answered, calls, draw, happens, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
 import { event, fleet, session } from './lost.testkit.ts';
 
@@ -388,6 +389,25 @@ test('what is missing of the words between two steps is said beside them', async
     const p = await open(session(), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' }), said(2, more)]);
     assert.match(p.text(mark)!, says);
     assert.deepEqual(['chat-cut', 'chat-lost', 'chat-stopped', 'chat-last'].filter((x) => p.text(x) !== null), [mark]);
+    await p.close();
+  }
+});
+
+test('its session is gone while the owner drives its browser: what they type on for the site is nobody\'s; where they left the page themselves, their keys are theirs', async () => {
+  const letter = async () => { let goes = true; await happens('keydown', { type: 'keydown', key: 'n', target: {}, stopImmediatePropagation: () => { goes = false; }, preventDefault: () => undefined }); return goes; };
+  for (const [how, does] of [['gone', false], ['left', true]] as const) {
+    const p = await open(session({ ...WEB, browsing: { site: 'example.com', held: true } }));
+    if (!watched(p)) await p.tap('browser-chip');
+    await p.lay('browser-view', { clientWidth: 800, clientHeight: 500 } as object);
+    await act(async () => { pictures.frame(encodeViewFrame({ sessionId: 's', seq: 1, width: 1280, height: 800, jpeg: new Uint8Array([0xff, 0xd8]) })); });
+    assert.notEqual(p.text('view-driving'), null);
+    await p.focus('view-stage');
+    assert.equal(await letter(), true);
+    if (how === 'gone') await socket.says({ t: 'session.removed', sessionId: 's' }); else await p.show(createElement(SessionView, { id: 'another' }));
+    assert.equal(p.text('browser-view'), null);
+    assert.equal(await letter(), does, how);
+    await wait(500);
+    await happens('pointerdown', { type: 'pointerdown' });
     await p.close();
   }
 });

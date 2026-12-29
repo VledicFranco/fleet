@@ -1,12 +1,10 @@
 // What the owner writes is never a shortcut, wherever the focus went unseen (kit/keys.ts): to Lysica at her address, on the canvas and at a
 // session, in her studio, and while nothing takes it. Space still opens the microphone and Esc still leads out, after a click on Send too.
-// Nor does it go anywhere once the browser it was meant for is gone, or a terminal that a held down key led into.
-// That it goes to her only as the owner sends it: keys-sent.spec.ts.
+// That it goes to her only as the owner sends it: keys-sent.spec.ts. What was meant for a site whose browser went: keys-browser.spec.ts.
 import { test, expect, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { FakeGemini, FAKE_GEMINI_KEY, FAKE_TRANSCRIPT } from '../src/fake-gemini.ts';
-import { gone, hears, openSite } from '../src/shop.ts';
-import { login, picture } from '../src/ui.ts';
+import { login } from '../src/ui.ts';
 
 // It holds a request back, which a page the service worker has taken could slip past.
 test.use({
@@ -336,74 +334,6 @@ test('while she sleeps a word on her page is no shortcut, and goes into her line
   await expect(line(page)).toBeEnabled();
   await page.keyboard.type(words);
   await expect(line(page)).toHaveValue(words);
-});
-
-test('what the owner types on for a site as its browser goes, or their hold of it ends by itself, goes nowhere until they press something themselves, or F6: not into Lysica\'s own terminal, not to her and into no form; a key that is held down as a browser goes enters no terminal either', async ({ browser }) => {
-  const site = await openSite(), hers = await fleet.session('Lysica'), ctx = await browser.newContext({ viewport: { width: 800, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' }), page = await ctx.newPage(), said: string[] = [], say = await hears(page, said), view = page.getByTestId('browser-view'), frame = page.getByTestId('terminal-frame'), posts: string[] = [];
-  page.on('request', (q) => { if (/hunter/.test(q.postData() ?? '')) posts.push(q.url()); });
-  const typed = () => said.filter((m) => m.includes('"t":"input"')), handBack = () => fleet.ok('POST', `/api/sessions/${her}/browser/hold`, { on: false });
-  await fleet.typeLine(her, `browse ${site.at}`);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === her && x.state === 'idle' && !!x.browsing && !!x.lastMessage?.startsWith('Opened')), 60_000, 'her browser is open');
-  await login(page, fleet);
-  for (const [width, ends, keys] of [[800, 'it goes', ['xz', 'Enter', 'hunter2', 'Enter']], [800, 'it goes', ['my hunter2', 'Enter']], [800, 'the hold ends', ['name', 'Tab', 'hunter2', 'Enter']], [1300, 'it goes', ['name', 'Tab', 'hunter2', 'Enter']], [1300, 'the hold ends', ['my hunter2', 'Enter']]] as const) {
-    const what = `${width} px, ${ends}, ${keys.join(' ')}`;
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${fleet.url}/#/session/${her}`);
-    await expect(page.locator('.arriving')).toHaveCount(0);
-    if (!await view.isVisible()) await page.getByTestId(width < 900 ? 'view-browser' : 'browser-chip').click();
-    await expect(view).toHaveAttribute('data-phase', 'live');
-    await page.getByTestId('view-take-over').click();
-    await expect(view).toHaveAttribute('data-phase', 'held');
-    await page.getByTestId('view-stage').focus();
-    await page.keyboard.type('my ');
-    if (ends === 'it goes') say(hers, gone); else await handBack();
-    await expect(page.locator('[data-testid="browser-view"][data-phase="held"]')).toHaveCount(0);
-    said.length = 0;
-    for (const key of keys) if (/^[A-Z]/.test(key)) await page.keyboard.press(key); else await page.keyboard.type(key);
-    await page.waitForTimeout(300);
-    expect([typed(), posts, await page.locator('.modal').count(), new URL(page.url()).hash], what).toEqual([[], [], 0, `#/session/${her}`]);
-    await expect(page.getByTestId('toast').filter({ hasText: 'What you typed went nowhere' }), what).toHaveCount(1);
-    if (width === 800) await picture(page, `keys-are-nobodys-${ends.replaceAll(' ', '-')}.png`);
-    // From here on they are theirs: by F6 where the focus is, and by a press where that is. Esc is nothing to her while she waits.
-    if (width === 800) {
-      await page.keyboard.press('F6');
-      await expect(ends === 'it goes' ? frame : page.getByTestId('view-take-over')).toBeFocused();
-      if (ends === 'it goes') { await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); await expect.poll(() => typed().length, what).toBe(1); }
-    } else await expect(async () => { await frame.click(); await page.keyboard.press('Escape'); expect(typed().length).toBeGreaterThan(0); }, 'a press that was on its way does not count').toPass();
-    await expect(page.getByTestId('toast').filter({ hasText: 'What you typed went nowhere' })).toHaveCount(0);
-    if (ends === 'it goes') await handBack();
-    say(hers, {});
-    await page.goto(`${fleet.url}/#/`);
-  }
-  // Where they did not drive it, the keys go on from where it stood: a new press of Enter goes into the terminal, one that is held down does not.
-  await page.setViewportSize({ width: 800, height: 900 });
-  await page.goto(`${fleet.url}/#/session/${her}`);
-  await expect(page.getByTestId('view-browser')).toBeVisible();
-  await page.getByTestId('view-browser').focus();
-  await page.keyboard.down('Enter');
-  say(hers, gone);
-  await expect(frame).toBeFocused();
-  said.length = 0;
-  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
-  await page.waitForTimeout(300);
-  await expect(frame, 'not in the terminal').toBeFocused();
-  await page.keyboard.up('Enter');
-  expect(typed()).toEqual([]);
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Escape');
-  await expect.poll(() => typed().length).toBe(1);
-  // Nor does one that was down before a click led in.
-  await page.keyboard.press('F6');
-  await expect(frame).toBeFocused();
-  await page.keyboard.down('x');
-  await frame.click();
-  await expect(frame).not.toBeFocused();
-  for (let i = 0; i < 3; i++) await page.keyboard.down('x');
-  await page.waitForTimeout(300);
-  await page.keyboard.up('x');
-  expect(typed(), 'one that is held down').toHaveLength(1);
-  await ctx.close();
-  site.close();
 });
 
 test('who taps into the prompt box of a session right as the page moved it writes there, and who taps its «Send» then, which counts for nothing, writes on: nothing of it is a shortcut or goes to Lysica', async ({ page }) => {

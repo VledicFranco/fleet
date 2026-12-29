@@ -7,7 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { named, sessionName, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
 import { BrowserView } from './BrowserView.tsx';
-import { hasTheKeys } from './spent.ts';
+import { hasTheKeys, useGoesDriven } from './spent.ts';
 import { browsingOf, chipOf, startsWhen, wentWords } from './words.ts';
 
 /** The session whose browser the owner asked to see, from the map, until its page has opened it. */
@@ -144,6 +144,7 @@ export function HerBrowserButton({ session: s }: { session: SessionInfo | null |
 export function HerBrowserView({ session: s }: { session: SessionInfo | null | undefined }) {
   const open = useUi().dialog?.kind === 'her-browser';
   const here = !!s;
+  useGoesDriven(open ? 'her' : null, s?.id);
   // It goes with her page, and with her: a dialog nobody draws would keep the page under it out of reach.
   useEffect(() => { if (open && !here) ui.close(); }, [open, here]);
   useEffect(() => () => { if (ui.get().dialog?.kind === 'her-browser') ui.close(); }, []);

@@ -59,6 +59,9 @@ class Node {
   constructor(readonly nodeName: string, readonly nodeType = 1) {}
   get tagName() { return this.nodeName; }
   get parentElement(): Node | null { return this.parentNode?.nodeType === 1 ? this.parentNode : null; }
+  /** Taken out of the page, or in what was. */
+  private out = false;
+  get isConnected(): boolean { return !this.out && (this.parentElement?.isConnected ?? true); }
   get children(): Node[] { return this.childNodes.filter((c) => c.nodeType === 1); }
   set offsetTop(v: number) { this.down = v; }
   get offsetTop(): number {
@@ -79,10 +82,11 @@ class Node {
     c.parentNode?.removeChild(c);
     this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, c);
     c.parentNode = this;
+    c.out = false;
     return c;
   }
   appendChild(c: Node) { return this.insertBefore(c, null); }
-  removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
+  removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; c.out = true; return c; }
   setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); if (k === 'data-testid') this.clientHeight = highs.get(String(v)) ?? this.clientHeight; }
   getAttribute(k: string) { return this.attributes[k] ?? null; }
   removeAttribute(k: string) { delete this.attributes[k]; }

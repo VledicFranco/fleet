@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
 import { del, errorText, give, named, post, sessionName, wsManager } from '../data/index.ts';
-import { BrowserChip, BrowserView, usePane, type Pane } from '../browser/index.ts';
+import { BrowserChip, BrowserView, useGoesDriven, usePane, type Pane } from '../browser/index.ts';
 import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -26,6 +26,7 @@ export function SessionView({ id }: { id: string }) {
   const fleet = useFleet();
   const s = fleet.sessions.find((x) => x.id === id);
   useLoginDone(s, fleet.accounts);
+  useGoesDriven(id, s?.id);
   if (s) return <Page key={s.id} s={s} />;
   return (
     <div className="card empty">

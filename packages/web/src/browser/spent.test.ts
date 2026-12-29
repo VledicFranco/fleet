@@ -1,9 +1,11 @@
-// Whose the keys are once a browser that the owner drove went, or their hold of it ended by itself (spent.ts). In a real browser, on Lysica's own terminal: packages/e2e/tests/keys.spec.ts.
+// Whose the keys are once a browser that the owner drove went, or their hold of it ended by itself (spent.ts). In a real browser, on Lysica's own terminal: packages/e2e/tests/keys-browser.spec.ts.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { ui, views } from '../data/index.ts';
+import { useFleet } from '../kit/index.ts';
 import { answered, draw, happens, hub, newPage, wait } from '../page.testkit.ts';
+import { HerBrowserView, useGoesDriven } from './index.ts';
 import { BROWSING, fleetOf, handBack, HOLD, laidOut, Page, picture, session, socketOf, takeOver } from './view.testkit.ts';
 
 beforeEach(newPage);
@@ -81,5 +83,35 @@ test('the keys stay the owner\'s where they handed the browser back themselves, 
       if (how === 'read aloud') assert.equal(await goesOn('click', { detail: 0 }), true);
       assert.equal(await goesOn('keydown'), true, how);
     } finally { await p.close(); await answered(); stop(); }
+  }
+});
+
+test('the view over Lysica\'s page goes in the same drawing as the word that her computer is away, or that she is gone or has another session: what is typed on is nobody\'s; closed by the owner, or as the session of the page under it is gone, the keys are theirs', async () => {
+  const hers = { role: 'supervisor', browsing: { site: 'example.com', held: true } };
+  // As her page has her: not while her computer is away. Under it the page of another session, which stands somewhere else.
+  const Her = () => { const f = useFleet(); useGoesDriven('under', f.sessions.find((x) => x.id === 'under')?.id); return createElement(HerBrowserView, { session: f.nodes[0]?.online ? f.sessions.find((x) => x.id !== 'under') : undefined }); };
+  for (const [how, goes, does] of [
+    ['her computer is away', { t: 'fleet', ...fleetOf(session(hers), false), accounts: [], events: [], suggestions: [] }, false],
+    ['she is gone', { t: 'session.removed', sessionId: 's1' }, false],
+    ['another session', { t: 'fleet', ...fleetOf(session({ ...hers, id: 's2' })), accounts: [], events: [], suggestions: [] }, false],
+    ['closed by the owner', null, true],
+    ['the page under it', { t: 'session.removed', sessionId: 'under' }, true],
+  ] as const) {
+    const { socket, stop } = socketOf();
+    await socket.opens({ ...fleetOf(session(hers)), sessions: [session(hers), session({ id: 'under' })] });
+    await act(async () => { ui.open({ kind: 'her-browser' }); });
+    const p = await draw(createElement(Her));
+    try {
+      await laidOut(p);
+      await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+      await act(async () => { views.frame(picture(1)); });
+      await p.focus('view-stage');
+      assert.equal(await goesOn('keydown'), true, 'the picture has it');
+      if (goes) await socket.says(goes); else await act(async () => { ui.close(); });
+      assert.deepEqual([p.text('browser-view') !== null, p.text('view-driving') !== null], [how === 'another session' || how === 'the page under it', how === 'the page under it'], how);
+      assert.deepEqual([await goesOn('keydown'), titles()], [does, does ? [] : [NOWHERE]], how);
+      await wait(500);
+      await happens('pointerdown', { type: 'pointerdown' });
+    } finally { await act(async () => { ui.close(); }); await p.close(); await answered(); stop(); }
   }
 });
