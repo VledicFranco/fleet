@@ -109,6 +109,29 @@ test('further up: they are where they read, also with more above it by then, and
   }
 });
 
+test('a short last answer the page took them to, by «New» or as it came, is its end: they come back to the first line of what was finished meanwhile, or to the end of what is still written, and follow it', async () => {
+  for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) for (const from of ['further up', 'the foot']) for (const over of hears ? [true, false] : [true]) {
+    const p = await open(FIRST, 300), what = `${way}, from ${from}, ${over ? 'finished' : 'still written'}`;
+    await goes(p, from === 'the foot' ? end(p) : 40);
+    await happened(event(4, 'hook.Stop', { lastMessage: 'a short one' }));
+    await laid(p);
+    if (from !== 'the foot') await p.tap('chat-new');
+    await scrolled(p);
+    await wait(1000);
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [end(p), null], what);
+    await leaves(p);
+    await happened(event(5, 'hook.UserPromptSubmit', { prompt: 'and on' }), hears);
+    if (hears) { await says(words('m', 20, DONE)); await laid(p); }
+    if (over) await happened(ends(40, DONE), hears);
+    await laid(p);
+    await returns(p);
+    assert.deepEqual([over ? atFirst(p, 'it begins') : box(p).scrollTop === end(p), p.text('chat-new')], [true, null], what);
+    if (!over) { await says(words('m', 20, MORE), DONE.length); await laid(p); assert.equal(box(p).scrollTop, end(p), `${what}, followed`); }
+    await p.close();
+    renew();
+  }
+});
+
 test('two answers were finished meanwhile: they come back to the first, and «New» leads to the other', async () => {
   for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) {
     const p = await open();

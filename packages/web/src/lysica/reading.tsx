@@ -350,7 +350,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       if (fresh && (reached(fresh, from) ?? end)) setFresh(null);
       if (end) stood.current ??= { to: null, top: b.scrollTop };
       const on = moving();
-      stand.current = on ? { top: stood.current!.top, end: on.to === null } : { top: b.scrollTop, end };
+      // (A last answer shorter than the view is at its end too. Hers is held at the reply itself, `at`.)
+      stand.current = on ? { top: stood.current!.top, end: on.to === null || (!hers && place(null) - stood.current!.top <= NEAR_PX) } : { top: b.scrollTop, end };
     },
     row: useCallback((id: number, e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); }, []),
   };
