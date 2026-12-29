@@ -90,6 +90,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   };
   /** Whether `top` is where the page put them, or where that is by now: for a picture above it the browser goes along by itself, and may tell that before `grew` does. */
   const put = (top: number) => [stood.current?.top ?? Infinity, place(stood.current?.to ?? null)].some((there) => Math.abs(top - there) <= 2);
+  /** They stand elsewhere than the page put them: it opens nowhere any more. Asked as the browser tells of a scroll, and before anything opens: it tells that as it draws next, and what comes until then is drawn first. */
+  const strayed = () => { if (opening.current && !away.current && !moving() && !put(box.current!.scrollTop)) opening.current = false; };
   /** Whether they are back up at what came in above; null: that is not what `f` says. */
   const reached = (f: Fresh, from: number): boolean | null => { const up = f.above ? at.current.get(f.to!) : undefined; return up ? up.offsetTop - box.current!.offsetTop >= from : null; };
   /** A line whose `id` is another now is the line it was: what is known of it goes on for it, and it is not one that came. */
@@ -174,6 +176,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     return () => { watch.disconnect(); cancelAnimationFrame(frame.current); };
   }, []);
   const before = () => {
+    strayed();
     const b = box.current!, top = b.scrollTop, all = [...at.current].map(([id, e]) => ({ id, e, y: e.offsetTop - b.offsetTop })).sort((x, y) => x.y - y.y);
     const last = (down: number) => Math.max(0, all.findLastIndex(({ y }) => y <= top + down));
     const end = was.current !== null && was.current.height - top - was.current.view <= NEAR_PX, read = last(end ? b.clientHeight : b.clientHeight / 3);
@@ -246,7 +249,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   // After the above, which has taken what came with the same drawing.
   useLayoutEffect(() => { if (!gone() && away.current) back(); }, [drawn]);
   // What is unread may be known after her conversation was drawn.
-  useLayoutEffect(() => { if (drawn && opening.current && isNew() && was.current && stood.current?.to !== unread.to) opens(was.current.history); }, [unread.to]);
+  useLayoutEffect(() => { strayed(); if (drawn && opening.current && isNew() && was.current && stood.current?.to !== unread.to) opens(was.current.history); }, [unread.to]);
   // After all of these, which go by what it had as it was last drawn.
   useLayoutEffect(() => {
     if (!drawn) return;
@@ -266,7 +269,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
       if (!live.current.drawn) return;
       if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
-      if (opening.current && !moving() && !put(b.scrollTop)) opening.current = false;
+      strayed();
       // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
       const from = moving() ? stood.current!.top : b.scrollTop;
       if (fresh && (reached(fresh, from) ?? end)) setFresh(null);
