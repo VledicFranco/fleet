@@ -68,8 +68,8 @@ export type Reported = (typeof WRAPPERS)[keyof typeof WRAPPERS];
 /** `by`: who sent it, as its wrapper says; null: that says nobody. */
 export interface Report { from: Reported; by: string | null; text: string }
 
-/** How each opens, to the letter: whatever else a tag holds, or cannot be seen in it, a report would not show. */
-const OPENS = /^<(?:(agent-message|cross-session-message) from="([^"<>\p{C}\p{Zl}\p{Zp}]{1,100})"|(task-notification))>\n?/u;
+/** How each opens, to the letter: whatever else a tag holds, a report would not show. A name is plain ASCII, as of nothing else it is sure that it is seen. */
+const OPENS = /^<(?:(agent-message|cross-session-message) from="([!#-;=?-~][ !#-;=?-~]{0,99})"|(task-notification))>\n?/;
 /**
  * The report that a prompt is, or null: it is a prompt, and shown whole. So is all that is not one such wrapper from its first character to its last, with no end of it among its words:
  * then somebody's words can stand beside a report. `begun`: it is only the beginning of one.
