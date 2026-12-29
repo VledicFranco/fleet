@@ -15,7 +15,7 @@ function bench() {
   const says = (sessionId: string, id: string, from: number, text: string, node = 'n') => live.fromNode(node, { t: 'words', sessionId, said: [{ id, at: '2026-01-01T00:00:00.000Z', from, text }] });
   /** What a page that connects now is told: session, message, text. */
   const now = () => { const m = greet(); return m.t === 'words' ? m.said.flatMap((x) => x.said.map((w) => [x.sessionId, w.id, w.from, w.text])) : m; };
-  return { bus, sent, says, now, event: (kind: string, sessionId = 'a', data: object = {}, nodeId = 'n') => bus.emit('event', { id: 1, at: '', kind, sessionId, nodeId, data } as unknown as FleetEvent) };
+  return { bus, sent, says, now, live, event: (kind: string, sessionId = 'a', data: object = {}, nodeId = 'n') => bus.emit('event', { id: 1, at: '', kind, sessionId, nodeId, data } as unknown as FleetEvent) };
 }
 
 test('the pages hear each part as it comes, and one that connects in the middle of a turn all of it at once', () => {
@@ -53,7 +53,8 @@ test('a computer tells of its own workers alone, and ends the words of no other;
   b.says('a', 'm', 9, 'x');
   assert.deepEqual([b.sent, b.now()], [[], []]);
   b.says('a', 'm', 0, 'One.');
-  b.event('hook.MessageDisplay', 'a', { id: 'm' }, 'another');
-  for (const kind of ENDS) b.event(kind, 'a', {}, 'another');
-  assert.deepEqual(b.now(), [['a', 'm', 0, 'One.']], 'nor does one of another\'s events end them');
+  assert.deepEqual(b.now(), [['a', 'm', 0, 'One.']]);
+  const takes = (node: string, kind: string, sessionId: string | null = 'a', data = {}) => b.live.takes(node, { kind, sessionId, data } as unknown as FleetEvent);
+  for (const kind of ENDS) assert.deepEqual([takes('n', kind), takes('another', kind), takes('another', kind, 'a', { aside: true }), takes('another', kind, 'her'), takes('another', kind, 'new'), takes('another', kind, null)], [true, false, false, false, true, true], kind);
+  assert.deepEqual([takes('n', 'hook.MessageDisplay'), takes('another', 'hook.MessageDisplay'), takes('n', 'hook.MessageDisplay', 'her'), takes('n', 'hook.MessageDisplay', 'new'), takes('another', 'hook.PreToolUse')], [true, false, false, false, true]);
 });

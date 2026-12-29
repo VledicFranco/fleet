@@ -27,8 +27,14 @@ export class LiveWords {
     return s?.nodeId === nodeId && s.role === 'worker';
   }
 
-  /** Whether an event of a computer's may be kept: any but a message that it says one of another computer's sessions said. */
-  mayKeep(nodeId: string, e: Pick<FleetEvent, 'kind'> & { sessionId?: string | null }): boolean { return e.kind !== WORDS_KEPT || this.tellsOf(nodeId, e.sessionId); }
+  /**
+   * Whether an event of a computer's is taken: what a session's Claude wrote as above, and what ends that from any computer but where the session is known to be on another, as the pages go by it too.
+   * By its kind alone: a page takes the answer of a `Stop` that calls itself another conversation's (`aside`) as well.
+   */
+  takes(nodeId: string, e: Pick<FleetEvent, 'kind'> & { sessionId?: string | null }): boolean {
+    if (e.kind === WORDS_KEPT) return this.tellsOf(nodeId, e.sessionId);
+    return !endsWords({ kind: e.kind }) || (this.hub.sessions.get(e.sessionId ?? '')?.nodeId ?? nodeId) === nodeId;
+  }
 
   fromNode(nodeId: string, m: FromNode): void {
     if (m.t !== 'words' || !this.tellsOf(nodeId, m.sessionId)) return;
@@ -41,7 +47,7 @@ export class LiveWords {
 
   private heard(e: FleetEvent): void {
     const had = e.sessionId ? this.said.get(e.sessionId) : undefined;
-    if (!had || !this.tellsOf(e.nodeId ?? '', e.sessionId)) return;
+    if (!had) return;
     const left = endsWords(e) ? [] : e.kind === WORDS_KEPT ? had.filter((w) => w.id !== e.data.id) : had;
     if (left.length) this.said.set(e.sessionId!, left); else this.said.delete(e.sessionId!);
   }
