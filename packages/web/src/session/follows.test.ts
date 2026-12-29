@@ -56,6 +56,27 @@ test('a row they open at the foot is read from its beginning: nothing of that is
   await p.close();
 });
 
+test('a row they opened is closed again and nothing is under the view any more: nothing is new, and they follow again', async () => {
+  // At the foot of a long conversation; and in a short one that was all in sight, and has more under the view by the time.
+  for (const [high, first, more] of [[100, 12, 12], [1400, 1, 6]] as const) {
+    const p = await draw(at(says(first)));
+    await p.lay('chat', scrolls(high));
+    await p.lay('chat-steps', { clientHeight: 20 });
+    await wait(1000);
+    await goes(p, box(p).scrollHeight - high);
+    await press(p, summary(p));
+    await p.lay('chat-steps', { clientHeight: 900 });
+    if (more > first) await grows(p, says(more));
+    assert.deepEqual([end(p) > 0, p.text('chat-new') !== null], [true, more > first], `${high}: open`);
+    await press(p, summary(p));
+    await p.lay('chat-steps', { clientHeight: 20 });
+    assert.deepEqual([end(p), p.text('chat-new')], [0, null], `${high}: closed`);
+    await grows(p, says(40));
+    assert.deepEqual([end(p), p.text('chat-new')], [0, null], `${high}: followed`);
+    await p.close();
+  }
+});
+
 test('who went part-way up in what is written stays, and has «New» as soon as more of it is there; at its first line too, where «New» led them', async () => {
   const p = await foot(), top = box(p).scrollTop - 200;
   await goes(p, top);

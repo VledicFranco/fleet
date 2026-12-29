@@ -242,6 +242,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
     if (!hers && !moving()) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
+    // Nothing is under the view any more, as where a row was closed again: they stand at its end and follow it, and what was new there is in sight.
+    if (!hers && !moving() && under() <= 2) { stood.current ??= { to: null, top: b.scrollTop }; setFresh((f) => (f?.above ? f : null)); }
     // More of what is written, and they do not go along with it: what is under the view is new.
     if (!more.length || moving()?.to === null || under() <= 2) return;
     tells([], [], more);
