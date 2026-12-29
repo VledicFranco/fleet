@@ -277,7 +277,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
       const left = away.current, answered = now !== null;
-      if (!then?.lines.size || (hers && (answered || sends))) left.news = true;
+      // One that was never drawn opens as a new page does. A worker's that was there and had nothing in it yet was drawn: all of it came meanwhile.
+      if (!then || (!then.lines.size && (hers || then.history !== 'loaded')) || (hers && (answered || sends))) left.news = true;
       if (hers && (answered || sends)) left.sent = !answered;
       left.late ||= late;
       theirs(from);

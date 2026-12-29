@@ -147,6 +147,20 @@ test('two answers were finished meanwhile: they come back to the first, and «Ne
   }
 });
 
+test('nothing was said yet as they looked away: they come back to the first line of the first answer that was finished meanwhile, whatever was asked or answered after it, with «New» to the next', async () => {
+  const ONE = [event(39, 'hook.UserPromptSubmit', { prompt: 'go' }), ends(40, DONE)], ON = event(41, 'hook.UserPromptSubmit', { prompt: 'and on' }), TWO = [...ONE, ON, event(50, 'hook.Stop', { lastMessage: writing('the next', 24) })];
+  for (const [way, { hears, leaves, returns }] of Object.entries(WAYS)) for (const [came, next] of [[ONE, false], [[...ONE, ON], false], [TWO, true], [[...TWO, event(51, 'hook.UserPromptSubmit', { prompt: 'more' })], true]] as const) {
+    const p = await open([]), what = `${way}, ${came.length}`;
+    await leaves(p);
+    for (const e of came) await happened(e, hears);
+    await returns(p);
+    assert.ok(atFirst(p, 'it begins'), what);
+    if (next) { await p.tap('chat-new'); assert.ok(atFirst(p, 'the next'), what); }
+    await p.close();
+    renew();
+  }
+});
+
 test('a link that is cut takes nobody\'s page away: what they go to meanwhile, or «New» takes them to, is where they are once it is back, and a row they open they read on', async () => {
   const { leaves, returns } = WAYS['with the link cut'];
   // From the foot up, and from further up to the foot.
