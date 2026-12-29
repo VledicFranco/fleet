@@ -143,6 +143,34 @@ test('a link that is cut takes nobody\'s page away: what they go to meanwhile is
   await q.close();
 });
 
+test('the link is cut, and they go elsewhere and open the browser over it: uncovered once all is here, they are where they had gone', async () => {
+  const cut = WAYS['with the link cut'], p = await open();
+  await goes(p, end(p));
+  await cut.leaves(p);
+  await goes(p, 40);
+  await p.show(page(true));
+  // (Not drawn, a box says 0.)
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await happened(event(30, 'hook.PreToolUse', { tool: 'Read', input: 'a' }), false);
+  await happened(ends(40, DONE), false);
+  await cut.returns(p);
+  await p.show(page(false));
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [40, true]);
+  await p.close();
+});
+
+test('the link is cut, and what they write takes room from the conversation: who is at its end still is', async () => {
+  const cut = WAYS['with the link cut'], p = await open();
+  await goes(p, end(p));
+  await cut.leaves(p);
+  await p.lay('chat', { clientHeight: 60 });
+  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
+  await p.lay('chat', { clientHeight: 100 });
+  await cut.returns(p);
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [end(p), null]);
+  await p.close();
+});
+
 test('what they send behind the browser, or while what came as the link was cut is still asked for, takes them to the end; the answer to it is what they come back to', async () => {
   for (const cut of [false, true]) for (const answers of [false, true]) {
     const p = await open(), what = `${cut ? 'as the link is back' : 'behind its browser'}, ${answers ? 'answered' : 'not yet'}`;

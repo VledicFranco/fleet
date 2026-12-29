@@ -174,7 +174,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const movedBy = (all: readonly (Stands | null)[]): number => { const line = all.find((l) => l?.e.parentElement === lines.current); return line ? line.e.offsetTop - box.current!.offsetTop - line.y : 0; };
   /** What was read stands where it stood, `moved` further down by now. Also where the browser cut the scroll: WebKit does as a line of Claude's is put elsewhere, whose words are laid out empty first (session/chat.css). */
   const holds = (top: number, moved: number) => {
-    if (moved || box.current!.scrollTop < Math.min(top, place(null)) - 1) box.current!.scrollTo({ top: top + moved, behavior: 'instant' });
+    if (moved || (!hers && box.current!.scrollTop < Math.min(top, place(null)) - 1)) box.current!.scrollTo({ top: top + moved, behavior: 'instant' });
     if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
   };
   /** What is there by now and was not as it had these. */
@@ -206,17 +206,21 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const under = () => box.current!.scrollHeight - box.current!.scrollTop - box.current!.clientHeight;
   /** They are not at its end, and are left where they are: what of this they do not see. Of what goes on, or is done, that is its first line where all of it is under the view, else its end. */
   const tells = (told: readonly ReadLine[], done: readonly ReadLine[], more: readonly ReadLine[]) => {
-    const { scrollTop: top, clientHeight } = box.current!, on = [...done, ...more], hers = [...told.filter(isHers), ...on.filter((i) => !isAbove(i, top + clientHeight))].sort((a, b) => a.id - b.id);
-    if (told.length || done.length || (more.length && under() > 2)) unseen(hers[0] ?? told.find((i) => isAbove(i, top)), top, on);
+    const { scrollTop: top, clientHeight } = box.current!, on = [...done, ...more], next = told.find(isHers), below = on.find((i) => !isAbove(i, top + clientHeight));
+    if (told.length || done.length || (more.length && under() > 2)) unseen((below && (!next || below.id < next.id) ? below : next) ?? told.find((i) => isAbove(i, top)), top, on);
   };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
+    const b = box.current!, then = was.current;
     if (gone()) {
-      if (drawn && was.current) was.current = { ...was.current, height: box.current!.scrollHeight, view: box.current!.clientHeight };
+      const left = away.current!, less = then?.view ? then.view - b.clientHeight : 0;
+      if (!drawn || !then) return;
+      was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
+      // The box they write in takes room from it, or gives some back: its foot stays the foot.
+      if (left.end && less && !left.covered) b.scrollTo({ top: left.top += less, behavior: 'instant' });
       return;
     }
     if (away.current) { back(); return; }
-    const b = box.current!, then = was.current;
     if (!then || (then.height === b.scrollHeight && then.view === b.clientHeight)) return;
     const more = longer(then.lines);
     if (beyond(more, then.lines) && (moving() ?? stood.current)?.to === null) stops();
@@ -265,7 +269,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       if (!then?.lines.size || (hers && (answered || sends))) left.news = true;
       if (hers && (answered || sends)) left.sent = !answered;
       left.late ||= late;
-      if (left.hand) Object.assign(left, from);
+      if (left.hand && !left.covered) Object.assign(left, from);
       // What they sent takes them to its end, and what is finished from here on is what they come back to.
       if (sends && !hers) Object.assign(left, { top: place(null), end: true, lines: [], had: drawnNow(), hand: false });
       if (drawn) drew(b.scrollHeight, b.clientHeight); else drew(then?.height ?? 0, then?.view ?? 0);
@@ -276,7 +280,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     if (then && beyond(more, then.lines) && !sends && (moving() ? moving()!.to === null : from.end)) { stops(); from.end = false; }
     const move = moving(), rests = !move && !sends, held = rests && late && from.at !== null && at.current.has(from.at) ? from.at : null, given = rests ? givenTo({ ...from, late }) : null;
     // At the end, with nothing that came, a line is only at another place: they go on to where the end is by now.
-    holds(from.top, rests && from.end && !late && !came.length ? 0 : movedBy([given, ...from.lines]));
+    holds(from.top, !hers && rests && from.end && !late && !came.length ? 0 : movedBy([given, ...from.lines]));
     setFresh((f) => (f && f.to !== null && !at.current.has(f.to) ? null : f)); // it is there no more (an older log of the hub's)
     if (sends || (then && came.some((i) => i.id > last) && stage !== 'loading' && then.history === stage)) opening.current = false;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
