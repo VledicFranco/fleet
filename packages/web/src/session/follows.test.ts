@@ -77,6 +77,26 @@ test('a row they opened is closed again and nothing is under the view any more: 
   }
 });
 
+test('a row they opened is closed again, and what is new came in above: nothing is under the view, and «New» still leads up to it', async () => {
+  const p = await draw(at(says(12)));
+  await p.lay('chat', scrolls(100));
+  await p.lay('chat-steps', { clientHeight: 20 });
+  await wait(1000);
+  await goes(p, box(p).scrollHeight - 100);
+  await press(p, summary(p));
+  await p.lay('chat-steps', { clientHeight: 900 });
+  // A sentence from before the row comes only now.
+  await p.show(of([long(8), { ...answer(8.5) }, steps, says(12)]));
+  await laid(p);
+  assert.deepEqual([end(p) > 0, p.text('chat-new') !== null], [true, true], 'open');
+  await press(p, summary(p));
+  await p.lay('chat-steps', { clientHeight: 20 });
+  assert.deepEqual([end(p), p.text('chat-new') !== null], [0, true], 'closed');
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'answer 8.5') >= 0 && stands(p, 'answer 8.5') < 60, String(stands(p, 'answer 8.5')));
+  await p.close();
+});
+
 test('who went part-way up in what is written stays, and has «New» as soon as more of it is there; at its first line too, where «New» led them', async () => {
   const p = await foot(), top = box(p).scrollTop - 200;
   await goes(p, top);

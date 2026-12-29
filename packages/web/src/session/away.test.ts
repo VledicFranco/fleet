@@ -147,7 +147,7 @@ test('two answers were finished meanwhile: they come back to the first, and «Ne
   }
 });
 
-test('a link that is cut takes nobody\'s page away: what they go to meanwhile is where they are once it is back, and a row they open they read on', async () => {
+test('a link that is cut takes nobody\'s page away: what they go to meanwhile, or «New» takes them to, is where they are once it is back, and a row they open they read on', async () => {
   const { leaves, returns } = WAYS['with the link cut'];
   // From the foot up, and from further up to the foot.
   for (const [from, to, is] of [['end', 40, 40], [40, 'end', 'first']] as const) {
@@ -161,6 +161,16 @@ test('a link that is cut takes nobody\'s page away: what they go to meanwhile is
     await p.close();
     renew();
   }
+  const n = await open();
+  await goes(n, 40);
+  await happened(ends(40, DONE));
+  await leaves(n);
+  await n.tap('chat-new');
+  await scrolled(n);
+  await returns(n);
+  assert.deepEqual([atFirst(n, 'it begins'), n.text('chat-new')], [true, null]);
+  await n.close();
+  renew();
   const q = await open();
   await goes(q, end(q));
   await leaves(q);
