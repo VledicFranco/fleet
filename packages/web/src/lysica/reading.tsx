@@ -90,8 +90,9 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   };
   /** Whether `top` is where the page put them, or where that is by now: for a picture above it the browser goes along by itself, and may tell that before `grew` does. */
   const put = (top: number) => [stood.current?.top ?? Infinity, place(stood.current?.to ?? null)].some((there) => Math.abs(top - there) <= 2);
-  /** They stand elsewhere than the page put them: it opens nowhere any more. Asked as the browser tells of a scroll, and before anything opens: it tells that as it draws next, and what comes until then is drawn first. */
-  const strayed = () => { if (opening.current && !away.current && !moving() && !put(box.current!.scrollTop)) opening.current = false; };
+  /** They stand elsewhere than the page put them: it opens nowhere any more. Asked as the browser tells of a scroll, and before anything opens: it tells that as it draws next, and what comes until then is drawn first.
+   *  While nothing of hers is there the page put them nowhere yet. */
+  const strayed = () => { if (opening.current && stood.current && !moving() && !put(box.current!.scrollTop)) opening.current = false; };
   /** Whether they are back up at what came in above; null: that is not what `f` says. */
   const reached = (f: Fresh, from: number): boolean | null => { const up = f.above ? at.current.get(f.to!) : undefined; return up ? up.offsetTop - box.current!.offsetTop >= from : null; };
   /** A line whose `id` is another now is the line it was: what is known of it goes on for it, and it is not one that came. */

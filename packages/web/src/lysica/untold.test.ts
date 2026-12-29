@@ -11,24 +11,50 @@ import { Thread } from './Thread.tsx';
 
 const idle = { id: 'l', state: 'idle', createdAt: '2026-01-01T00:00:00Z', pendingPermission: null } as unknown as SessionInfo;
 const said = Array.from({ length: 20 }, (_, k): ThreadItem => ({ kind: 'her', id: k + 1, at: '', text: `answer ${k + 1}` })), lately = said.slice(9);
-const view = (items: ThreadItem[], history: HistoryLoad, unread: number[] = []) =>
-  createElement(Thread, { items, pending: [], session: idle, history, manifest: null, onRetry: () => undefined, onResend: () => undefined, unread, opensAt: unread[0] ?? null, watched: items.map((i) => i.id), onSight: () => undefined });
+const view = (items: ThreadItem[], history: HistoryLoad, unread: number[] = [], folded = false) =>
+  createElement(Thread, { items, pending: [], session: idle, history, manifest: null, onRetry: () => undefined, onResend: () => undefined, unread, opensAt: unread[0] ?? null, watched: items.map((i) => i.id), onSight: () => undefined, folded });
 beforeEach(() => newPage());
+
+/** Her conversation as `first` in a view that is `high`; a move of the page's own is where it goes at once. `slides`: something else than a hand scrolls it, and the browser has yet to tell. */
+async function reads(first: ReturnType<typeof view>, high = 80) {
+  const p = await draw(first);
+  await p.lay('lys-thread', { clientHeight: high, scrollTo(this: { scrollTop: number }, o: { top: number }) { this.scrollTop = o.top; } } as never);
+  const box = () => p.node('lys-thread') as unknown as { scrollTop: number; all(): Array<{ attributes: Record<string, string>; offsetTop: number; textContent: string }> };
+  /** How far under the top of the view that answer of hers begins. */
+  const stands = (id: number) => box().all().find((n) => n.attributes['data-testid'] === 'lys-her' && n.textContent === `answer ${id}`)!.offsetTop - p.down('lys-thread') - box().scrollTop;
+  return { p, stands, slides: (id: number) => p.lay('lys-thread', { scrollTop: box().scrollTop + stands(id) - 14 }, false), told: () => p.fire('lys-thread', 'onScroll') };
+}
 
 for (const [what, before, unread] of [
   ['her earlier conversation', view(lately, 'loading'), []],
   ['her earlier conversation, with her newest answer unread', view(lately, 'loading'), [20]],
   ['what the hub says is unread', view(said, 'loaded'), [5]],
 ] as const) test(`${what} comes before the browser has told of a scroll: who reads further up stays where they are`, async () => {
-  const p = await draw(before);
-  await p.lay('lys-thread', { clientHeight: 80, scrollTo(this: { scrollTop: number }, o: { top: number }) { this.scrollTop = o.top; } } as never);
-  const box = () => p.node('lys-thread') as unknown as { scrollTop: number; all(): Array<{ attributes: Record<string, string>; offsetTop: number; textContent: string }> };
-  const stands = () => box().all().find((n) => n.attributes['data-testid'] === 'lys-her' && n.textContent === 'answer 11')!.offsetTop - p.down('lys-thread') - box().scrollTop;
-  await p.lay('lys-thread', { scrollTop: box().scrollTop + stands() - 14 }, false);
-  assert.equal(stands(), 14);
+  const { p, stands, slides, told } = await reads(before);
+  await slides(11);
+  assert.equal(stands(11), 14);
   await p.show(view(said, 'loaded', [...unread]));
-  await p.fire('lys-thread', 'onScroll');
-  assert.equal(stands(), 14);
+  await told();
+  assert.equal(stands(11), 14);
   assert.equal(p.text('lys-new') !== null, unread.length > 0, '«New» leads to what is unread, and to nothing else');
+  await p.close();
+});
+
+test('nothing of hers is there yet, and what says so is higher than the view: her conversation opens at the oldest unread reply all the same, once it comes', async () => {
+  for (const high of [40, 80, 400]) {
+    const { p, stands } = await reads(view([], 'loading'), high);
+    await p.show(view(said, 'loaded', [5]));
+    assert.equal(stands(5), 14, `in a view of ${high}`);
+    await p.close();
+    newPage();
+  }
+});
+
+test('on its way to her new answer the page is nowhere else than it put them: what is unread, which the hub says then, is where it opens', async () => {
+  const { p, stands } = await reads(view(lately.slice(0, -1), 'loading'));
+  await p.show(view(lately, 'loading'));
+  await p.lay('lys-thread', { scrollTop: 30 }, false); // the browser is still under way
+  await p.show(view(said, 'loaded', [5]));
+  assert.equal(stands(5), 14);
   await p.close();
 });
