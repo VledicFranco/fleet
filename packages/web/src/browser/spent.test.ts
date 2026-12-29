@@ -14,12 +14,15 @@ const at = (where: string) => ({ closest: (what: string) => (what === where ? {}
 /** A key or a press as the page hears of it before anything on it does, and whether it goes on from there. */
 async function goesOn(what: string, more: object = {}): Promise<boolean> {
   let stopped = false;
-  await happens(what, { type: what, key: 'n', detail: 1, ...more, stopImmediatePropagation: () => { stopped = true; }, preventDefault: () => undefined });
+  kept = false;
+  await happens(what, { type: what, key: 'n', detail: 1, ...more, stopImmediatePropagation: () => { stopped = true; }, preventDefault: () => { kept = true; } });
   return !stopped;
 }
+/** Whether the browser itself does nothing for the last one of those either. */
+let kept = false;
 const NOWHERE = 'What you typed went nowhere', titles = () => ui.get().toasts.map((t) => t.title);
 
-test('what the owner types on for a site as its browser goes, or their hold ends by itself, is nobody\'s: no key does anything until they press something themselves, later than what was on its way, or the key that leaves; the first says so', async () => {
+test('what the owner types on for a site as its browser goes, or their hold ends by itself, is nobody\'s: no key does anything until they press something themselves, later than what was on its way, or the key that leaves; the first says so, and any that comes once that is no longer said', async () => {
   const held = { browsing: { site: 'example.com', held: true } };
   for (const [ends, on] of [[{}, 'view-stage'], [BROWSING, 'view-stage'], [{ state: 'exited' }, 'view-hand-back']] as const) {
     const { socket, stop } = socketOf();
@@ -35,6 +38,11 @@ test('what the owner types on for a site as its browser goes, or their hold ends
       assert.deepEqual(titles(), [], 'nothing to say before they type on');
       for (const key of ['h', 'Tab', 'Enter', 'Escape']) assert.deepEqual([await goesOn('keydown', { key }), await goesOn('keyup', { key })], [false, false], key);
       assert.deepEqual(titles(), [NOWHERE], 'once');
+      await act(async () => { ui.dismiss(ui.get().toasts[0]!.id); });
+      assert.equal(await goesOn('keyup'), false);
+      assert.deepEqual(titles(), []);
+      assert.equal(await goesOn('keydown', { key: 'Tab' }), false);
+      assert.deepEqual(titles(), [NOWHERE], 'whoever looks only now learns what helps');
       // A press that was on its way to the picture says nothing of the keys, nor does the click of a finger that went down before; what stood takes it, and it leads into no terminal and no field.
       for (const press of ['click', 'pointerdown', 'mousedown', 'click']) assert.deepEqual([await goesOn(press, { target: at('.pill') }), await goesOn(press, { target: at('.term-wrap') }), await goesOn(press, { target: at('textarea') })], [true, false, false], press);
       assert.equal(await goesOn('keydown'), false);
@@ -79,7 +87,7 @@ test('the keys stay the owner\'s where they handed the browser back themselves, 
       if (how === 'handed back') await handBack(p);
       await socket.says({ t: 'session', session: session(BROWSING) });
       assert.equal(await goesOn('keydown'), does, how);
-      if (how === 'F6') assert.deepEqual([await goesOn('keydown', { key: 'F6', repeat: true }), await goesOn('keydown', { key: 'F6' })], [false, true]);
+      if (how === 'F6') assert.deepEqual([await goesOn('keydown', { key: 'F6', repeat: true }), await goesOn('keydown', { key: 'F6' }), kept], [false, true, true], 'and the browser takes the keys nowhere with it');
       if (how === 'read aloud') assert.equal(await goesOn('click', { detail: 0 }), true);
       assert.equal(await goesOn('keydown'), true, how);
     } finally { await p.close(); await answered(); stop(); }
