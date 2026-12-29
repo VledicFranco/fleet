@@ -182,6 +182,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const last = (down: number) => Math.max(0, all.findLastIndex(({ y }) => y <= top + down));
     const end = was.current !== null && was.current.height - top - was.current.view <= NEAR_PX, read = last(end ? b.clientHeight : b.clientHeight / 3);
     const given = all.find(({ id, e, y }) => was.current?.given.has(id) && y + e.getBoundingClientRect().height / 2 >= top && y < top + b.clientHeight) ?? null;
+    if (!moving() && b.clientHeight) stand.current = { top, end }; // where it is left if this folds it: the browser may not have told
     seen.current = { top, end, at: hers && put(top) ? stood.current?.to ?? null : null, given, lines: [...all.slice(read, last(b.clientHeight) + 1), ...all.slice(last(0), read).reverse()] };
   };
   // Before what follows moves anybody for the next that is unread. What stood over the line whole counts as seen before the conversation opens at it.

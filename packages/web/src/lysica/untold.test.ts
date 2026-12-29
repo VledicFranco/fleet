@@ -58,3 +58,28 @@ test('on its way to her new answer the page is nowhere else than it put them: wh
   assert.equal(stands(5), 14);
   await p.close();
 });
+
+test('folded to her line before the browser has told of a scroll, and opened again: they are where they were', async () => {
+  const { p, stands, slides } = await reads(view(said, 'loaded'));
+  await slides(11);
+  await p.show(view(said, 'loaded', [], true));
+  await p.lay('lys-thread', { scrollTop: 0 }, false);
+  await p.show(view(said, 'loaded'));
+  assert.equal(stands(11), 14);
+  await p.close();
+});
+
+test('folded while the page is on its way to what «New» leads to, and opened again: they are there, and not where that way was cut', async () => {
+  const { p, stands, slides, told } = await reads(view(said.slice(0, -1), 'loaded'), 400);
+  await slides(11);
+  await told();
+  await p.show(view(said, 'loaded'));
+  await p.tap('lys-new');
+  const there = stands(20);
+  await slides(15); // the browser is still under way
+  await p.show(view(said, 'loaded', [], true));
+  await p.lay('lys-thread', { scrollTop: 0 }, false);
+  await p.show(view(said, 'loaded'));
+  assert.equal(stands(20), there);
+  await p.close();
+});
