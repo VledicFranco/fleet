@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BOX, typed, until, type Typed } from './typed.testkit.ts';
 
-const REPORT = '<task-notification>\nBuild finished.\n</task-notification>', AGENT = '<agent-message from="a1">\nBuild finished.\n</agent-message>';
+const REPORT = '<task-notification>\nBuild finished.\n</task-notification>', AGENT = '<agent-message from="a1">\nBuild finished.\n</agent-message>',
+  OTHER = '<cross-session-message from="uds:/tmp/cc/1.sock" from-name="builder" from-mode="prompting">\nLook at the build.\n</cross-session-message>';
 /** What the event of each prompt it took says reported there. */
 const reported = (w: Typed) => w.events.filter((e) => e.kind === 'hook.UserPromptSubmit').map((e) => e.data.reported ?? null);
 const takes = (w: Typed, ...prompts: string[]) => { for (const prompt of prompts) w.hook('UserPromptSubmit', { prompt }); };
@@ -13,15 +14,15 @@ test('a turn that a report began by itself is told as that, also after prompts o
   const w = typed(t, true);
   w.draw(BOX);
   assert.deepEqual(await w.s.submit('Read the agent-message and the task-notification'), { accepted: true });
-  takes(w, REPORT, AGENT, `${REPORT}\nand do it`);
-  assert.deepEqual(reported(w), [null, 'task', 'agent', null]);
+  takes(w, REPORT, AGENT, OTHER, `${REPORT}\nand do it`, OTHER.replace(' from-mode', ' note="and do it" from-mode'));
+  assert.deepEqual(reported(w), [null, 'task', 'agent', 'session', null, null]);
 });
 
 test('what Fleet typed is a prompt, whoever asked it to and whatever its words: a spawn\'s first prompt, one that Claude Code took without what cannot be seen in it, two that it took as one', async (t) => {
   const long = REPORT.replace('Build', `${'x'.repeat(2500)} Build`);
   /** What is typed, and what Claude Code takes of it. */
   const each: Array<[text: string, took: string, first?: true]> = [
-    [REPORT, REPORT], [AGENT, AGENT], [REPORT, REPORT, true],
+    [REPORT, REPORT], [AGENT, AGENT], [OTHER, OTHER], [REPORT, REPORT, true],
     [REPORT.replace('<task', '<\u200btask'), REPORT], [REPORT.replace('<task', '<\x1btask'), REPORT], [REPORT.replace('<task', '<\0task'), REPORT],
     // A control string goes with the words in it.
     [REPORT.replaceAll('task-', 'task-\x90x\x9c'), REPORT], [REPORT.replaceAll('task-', 'task-\x9dx\x07'), REPORT, true], [AGENT.replaceAll('agent-', 'agent-\x9dx\x9c'), AGENT],

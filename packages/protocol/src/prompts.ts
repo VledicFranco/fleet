@@ -68,18 +68,26 @@ export type Reported = (typeof WRAPPERS)[keyof typeof WRAPPERS];
 /** `by`: who sent it, as its wrapper says; null: that says nobody. */
 export interface Report { from: Reported; by: string | null; text: string }
 
-/** How each opens, to the letter: whatever else a tag holds, a report would not show. A name is plain ASCII, as of nothing else it is sure that it is seen. */
-const OPENS = /^<(?:(agent-message|cross-session-message) from="([!#-;=?-~][ !#-;=?-~]{0,99})"|(task-notification))>\n?/;
+/** A name in a tag: plain ASCII, as of nothing else it is sure that it is seen, and the «…» that Claude Code ends a long one with. */
+const NAME = '"([!#-;=?-~…][ !#-;=?-~…]{0,99})"';
+/**
+ * How each opens, to the letter: with anything else in its tag it is a prompt. Another session's is as Claude Code itself reads it (its own pattern, 2.1.358), where each of the six can be
+ * missing: an older sender's has `from` alone.
+ */
+const OPENS = new RegExp(`^<(?=([a-z-]+))(?:task-notification|agent-message from=${NAME}|cross-session-message(?: from=${NAME})?(?: from-session="([\\w-]{1,80})")?`
+  + `(?: hop-chain="[0-9a-f]{24}(?:,[0-9a-f]{24}){0,31}")?(?: from-name=${NAME})?(?: from-mode="(?:bypass|prompting)")?(?: from-plugin=${NAME})?)>\\n?`);
 /**
  * The report that a prompt is, or null: it is a prompt, and shown whole. So is all that is not one such wrapper from its first character to its last, with no end of it among its words:
- * then somebody's words can stand beside a report. `begun`: it is only the beginning of one.
+ * then somebody's words can stand beside a report. Where its tag holds more than who sent it, the text begins with that tag, as it came. `begun`: it is only the beginning of one.
  */
 export function reportIn(prompt: string, begun = false): Report | null {
   const m = OPENS.exec(prompt);
   if (!m) return null;
-  const tag = (m[1] ?? m[3]) as keyof typeof WRAPPERS, rest = prompt.slice(m[0].length), end = `</${tag}>`, at = rest.indexOf(end);
-  if (at < 0 ? !begun : rest.slice(at + end.length).trim()) return null;
-  return { from: WRAPPERS[tag], by: m[2] ?? null, text: (at < 0 ? rest.replace(/<\/?[a-z-]*$/, '') : rest.slice(0, at)).trimEnd() };
+  // Another session's by the name that it gives itself, else by its address, else by its id.
+  const [opens, tag, agent, address, id, name] = m, by = agent ?? name ?? address ?? id ?? null, rest = prompt.slice(opens.length), end = `</${tag}>`, at = rest.indexOf(end);
+  if ((by === null && tag !== 'task-notification') || (at < 0 ? !begun : rest.slice(at + end.length).trim())) return null;
+  const shown = opens.trimEnd() === `<${tag}${by === null ? '' : ` from="${by}"`}>` ? '' : `${opens.trimEnd()}\n`;
+  return { from: WRAPPERS[tag as keyof typeof WRAPPERS], by, text: (shown + (at < 0 ? rest.replace(/<\/?[a-z-]*$/, '') : rest.slice(0, at))).trimEnd() };
 }
 /** The same of the event of a prompt, which has the beginning of a long one: its computer had all of it, and says (`reported`) that it is one. */
 export const reportOf = (d: { prompt?: unknown; reported?: unknown }): Report | null => (typeof d.prompt === 'string' && typeof d.reported === 'string' ? reportIn(d.prompt, true) : null);
