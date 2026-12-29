@@ -150,6 +150,18 @@ test('with motion, her earlier conversation comes while the page is on its way t
   }
 });
 
+/** The page's own way in her conversation has ended: for 1 s, frame by frame, that stood where it is, as high and with as many lines. The page counts a move for 800 ms (GLIDE_MS, lysica/reading.tsx) from when it last set
+ * out, and sets out anew where the conversation or its view grows meanwhile, also once it is there. Who is scrolled by a script and not by a hand before that is taken on by what comes next: a limit that file names. */
+const rests = (page: Page) => page.getByTestId('lys-thread').evaluate((e) => new Promise<void>((done) => {
+  let was = '', since = 0;
+  const look = () => {
+    const is = [e.scrollTop, e.scrollHeight, e.clientHeight, e.querySelectorAll('.lys-msg').length, e.getAttribute('data-history')].join(' '), now = performance.now();
+    if (is !== was) { was = is; since = now; }
+    if (now - since > 1000) done(); else requestAnimationFrame(look);
+  };
+  look();
+}));
+
 test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {
   const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words); };
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();
@@ -185,7 +197,7 @@ test('what she said while the hub was out of reach, there later than newer answe
     const onItsWay = page.viewportSize()!.height < 400; // there what she said meanwhile comes while the page still moves
     if (onItsWay) { history(); await expect(page.getByTestId('lys-thread')).toContainText('Echo: missed 1'); }
     await expect.poll(() => stands('newer 1'), { message: 'the page goes to the first of them' }).toBeLessThan(40);
-    await page.waitForTimeout(700); // and is at rest there
+    await rests(page);
     const shown = await stands('newer 1');
     expect(shown, 'its first line, under the soft edge').toBeGreaterThan(5);
     expect(shown).toBeLessThan(40);
