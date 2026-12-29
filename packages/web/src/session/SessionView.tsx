@@ -56,9 +56,10 @@ function Page({ s }: { s: SessionInfo }) {
   const uncover = () => { if (pane.over) flushSync(() => pane.show(false)); };
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
-  // The keys and the prompt box wait under the browser that stands in the place of the rest (browser/browser.css), but where the session asks and the owner only looks. They are at
-  // the screen's foot again as it goes, or a hold ends, by itself: a tap that was on its way to the picture sends nothing and presses no key, least of all the one that answers.
-  const [drives, setDrives] = useState(false), footUnder = pane.over && (!asks || drives), footCame = useMoved(String(footUnder));
+  // The keys and the prompt box wait under the browser that stands in the place of the rest (browser/browser.css), but where the session asks and the owner only looks. They move as
+  // it comes and goes and as a hold begins and ends, also where they wait under it before and after, or at the foot: a tap that was on its way to the picture then sends nothing and
+  // presses no key, least of all the one that answers.
+  const [drives, setDrives] = useState(false), footUnder = pane.over && (!asks || drives), footCame = useMoved(pane.over ? `${footUnder} ${drives}` : '');
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
   const openTerminal = () => { uncover(); flushSync(() => show('terminal')); toView.current?.focus(); }, goToTerminal = () => { if (chat) openTerminal(); else { uncover(); enterTerminal.current(); } };
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
