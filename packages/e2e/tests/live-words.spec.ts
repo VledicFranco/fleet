@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { login, picture, turn } from '../src/ui.ts';
 
 const LOOK = 'I read how the calendar draws a week first.', FIX = 'The week starts on the wrong day in **one** place:\n\n```ts\nconst first = 0;\n```\n\nI change it there.';
 const [DONE, MORE] = ['## The week starts on Monday\n\n- `calendar.ts` holds the first day once.\n- The month view reads it from there.\n\n', 'Its test covers both views.'];
@@ -15,6 +15,8 @@ const long = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i +
 const ANSWERS = {
   'fix the week': [`say ${LOOK}`, 'use Read', `say ${FIX}`, 'early Edit Bash', `write ${DONE}`, 'wait week.go', `say ${MORE}`],
   'write at length': [`write ${long(40)}\n\n`, 'wait long.go', `write ${long(40)}\n\n`, 'wait end.go', 'say The end.'],
+  // (More than the page shows of what is still written.)
+  'write very much': [`write ${Array.from({ length: 45 }, (_, i) => `Paragraph ${i + 1} of a very long answer: ${'and on '.repeat(55)}.`).join('\n\n')}\n\n`, 'wait all.go', 'say The very end.'],
   'answer at once': ['use Read', 'say Done at once.'],
   'answer across': ['use Read', 'cross Done across the end.'],
   'send a helper': ['use Agent', 'helper The calendar has its tests.', 'say A helper looks at the tests.'],
@@ -122,6 +124,89 @@ test('who reads part-way up in what is written as it is done has «New» to its 
   await expect(chat.getByText('The end.')).toBeInViewport();
   await expect(fresh).toHaveCount(0);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`); // (a node has room for eight)
+});
+
+/** The conversation of a page, and how it stands. */
+const reads = (page: Page) => {
+  const chat = page.getByTestId('chat'), top = () => chat.evaluate((e) => Math.round(e.scrollTop)), end = () => chat.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
+  /** Where it is, once it is the same a while later: a smooth move of the page's own is over. (One that the browser drops the page takes up only after 800 ms: lysica/reading.tsx.) */
+  const rests = async (ms = 300) => { let was = NaN; await expect.poll(async () => { was = await top(); await page.waitForTimeout(ms); return await top() === was; }).toBe(true); return was; };
+  const foot = () => expect.poll(async () => { await rests(); return await end() <= 2; }).toBe(true);
+  return { chat, fresh: page.getByTestId('chat-new'), top, end, rests, foot };
+};
+
+test('a tap on plain words, at the foot of what is written, does not end the following', async ({ page }) => {
+  const s = await worker('tapped'), { chat, foot } = reads(page);
+  await open(page, s);
+  await prompt(s, 'write at length');
+  await expect(chat.getByText('Paragraph 40 of a long answer')).toBeInViewport();
+  await foot();
+  await chat.getByText('Paragraph 40 of a long answer').click();
+  goOn(s, 'long.go');
+  await expect(chat.getByText('Paragraph 40 of a long answer').nth(1)).toBeInViewport();
+  await foot();
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`); // (a node has room for eight)
+});
+
+test('who looks away from the foot while Claude writes comes back to the first line of the answer that was finished meanwhile; who read further up is where they were, with «New»', async ({ page }) => {
+  const s = await worker('away'), { chat, fresh, top, rests, foot } = reads(page), first = chat.getByText('Paragraph 1 of a long answer');
+  await open(page, s);
+  await prompt(s, 'write at length');
+  await expect(chat.getByText('Paragraph 40 of a long answer')).toBeInViewport();
+  await foot();
+  await turn(page, true);
+  goOn(s, 'long.go');
+  goOn(s, 'end.go');
+  await expect(chat.getByText('The end.')).toHaveCount(1);
+  await expect.poll(async () => (await fleet.session('away')).state).toBe('idle');
+  await turn(page, false);
+  await expect(first.first()).toBeInViewport();
+  await expect(chat.getByText('The end.')).not.toBeInViewport();
+  await expect(fresh).toHaveCount(0);
+
+  for (const file of ['long.go', 'end.go']) fs.rmSync(path.join(s.cwd, file));
+  await chat.focus();
+  await page.keyboard.press('End');
+  await foot();
+  await prompt(s, 'write at length');
+  await expect(page.locator('[data-testid="chat-says"][data-live]')).toContainText('Paragraph 40 of a long answer');
+  await foot();
+  const at = await rests();
+  await chat.hover();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(top).toBe(at - 200);
+  // Where a line of it stands on the screen: of the answer above it the page keeps the beginning alone once this one is there.
+  const line = page.locator('[data-testid="chat-says"],[data-testid="chat-answer"]').nth(1).getByText('Paragraph 30 of a long answer').first(), y = async () => Math.round((await line.boundingBox())!.y), stood = await y();
+  await expect(line).toBeInViewport();
+  await turn(page, true);
+  goOn(s, 'long.go');
+  goOn(s, 'end.go');
+  await expect(page.getByTestId('chat-answer').nth(1)).toContainText('The end.');
+  await turn(page, false);
+  await expect(fresh).toBeVisible();
+  await rests(1500);
+  expect(await y()).toBe(stood);
+  await fresh.click();
+  await expect(chat.getByText('The end.')).toBeInViewport();
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
+test('of an answer longer than the page shows while it is written the rest comes with the end of the turn: who is at the foot stays where it stopped, with «New» to its end', async ({ page }) => {
+  const s = await worker('very-long'), { chat, fresh, end, rests, foot } = reads(page);
+  await open(page, s);
+  await prompt(s, 'write very much');
+  await expect(page.getByTestId('chat-cut')).toBeInViewport();
+  await foot();
+  const at = await rests();
+  goOn(s, 'all.go');
+  await expect(chat.getByText('The very end.')).toHaveCount(1);
+  await expect.poll(async () => (await fleet.session('very-long')).state).toBe('idle');
+  expect(await rests(1500)).toBe(at);
+  await expect(fresh).toBeVisible();
+  await fresh.click();
+  await expect(chat.getByText('The very end.')).toBeInViewport();
+  await expect.poll(end).toBeLessThanOrEqual(2);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
 test('an answer that comes right behind a call, or after the end of its turn was told, stands once, below that call, also over the next prompt and a reload', async ({ page }) => {
