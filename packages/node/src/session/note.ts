@@ -11,8 +11,8 @@
 // pasted before an Enter go in as one. So Fleet's prompts go into a session one at a time, each after the one before it is in, or in Claude
 // Code's queue, one per line. One that waited for its turn too long is refused by what it takes for the one ahead of it to go in, never by
 // which one that is (`held`): it goes in by itself, or it waits for a key at its terminal, which only someone there can press.
-import { boxPictures, boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen, picturesBeside, readsPaste } from '@fleet/claude';
-import { Leftover } from './leftover.ts';
+import { boxPictures, boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, boxText, classifyScreen, readsPaste } from '@fleet/claude';
+import { Leftover, type DrawnBox } from './leftover.ts';
 import { KEYS, keysCanAnswer, promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
 import { sleep } from '../util.ts';
@@ -87,7 +87,7 @@ export class NoteGuard {
   private took16: Array<{ n: number; words: string }> = [];
 
   /** The images of a message that did not go in, as long as they may stand in its box (leftover.ts): no prompt goes in, whoever's. */
-  readonly left: Leftover = new Leftover(this);
+  readonly left: Leftover = new Leftover(() => this.drawnBox());
 
   constructor(private readonly s: NoteSession) {}
 
@@ -208,9 +208,11 @@ export class NoteGuard {
     return boxPictures(classifyScreen(m.screenText()), m.drawn());
   }
 
-  /** How many stand in it, beside words too; and whether Claude Code says that it still reads a paste. */
-  imagesInBox(): number { const m = this.s.mirror(); return picturesBeside(classifyScreen(m.screenText()), m.drawn()); }
-  readsPaste(): boolean { return readsPaste(this.s.mirror().drawn()); }
+  /** All that is drawn of it this very moment, also where an offer of Claude Code's own stands over it, for the images left there (leftover.ts). */
+  drawnBox(): DrawnBox {
+    const m = this.s.mirror(), s = m.drawn(), c = classifyScreen(m.screenText()), box = { box: c.box || c.over };
+    return { is: boxRefusal(box, s), text: boxText(box, s), shell: c.shell, reads: readsPaste(s) };
+  }
 
   /**
    * Why a prompt must not be pasted now, by the screen as drawn this very moment, or null: a note of Fleet's is out, not seen taken, and
@@ -253,14 +255,14 @@ export class NoteGuard {
   inTurn<P, T>(asked: () => boolean, typable: () => Promise<P>, type: (p: P) => Promise<T>, ms = TURN_MS): Promise<T> {
     return this.carrying(async () => {
       for (const sent = Date.now(), end = sent + ms; ;) {
-        // (Images left in its box go by a hand at its terminal alone: nobody waits for that.)
-        await this.s.wait(() => !this.held() || this.left.refusal() !== null || asked(), end - Date.now());
+        // (Images left in its box go by a hand at its terminal alone: nobody waits for that. A box that is not drawn, or half, can be back in a moment.)
+        await this.s.wait(() => !this.held() || this.left.stays() || asked(), end - Date.now());
         const p = await typable();
         if (this.inputAt >= sent) throw new Error(KEYS_MEANWHILE);
         const refused = this.held();
         if (!refused && this.inShell()) throw new Error(SHELL_MODE);
         if (!refused) return type(p);
-        if (Date.now() >= end || this.left.refusal()) throw new Error(refused);
+        if (Date.now() >= end || this.left.stays()) throw new Error(refused);
       }
     });
   }

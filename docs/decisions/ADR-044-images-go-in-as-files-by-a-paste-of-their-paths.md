@@ -9,7 +9,7 @@
 - The page, the hub and the node can be three computers. The hub reads at most 1 MiB of a request; one link carries the calls, the terminals and the heartbeats of a node, in order.
 - A phone's photo is often several MB, and the owner's messages are sent again until they are answered («A message sent twice»).
 - From strings of Claude Code 2.1.358: it writes `[Image #1]` in its prompt box for each image, after it has read the file, and pastes the other lines of that paste as words behind them; a line that ends as an image's path but names no file it can read is lost beside one that does; and an empty paste makes it look at the clipboard.
-- Seen with the real 2.1.358 on macOS: two images with words by the API (PNG of 88 KB, JPEG of 4.5 MB), two pasted in the page with words ending in an image's name (read in order, words whole), and ten without words. Also, with no model behind it: the images of a paste come into the box together once the last is read; one Ctrl-C clears a box of images, paths and words, but at work only stops the turn; and no key calls the reading off, so an image can come into a box that was just cleared.
+- Seen with the real 2.1.358 on macOS: two images with words by the API (PNG of 88 KB, JPEG of 4.5 MB), two pasted in the page with words ending in an image's name (read in order, words whole), and ten without words; and a Stop as ten went in: nothing was sent, the ten stood in the box, the next text was refused (409), one Ctrl-C emptied the box, and one image with words sent after it was received alone. Also, with no model behind it: the images of a paste come into the box together once the last is read; one Ctrl-C clears a box of images, paths and words, but at work only stops the turn; and no key calls the reading off, so an image can come into a box that was just cleared.
 
 ## Decision
 1. **The image goes first, by itself; the message then names it.** The page sends each as it is added, so a large one takes its time while the owner writes, and a message sent again is small. Its id is the beginning of the SHA-256 of its bytes: the same image sent again is the same file.
@@ -34,7 +34,7 @@
 ## Consequences
 - The owner's images lie in clear on the session's computer until the session is forgotten, 200 MiB for each session at the most, as Claude Code's own record of the conversation does.
 - It rests on how Claude Code draws `[Image #n]`. A version that draws it another way makes every message with images fail with a reason, and text goes on as before.
-- After such a failure the session takes no prompt until its box is seen empty: the refusal says to press Ctrl-C in its terminal. Fleet does not press it, for on an empty box a second one ends Claude Code, and it would take words somebody typed there. Images that never came keep prompts out for a minute.
+- After such a failure the session takes no prompt until its box is seen without them, empty or with a hint of Claude Code's, known to Fleet or not: the refusal says to press Ctrl-C in its terminal, once. Fleet does not press it, for a second one right after ends Claude Code, and it would take words somebody typed there. Images that never came keep prompts out for a minute.
 - A session needs a prompt box that Fleet reads as empty: words left there refuse a message with images, where one of words alone would go in behind them.
 - The hub waits up to 50 s for such a message, and the page 60 s before it sends it again.
 

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bracketedPaste, KEYS, NO_PICTURE, PICTURE_MAX, PICTURE_UNSENT_MS, RpcMethods } from '@fleet/protocol';
+import { bracketedPaste, KEYS, NO_PICTURE, PICTURE_MAX, PICTURE_UNSENT_MS, RpcMethods, SHELL_MODE } from '@fleet/protocol';
+import { sleep } from '../util.ts';
 import { dropPictures, Pictures, takePiece, typePictured } from './pictures.ts';
 import { ASKS, BOX, dialog, holds, read, typed, until, type Typed } from './typed.testkit.ts';
 
@@ -106,11 +107,11 @@ async function givenBack(t: { after(f: () => void): void }, meanwhile: (w: Typed
   return { w, reason: r.reason, cut: r.cut };
 }
 const refusal = (w: Typed, text = 'the next') => w.s.submit(text).then(() => null, (e: Error) => e.message);
-const IN_BOX = /^It has images of a message that did not go in, or their paths, in its prompt box, .*: open its terminal and, while it is not at work, press Ctrl-C there once/, MAY_COME = /^It is possibly still reading images of a message that did not go in/;
+const IN_BOX = /^It has images of a message that did not go in, or their paths, in its prompt box, .*: open its terminal and press Ctrl-C there once while it is not at work, which clears that box \(a second one right after ends Claude\); then send this again$/, MAY_COME = /^It is possibly still reading images of a message that did not go in/;
 
 test('a Stop after their paste gives the message back, though its box comes to show them only then; and one after its words too', async (t) => {
   const { w, reason } = await givenBack(t, async (w) => { w.s.interrupt(); await read(w); w.draw(holds('[Image #1]')); }, PNG);
-  assert.match(reason!, /^A Stop came as the images went in, so nothing was sent\. The images may stand in its prompt box: open its terminal and, while it is not at work, press Ctrl-C/);
+  assert.match(reason!, /^A Stop came as the images went in, so nothing was sent\. Look at its prompt box, in its terminal: only if images or paths stand there, press Ctrl-C there once while it is not at work, .*\(a second one right after ends Claude\)\. Then send this again$/);
   await read(w);
   assert.match((await refusal(w))!, IN_BOX);
   const late = typed(t, true);
@@ -134,11 +135,107 @@ test('no Enter goes in where the box does not come to show each picture, a quest
     givenBack(t, (w) => w.s.stop(), PNG),
     givenBack(t, (w) => { w.s.handingOff = true; w.draw(holds('[Image #1]')); }, PNG),
   ]);
-  const says = [/^It began to ask something as the images went in, so nothing was sent\. Answer that first\. The images may/, /^Keys came into its terminal as the images went in/, /^Its prompt box does not show the images, so nothing was sent/, /^Its prompt box does not show the images/, /^Its claude ended as the images went in/];
+  const says = [/^It began to ask something as the images went in, so nothing was sent\. Answer that first\. Look at its prompt box/, /^Keys came into its terminal as the images went in/, /^Its prompt box does not show the images, so nothing was sent/, /^Its prompt box does not show the images/, /^Its claude ended as the images went in/];
   for (const [i, re] of says.entries()) assert.match(all[i].reason!, re);
   assert.deepEqual([all[5].reason, all[5].cut], [undefined, true], 'a handoff took it away: it is to be sent again');
   // No reason that promises a way out where none is needed.
   assert.doesNotMatch(all[4].reason!, /Ctrl-C/);
+});
+
+/** As it is a minute and more from now. */
+const later = async (f: () => Promise<void>) => { const real = Date.now; Date.now = () => real() + 61_000; try { await f(); } finally { Date.now = real; } };
+/** An empty box whose hint Claude Code draws dim. */
+const hinted = (hint: string) => BOX.replace('❯ ', `❯ \x1b[2m${hint}\x1b[22m`);
+/** Two images that were seen in the box of a message a Stop gave back. */
+const twoLeft = async (t: { after(f: () => void): void }) => { const { w } = await givenBack(t, (w) => { w.draw(holds('[Image #1] [Image #2]')); w.s.interrupt(); }, PNG, JPG); await read(w); assert.match((await refusal(w))!, IN_BOX); return w; };
+/** The next prompt is typed, alone. */
+const goesIn = async (w: Typed, text = 'the next') => { const n = pastes(w).length; void w.s.submit(text).catch(() => undefined); await until(() => pastes(w).length > n); assert.deepEqual(pastes(w).slice(n), [text]); };
+
+test('images that were seen in the box and are gone from it hold nothing back, also where it shows something Fleet does not know, a helper\'s box or shell mode', async (t) => {
+  const grey = await twoLeft(t), helper = await twoLeft(t), shell = await twoLeft(t);
+  for (const [w, screen] of [[grey, hinted('Ask anything about this project')], [helper, hinted('Message @helper…')], [shell, BOX.replace('❯ ', '! ls')]] as const) { w.draw(screen); await read(w); }
+  await later(async () => {
+    await goesIn(grey);
+    await goesIn(helper);
+    for (let i = 0; i < 2; i++) assert.equal(await refusal(shell), SHELL_MODE);
+    shell.draw(BOX);
+    await read(shell);
+    await goesIn(shell);
+  });
+});
+
+test('images that still stand there are never let go: not after a while, a helper\'s box, shell mode, a dialog, or a screen without the box', async (t) => {
+  const w = await twoLeft(t), n = pastes(w).length;
+  for (const screen of [hinted('Message @helper…'), BOX.replace('❯ ', '! ls'), dialog('Do you want to proceed?'), 'a page of its own']) {
+    w.draw(screen);
+    await read(w);
+    w.draw(holds('[Image #1] [Image #2]'));
+    await read(w);
+    await later(async () => { assert.match((await refusal(w))!, IN_BOX, screen); });
+  }
+  // One of the two, grey as a theme may draw it, beside words, or a path of Fleet's in such a colour.
+  for (const left of ['[Image #2]', '\x1b[2mmine [Image #2]\x1b[22m', '\x1b[2mC:\\f\\sessions\\s\\pictures\\' + 'a'.repeat(32) + '.png\x1b[22m']) {
+    w.draw(holds(left));
+    await read(w);
+    await later(async () => { assert.match((await refusal(w))!, IN_BOX, left); });
+  }
+  // Not drawn, nobody can tell: it is waited for, and then said as it is.
+  w.draw('a page of its own');
+  await read(w);
+  const waits = refusal(w);
+  assert.equal(await Promise.race([waits, sleep(300).then(() => 'waits')]), 'waits');
+  w.draw(holds('[Image #2]'));
+  assert.match((await waits)!, IN_BOX);
+  w.draw('a page of its own');
+  await read(w);
+  assert.match((await w.s.submit('the next', { wait: false }).catch((e: Error) => e.message)) as string, /^It is not showing its prompt box, where images of a message that did not go in may stand/);
+  assert.equal(pastes(w).length, n);
+});
+
+test('a handoff that fails leaves the old claude with the images in its box: the next words do not go in behind them; its end takes them along', async (t) => {
+  const { w, cut } = await givenBack(t, (w) => { w.s.handingOff = true; w.draw(holds('[Image #1]')); }, PNG);
+  assert.equal(cut, true);
+  w.s.handingOff = false;
+  await read(w);
+  assert.match((await refusal(w))!, IN_BOX);
+  // The same as its words went in behind them.
+  const late = typed(t, true);
+  late.draw(BOX);
+  await piece(late, PNG);
+  const sent = send(late, 'm1', 'look', PNG);
+  await until(() => pastes(late).length === 2);
+  late.s.handingOff = true;
+  assert.equal((await sent as { cut?: boolean }).cut, true);
+  late.s.handingOff = false;
+  assert.match((await refusal(late))!, IN_BOX);
+  await late.s.stop();
+  late.s.start(true);
+  late.hook('SessionStart');
+  late.draw(BOX);
+  await read(late);
+  await goesIn(late);
+});
+
+test('an Enter that was held for a question and never pressed leaves the images in the box too', async (t) => {
+  const w = typed(t, true);
+  w.draw(BOX);
+  await piece(w, PNG);
+  const sent = send(w, 'm1', 'look', PNG);
+  await until(() => pastes(w).length === 2);
+  w.hook('PermissionRequest', ASKS);
+  w.draw(dialog('Do you want to create x.txt?', 'Create file'));
+  assert.equal((await sent as { queued?: boolean }).queued, true);
+  // It is answered, and somebody types before the box shows the message again: whose words stand there then, nobody can tell.
+  w.hook('PostToolUse', ASKS);
+  w.draw(BOX);
+  await read(w);
+  w.s.write('x', { human: true });
+  w.draw(holds('[Image #1]').replace(/\r\n─+\r\n {2}\?/, '\r\n  lookx$&'));
+  await until(() => w.events.some((e) => e.kind === 'session.submit.undelivered'), 6000);
+  w.hook('Stop', { last_assistant_message: 'done' });
+  await read(w);
+  assert.match((await refusal(w))!, IN_BOX);
+  assert.equal(w.enters(), 0);
 });
 
 test('what stays in the box goes in with no other prompt, whoever\'s, also one that waited already: from then until that box is seen without it', async (t) => {
@@ -171,7 +268,6 @@ test('what stays in the box goes in with no other prompt, whoever\'s, also one t
 test('an image that was not seen there may come yet, for a Ctrl-C calls no reading off: an empty box counts a minute later, and not while it says that it reads', async (t) => {
   const { w } = await givenBack(t, (w) => { w.s.interrupt(); w.s.write(KEYS['ctrl-c'], { human: true }); }, PNG);
   assert.match((await refusal(w))!, MAY_COME);
-  const later = async (f: () => Promise<void>) => { const real = Date.now; Date.now = () => real() + 61_000; try { await f(); } finally { Date.now = real; } };
   w.draw(BOX.replace('? for shortcuts', 'Pasting…'));
   await read(w);
   await later(async () => { assert.match((await refusal(w))!, MAY_COME); });

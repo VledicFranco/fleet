@@ -35,7 +35,7 @@ export const TOOK = 'It began to ask something as this was typed, and its prompt
 /** How long Claude Code has to read the pictures whose paths were pasted, and to show each in its prompt box (ADR-044). */
 const PICTURES_SHOW_MS = 12_000;
 /** Why a message with pictures is given back: nothing was sent, and they may stand in its box (leftover.ts). */
-const BACK = `so nothing was sent. The images may stand in its prompt box: ${CLEARS}`;
+const BACK = `so nothing was sent. Look at its prompt box, in its terminal: only if images or paths stand there, ${CLEARS}. Then send this again`;
 const NO_IMAGES = `Its prompt box does not show the images, ${BACK}`, KEYS_IN = `Keys came into its terminal as the images went in, ${BACK}`, STOPPED = `A Stop came as the images went in, ${BACK}`;
 const ASKED_IN = `It began to ask something as the images went in, ${BACK.replace('sent. ', 'sent. Answer that first. ')}`, ENDED = 'Its claude ended as the images went in, so nothing was sent';
 
@@ -198,20 +198,22 @@ export class Typing {
     const typed = this.notes.typed(), pastedAt = Date.now();
     const keys = () => this.notes.inputAt >= pastedAt, gone = () => this.s.pty() !== p || this.s.moved(p);
     const halted = () => this.stopKeyAt >= pastedAt;
-    const back = (reason: string) => { if (!gone()) this.notes.left.leave(paths.length, pastedAt); this.s.event('session.submit.undelivered', { reason }); return { accepted: false, reason }; };
+    // Of the claude that got them, also where a handoff is to end it: that can fail, and it goes on with them in its box. As it ends they are gone (note.ts).
+    const left = (seen: boolean) => { if (this.s.pty() === p) this.notes.left.leave(paths.length, pastedAt, seen); };
+    const back = (reason: string) => { left(false); this.s.event('session.submit.undelivered', { reason }); return { accepted: false, reason }; };
     this.hers.pasted(false, false);
     p.write(bracketedPaste(paths.join('\n')));
     try {
       await this.s.wait(() => gone() || halted() || keys() || this.asking() !== null || this.notes.pictures().length === paths.length, PICTURES_SHOW_MS);
       await this.s.look();
-      if (this.s.moved(p)) return { accepted: false, cut: true };
+      if (this.s.moved(p)) { left(false); return { accepted: false, cut: true }; }
       if (gone()) return back(ENDED);
       if (halted()) return back(STOPPED);
       if (keys()) return back(KEYS_IN);
       if (this.asking()) return back(ASKED_IN);
       const shown = this.notes.pictures();
       if (shown.length !== paths.length) return back(NO_IMAGES);
-      return this.typeIn(p, text, false, null, undefined, { shown: shown.map((n) => `[Image #${n}]`).join(' '), halted, left: () => this.notes.left.leave(paths.length, pastedAt, true) }); // its paste is in this very step
+      return this.typeIn(p, text, false, null, undefined, { shown: shown.map((n) => `[Image #${n}]`).join(' '), halted, left: () => left(true) }); // its paste is in this very step
     } finally { typed(); }
   }
 
@@ -299,7 +301,7 @@ export class Typing {
       return { accepted: false, ...(other && (this.s.info().state === 'busy' || this.s.info().state === 'awaiting-permission') ? { queued: true } : {}) };
     } finally {
       // Not taken, and not seen gone from the box: the next prompt would carry them.
-      if (pictures && !waits && !taken() && this.s.pty() === p && !this.s.moved(p) && !this.notes.boxWithout()) pictures.left();
+      if (pictures && !waits && !taken()) pictures.left();
       typed();
     }
   }

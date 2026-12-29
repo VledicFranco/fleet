@@ -173,7 +173,7 @@ test('a Stop as the images go in gives the message back; no words go in with wha
   await box.fill('and now this');
   await send.click();
   await expect(said).toContainText('It has images of a message that did not go in');
-  await expect(said).toContainText('press Ctrl-C there once');
+  await expect(said).toContainText('press Ctrl-C there once while it is not at work, which clears that box (a second one right after ends Claude)');
   await expect(box).toHaveValue('and now this');
   await picture(page, 'left-390.png');
   // As it says, with the key the page has for it.

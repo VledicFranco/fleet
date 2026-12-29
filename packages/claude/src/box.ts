@@ -67,15 +67,12 @@ function linesOf(s: Drawn): { text: string[]; at: number; end: number } {
  * terminal may break one into two lines anywhere.
  */
 export function boxPictures(c: Pick<ScreenClass, 'box'>, s: Drawn): number[] {
-  const words = tightWords(c, s);
+  const words = boxText(c, s);
   return /^(?:\[Image#\d+\])+$/.test(words) ? words.match(/\d+/g)!.map(Number) : [];
 }
 
-/** How many pictures stand in it, beside words too. */
-export const picturesBeside = (c: Pick<ScreenClass, 'box'>, s: Drawn): number => tightWords(c, s).match(/\[Image#\d+\]/g)?.length ?? 0;
-
 /** What stands in the prompt box without its blanks, for a line may end anywhere; '' where none is drawn whole. */
-function tightWords(c: Pick<ScreenClass, 'box'>, s: Drawn): string {
+export function boxText(c: Pick<ScreenClass, 'box'>, s: Drawn): string {
   if (s.drawing || !c.box) return '';
   const { text, at, end } = linesOf(s);
   if (at < 0 || !MARK.test(text[at]!) || !TOP.test(text[at - 1] ?? '')) return '';
