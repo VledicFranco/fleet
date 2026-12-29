@@ -140,6 +140,35 @@ test('W-2 AC-3: Take over holds the browser at once and says who waits; keys and
   } finally { await p.close(); await answered(); stop(); }
 });
 
+test('what stands around the view hears whether the owner drives as the view shows it, and not as the fleet says it later: taken over, handed back, its page closed, its computer away, the view gone', async () => {
+  const { socket, stop } = socketOf(), held = { t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) }, there = { t: 'view.state', sessionId: 's1', open: true, url: 'https://example.com/', title: 'Orders', tabs: 1 };
+  let drives: boolean | null = null;
+  hub.set(HOLD, (body) => ({ held: body.on }));
+  const Around = () => { const s = useFleet().sessions.find((x) => x.id === 's1'); return s ? createElement(BrowserView, { session: s, onDrives: (d) => { drives = d; } }) : null; };
+  await socket.opens(fleetOf(session(BROWSING)));
+  const p = await draw(createElement(Around));
+  try {
+    await laidOut(p);
+    await act(async () => { views.frame(picture(1)); });
+    assert.equal(drives, false);
+    await takeOver(p);
+    assert.equal(drives, true, 'before the fleet has said so');
+    await socket.says(held);
+    await handBack(p);
+    assert.equal(drives, false, 'the fleet still says that they hold it');
+    await takeOver(p);
+    for (const ends of [{ ...there, open: false, url: null, title: null, tabs: 0 }, { t: 'view.error', sessionId: 's1', message: 'Its computer is not connected. The picture comes back when it is.' }]) {
+      await socket.says(ends);
+      assert.equal(drives, false, ends.t);
+      await socket.says(there);
+      await act(async () => { views.frame(picture(2)); });
+      assert.equal(drives, true, 'the picture is back, and so is the hold');
+    }
+    await p.close();
+    assert.equal(drives, false);
+  } finally { stop(); }
+});
+
 test('W-2 AC-3: a hold the hub refuses is taken back and said; one the fleet ended by itself shows as ended, and is not this view\'s to hand back after', async () => {
   const { socket, stop } = socketOf();
   hub.set(HOLD, () => { throw refusal('Lysica works in it under a rule of yours'); });

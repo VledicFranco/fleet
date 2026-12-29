@@ -19,6 +19,9 @@ export const useArriving = (what: string): string => (useMoved(what, true) ? ' a
 export function useMoved(now: string, arriving = false): boolean {
   const [settled, setSettled] = useState<string | null>(arriving ? null : now);
   useEffect(() => {
+    if (settled === now) return;
+    // What was there before is new as well, should it come back within the moment.
+    setSettled(null);
     const t = setTimeout(() => setSettled(now), STILL_MS);
     return () => clearTimeout(t);
   }, [now]);

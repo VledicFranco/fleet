@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { AnswerButton } from './widgets.tsx';
-import { SECOND_TAP_MS, useStill } from './moved.ts';
+import { SECOND_TAP_MS, useMoved, useStill } from './moved.ts';
 
 let taken: string[] = [];
 const ask = (id: string, answers: string, label = 'Approve') => createElement(AnswerButton, { key: id, answers, onClick: () => { taken.push(answers); }, 'data-testid': id, children: label });
@@ -46,6 +46,14 @@ test('it takes no tap for 450 ms after it came, and after it asks or says someth
   await wait(460);
   await p.show(list(ask('one', 'rm -rf build', 'Deny')));
   assert.equal(await takes(p), true, 'drawn again as it was, it stands');
+  await p.close();
+});
+
+test('what is shown in turns takes no tap for 450 ms after each change, also where what was there before is back within that moment', async () => {
+  const Turns = ({ now }: { now: string }) => createElement('p', { 'data-testid': 'turns' }, useMoved(now) ? 'moved' : 'stands'), turn = (now: string) => createElement(Turns, { now });
+  const p = await draw(turn('foot')), says: Array<string | null> = [p.text('turns')];
+  for (const [now, ms] of [['under', 100], ['foot', 440], ['foot', 20], ['under', 460]] as const) { await p.show(turn(now)); says.push(p.text('turns')); await wait(ms); says.push(p.text('turns')); }
+  assert.deepEqual(says, ['stands', 'moved', 'moved', 'moved', 'moved', 'moved', 'stands', 'moved', 'stands']);
   await p.close();
 });
 

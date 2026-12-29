@@ -9,7 +9,7 @@
 // A phone draws a desktop page about a quarter of its size: two fingers make the picture larger and move it in its place, and so
 // does a button in its corner; one finger stays the page's while the owner drives, and moves the larger picture while they
 // only look. The bar and the keys stay where they are.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionInfo, ViewFrame, ViewInput } from '@fleet/protocol';
 import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
@@ -21,12 +21,14 @@ import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, viewT
 /** How long the button shows what the owner asked for before the fleet has said so. */
 const WISH_MS = 5000;
 
-export function BrowserView({ session: s, onClose, wide, onWide }: {
+export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
   session: SessionInfo;
   /** Closes the view, where its place has a way to: that hands the browser back too. */
   onClose?: () => void;
   /** Beside a chat or a terminal: whether the picture has the larger share, and the button that changes it. */
   wide?: boolean; onWide?: (wide: boolean) => void;
+  /** Told before it is drawn whether the owner drives, as this view shows it: what stands around it follows that and no guess of its own. */
+  onDrives?: (drives: boolean) => void;
 }) {
   const fleet = useFleet();
   const lost = useLost() !== null;
@@ -84,6 +86,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
   }, [wish]);
   const phase = phaseOf({ ended: s.state === 'exited', online: node?.online ?? false, error, open: shown?.open ?? null, browsing: browsing !== null, picture, held: wish ?? real });
   const driving = phase === 'held';
+  useLayoutEffect(() => { onDrives?.(driving); return () => onDrives?.(false); }, [driving]);
   /** When the owner last moved in it, from this view: the hold ends by itself so long after. Null: it was taken elsewhere. */
   const moved = useRef<number | null>(null);
   const hold = async (on: boolean) => {

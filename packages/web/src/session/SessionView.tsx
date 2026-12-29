@@ -56,8 +56,9 @@ function Page({ s }: { s: SessionInfo }) {
   const uncover = () => { if (pane.over) flushSync(() => pane.show(false)); };
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
-  // The keys and the prompt box leave the screen's foot for the browser (browser/browser.css), and are there again as it goes by itself: a tap that was on its way to it sends and types nothing.
-  const footCame = useMoved(String(pane.over && !asks));
+  // The keys and the prompt box wait under the browser that stands in the place of the rest (browser/browser.css), but where the session asks and the owner only looks. They are at
+  // the screen's foot again as it goes, or a hold ends, by itself: a tap that was on its way to the picture sends nothing and presses no key, least of all the one that answers.
+  const [drives, setDrives] = useState(false), footUnder = pane.over && (!asks || drives), footCame = useMoved(String(footUnder));
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
   const openTerminal = () => { uncover(); flushSync(() => show('terminal')); toView.current?.focus(); }, goToTerminal = () => { if (chat) openTerminal(); else { uncover(); enterTerminal.current(); } };
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
@@ -77,7 +78,7 @@ function Page({ s }: { s: SessionInfo }) {
       <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} terminal={!chat && !pane.over} onTerminal={goToTerminal} />
       <FirstPrompt s={s} />
 
-      <div className={`session-main${asks ? ' asked' : ''}${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
+      <div className={`session-main${footUnder ? ' foot-under' : ''}${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
         <div className="session-term">
           {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
             : <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />}
@@ -88,7 +89,7 @@ function Page({ s }: { s: SessionInfo }) {
             </div>
           )}
         </div>
-        {pane.open && <BrowserView key={s.id} session={s} onClose={() => pane.show(false)} wide={pane.wide} onWide={pane.setWide} />}
+        {pane.open && <BrowserView key={s.id} session={s} onClose={() => pane.show(false)} wide={pane.wide} onWide={pane.setWide} onDrives={setDrives} />}
         <aside className="session-side">
           {answered && <LastAnswer s={s} />}
           <div className="card">
