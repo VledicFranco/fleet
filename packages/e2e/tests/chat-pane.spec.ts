@@ -388,7 +388,7 @@ test.describe('with a hub that has a voice', () => {
     await expect(choice).toHaveText(['Ship it', 'Show me the diff']);
     await expect(thread.getByTestId('lys-you').last().getByTestId('el-choice'), 'what the owner wrote offers nothing').toHaveCount(0);
     // A tap counts once the button stood a moment (UX.md rule 2). Once one did, she offers nothing while it is on its way.
-    await expect(async () => { if (await choice.count()) await choice.first().click({ timeout: 1000 }); await expect(thread.getByTestId('lys-you').last().locator('.lys-bubble')).toHaveText('Ship it', { timeout: 1000 }); }).toPass({ timeout: 30_000 });
+    await expect(async () => { if (await choice.count()) await choice.first().click({ timeout: 20_000 }); await expect(thread.getByTestId('lys-you').last().locator('.lys-bubble')).toHaveText('Ship it', { timeout: 1000 }); }).toPass(); // 20 s: it presses what stood still for two frames, seconds on a busy computer
     await expect(hers.last()).toContainText('Echo: Ship it');
     expect((await prompts()).at(-1), 'the words it showed, as the owner\'s').toEqual(['Ship it', 'human']);
     // Her older answer keeps its words; nothing in it is pressed any more.

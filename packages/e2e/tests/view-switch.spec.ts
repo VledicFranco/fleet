@@ -322,7 +322,7 @@ test('a page opened for what only its terminal can answer is on its terminal, al
   const card = page.getByTestId('needs-you').getByTestId('need-shop');
   await expect(card).toContainText('trust');
   await expect(card.getByTestId('need-open')).toBeEnabled();
-  await expect(async () => { await card.getByTestId('need-open').click({ timeout: 1000 }); await expect(page.getByTestId('view-switch')).toBeVisible({ timeout: 1000 }); }, 'a tap on what has just come does not count').toPass();
+  await expect(async () => { await card.getByTestId('need-open').click({ timeout: 20_000 }); await expect(page.getByTestId('view-switch')).toBeVisible({ timeout: 1000 }); }, 'a tap on what has just come does not count').toPass(); // 20 s: as in chat-pane.spec, two frames of a busy computer
   await expect(page.locator('.term-pane')).toBeVisible();
   await expect(view).toHaveCount(0);
   await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
