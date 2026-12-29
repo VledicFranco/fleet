@@ -65,7 +65,7 @@ test('keys typed at a terminal whose computer is away are said not to have arriv
   await expect(lost).toHaveText('');
   await page.getByTestId('terminal-frame').click();
   await page.keyboard.type('ab');
-  await expect(lost).toHaveText('Some keys did not arrive: node beta is offline');
+  await expect(lost).toHaveText('Some keys may not have arrived: node beta is offline');
   await expect(away).toHaveText('node disconnected');
   await picture(page, 'keys-did-not-arrive.png');
   await fleet.startNode('beta');

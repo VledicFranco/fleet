@@ -230,7 +230,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
 - **A terminal opens at its end**, where Claude writes and asks, and stays there as more comes and as its window changes, until
   the owner scrolls away from it. «Fit to window» measures what is in sight, so on a phone it makes lines a phone's width.
   Why a terminal is not there is said over it, to a screen reader too: once, however often it is found again. While there is nothing to say, that takes no room.
-  «Some keys did not arrive» is said there too, with why. It goes as the next keys arrive, or as the terminal is there anew and shows what did, but stays 5 s at the least: who types on has yet to read it.
+  «Some keys may not have arrived» is said there too, with why: a computer that went away or was slow to answer may have got them, so the owner looks before typing them again. It goes as the next keys arrive, or as the terminal is there anew and shows what did, but stays 5 s at the least: who types on has yet to read it.
   Where it leaves only a few lines, an offer of Claude Code's own whose top is out of sight is not told as a question: the session then looks at rest, and its terminal shows it.
   The keys under it stand in the order they are used: on a phone, from 360 px wide, what answers a question (Esc,
   Enter, ↑, ↓, 1, 2, 3) is in sight without scrolling the bar.

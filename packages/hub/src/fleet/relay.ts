@@ -107,10 +107,10 @@ export class TermRelay {
 
   private sendTo(b: BrowserConn, m: HubToBrowser): void { if (b.ws.readyState === 1) b.ws.send(JSON.stringify(m)); }
 
-  /** Keys that did not arrive are told, and that keys do again once some that were typed after them did: those before say nothing of it. */
+  /** Keys that may not have arrived are told, and that keys do again once some that were typed after them did: those before say nothing of it. */
   private input(b: BrowserConn, s: SessionInfo, data: string): void {
     const sent = this.host.type(s, data), missed = b.missed.get(s.id);
-    if (!typedKeys(data)) { sent.catch(() => undefined); return; } // what xterm sends by itself: nobody misses it
+    if (!typedKeys(data)) { sent.catch(() => undefined); return; } // what xterm sends by itself, the mouse with it: nobody misses it. Shift+F3 and Ctrl+F3 look the same
     sent.then(
       () => { if (missed && b.missed.get(s.id) === missed) { b.missed.delete(s.id); this.sendTo(b, { t: 'term.typed', sessionId: s.id }); } },
       (e) => { b.missed.set(s.id, Symbol()); this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message, keys: true }); },

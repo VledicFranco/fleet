@@ -12,7 +12,7 @@ import { WordsChannel } from './words.ts';
 export interface TermHandler {
   onSnapshot(s: TermSnapshot): void;
   onData(seq: number, data: string): void;
-  /** It is not there; or, of `keys`, what was typed did not arrive, until `onTyped`. */
+  /** It is not there; or, of `keys`, what was typed may not have arrived, until `onTyped`. */
   onError(message: string, keys?: boolean): void;
   onTyped(): void;
 }

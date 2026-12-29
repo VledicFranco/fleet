@@ -41,7 +41,7 @@ test('why a terminal is not there is told to a screen reader, once however often
 
 test('that keys did not arrive goes as the next do, or the terminal is there anew, and not before it can be read; why there is no terminal stays', async () => {
   const { hub, p, says, isThere, closes } = await opened(), arrive = () => hub.says({ t: 'term.typed', sessionId: 's' });
-  const shows = () => [p.text('terminal-error'), p.text('keys-error')], LOST = 'Some keys did not arrive: node offline';
+  const shows = () => [p.text('terminal-error'), p.text('keys-error')], LOST = 'Some keys may not have arrived: node offline';
   assert.deepEqual([p.props('keys-error').role, ...shows()], ['status', '', '']);
   await says('timed out');
   await says('node offline', { keys: true });

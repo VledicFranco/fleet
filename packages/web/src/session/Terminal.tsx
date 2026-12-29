@@ -34,7 +34,7 @@ function loginOn(term: Terminal): string | null {
 }
 const screenText = (term: Terminal): string => screenRows(term).join('\n').replace(/\n+$/, '');
 
-/** How long it is said at the least that keys did not arrive: the owner types on, and the next may arrive at once. */
+/** How long it is said at the least that keys may not have arrived: the owner types on, and the next may arrive at once. */
 const READ_MS = 5000;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -194,7 +194,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
       </div>
       {/* Both always there, for a screen reader tells what changes in one and not what comes with it; empty, they take no room. */}
       <div className={error ? 'error' : undefined} role="status" data-testid="terminal-error">{error}</div>
-      <div className={lost ? 'error' : undefined} role="status" data-testid="keys-error">{lost && `Some keys did not arrive: ${lost}`}</div>
+      <div className={lost ? 'error' : undefined} role="status" data-testid="keys-error">{lost && `Some keys may not have arrived: ${lost}`}</div>
       <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />
