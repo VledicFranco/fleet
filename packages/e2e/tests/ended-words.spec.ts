@@ -6,7 +6,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { TASKS_NOTE, type DecisionCard, type PluginState } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { lineStands, login, picture, turn } from '../src/ui.ts';
+import { lineStands, login, picture, turn, waitsForHistory } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -38,6 +38,7 @@ async function opens(browser: Browser, viewport: Size, { since, unread, address 
   let come = () => undefined as void;
   const late = new Promise<void>((r) => { come = r; });
   await page.routeWebSocket('**/ws', (ws) => { ws.connectToServer().onMessage((m) => { const x = JSON.parse(String(m)) as { t: string }; if (x.t !== 'event') ws.send(JSON.stringify(x.t === 'fleet' ? { ...x, events: newest } : x.t === 'plugins' && calendar ? { ...x, plugins: [calendar] } : x)); }); });
+  await waitsForHistory(page);
   await page.route('**/api/sessions/*/events*', async (r) => { await late; await r.fulfill({ json: { events: all } }); });
   await page.route('**/api/state', async (r) => { const a = await r.fetch(), { values } = await a.json() as { values: object }; await r.fulfill({ response: a, json: { values: { ...values, 'lysica.seen': unread === 2 ? 150 : 205 } } }); });
   await page.route('**/api/state/lysica.seen', (r) => r.fulfill({ json: { ok: true } }));

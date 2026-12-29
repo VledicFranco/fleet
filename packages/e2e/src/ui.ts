@@ -231,6 +231,15 @@ export const commandWrong = (page: Page, root: string, answers: string[]): Promi
   return bad;
 }, [root, ...answers]);
 
+/**
+ * For a test that holds back what a page asks of a session's history: the page gives that up after 15 s (packages/web, lysica/useHistory.ts) and says that it did not load,
+ * and on a busy computer what the test does meanwhile takes longer. This page waits for as long as the test does. Called before the page is opened.
+ */
+export const waitsForHistory = (page: Page) => page.addInitScript(() => {
+  const real = window.fetch;
+  window.fetch = (what, how) => real(what, /\/api\/sessions\/[^/]+\/events/.test(String(what)) ? { ...how, signal: null } : how);
+});
+
 /** Where the canvas's camera is, as the page draws it. */
 export const camera = (page: Page) => page.locator('.react-flow__viewport').getAttribute('style');
 /** Where the camera came to rest: the same place for five frames the browser drew (by the clock, a page that has not drawn yet would look at rest). */

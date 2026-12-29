@@ -3,7 +3,7 @@
 // screen, nor why words to her came back. Last, with a mouse: her line has the keys as she wakes (UX.md, rule 10).
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { login, picture, waitsForHistory } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -21,6 +21,7 @@ test.afterAll(async () => { await fleet?.stop(); });
 async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>, late?: Promise<void>, reducedMotion: 'reduce' | 'no-preference' = 'reduce'): Promise<Page> {
   const ctx = await browser.newContext({ reducedMotion, serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
+  if (late) await waitsForHistory(page);
   // Before the page is there: her conversation is beside the canvas from the first address on, and asks for its history at once.
   await page.route('**/api/sessions/*/events*', async (route) => {
     await late;
@@ -171,6 +172,7 @@ test('what she said while the hub was out of reach, there later than newer answe
     const page = await (await browser.newContext({ serviceWorkers: 'block', viewport })).newPage();
     let off = false, cut = () => undefined as void, tell = () => undefined as void, told = Promise.resolve();
     await page.routeWebSocket('**/ws', (ws) => { if (off) { void ws.close(); return; } ws.connectToServer(); cut = () => void ws.close({ code: 4000 }); });
+    await waitsForHistory(page);
     await page.route('**/api/sessions/*/events*', async (route) => { await told; await route.continue(); });
     await login(page, fleet);
     await page.goto(`${fleet.url}/#/lysica`);

@@ -24,7 +24,7 @@ real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-netwo
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; `turn`: the page hidden, or seen again; and `lineStands`: the line between the canvas and her line alone has not moved for half a second, and takes a tap).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; `turn`: the page hidden, or seen again; `waitsForHistory`: a page that waits for a history the test holds back, for as long as that takes; and `lineStands`: the line between the canvas and her line alone has not moved for half a second, and takes a tap).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
