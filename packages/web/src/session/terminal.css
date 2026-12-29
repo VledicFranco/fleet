@@ -21,14 +21,18 @@
 
 /* Its state and what it is stand in one line, or as many as they need. */
 .session-header .meta { margin-top: 0; row-gap: 6px; }
-/* What it takes has room from the start for as much as it can be (SessionView.tsx): last, where what is left of that room is seen by nobody; on a narrow page beside its state, whose line has room to spare as a longer folder goes under it. */
-.session-header .takes-room { display: inline-grid; order: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* What it takes has room from the start for as much as it can be (SessionView.tsx): last, where what is left of that room is seen by nobody. On a
+   narrow page it is beside its state, whose line has room to spare as a longer folder goes under it; beside a state of more words it stands in two
+   rows, no higher than that is, before it takes a line of its own. */
+.session-header .state-line { display: contents; }
+.session-header .takes-room { display: inline-grid; order: 1; align-items: center; font-variant-numeric: tabular-nums; }
 .takes-room > span, .takes-room::after { grid-area: 1 / 1; }
 .takes-room > span { display: inline-flex; align-items: center; gap: 5px; }
-.takes-room::after { content: '99.9 GB · 9999% CPU'; visibility: hidden; padding-left: 18px; }
+.takes-room::after { content: '99.9\a0 GB\a0 · 9999%\a0 CPU'; visibility: hidden; padding-left: 18px; }
+.takes-cpu { white-space: nowrap; }
 @media (max-width: 700px) {
-  .session-header .takes-room { order: -1; }
-  .session-header .meta > :first-child { order: -2; }
+  .session-header .state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; }
+  .session-header .takes-room { flex: 1 1 min-content; min-height: 14px; line-height: 1; }
 }
 /* What Claude was told last: two lines of it, all of it by a tap (LastAnswer.tsx). */
 button.last-prompt { display: block; width: 100%; min-height: var(--press); padding: 8px 0 0; border-width: 1px 0 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }

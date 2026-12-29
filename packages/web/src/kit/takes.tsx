@@ -18,7 +18,7 @@ export function SessionTakes({ id, short = false, className }: { id: string; sho
   if (!mem) return null;
   return (
     <span className={className} title={TAKES_ABOUT} data-testid="session-takes">
-      {!short && <Icon name="gauge" size={13} />}<span>{mem}{cpu && (short ? <> {cpu}<span className="sr"> CPU</span></> : ` · ${cpu} CPU`)}</span>
+      {!short && <Icon name="gauge" size={13} />}<span>{mem}{cpu && (short ? <> {cpu}<span className="sr"> CPU</span></> : <> · <span className="takes-cpu">{cpu} CPU</span></>)}</span>
     </span>
   );
 }

@@ -152,15 +152,17 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
         <div className="min0">
           {/* Its name is the panel's (app/App.tsx), in sight wherever this page is scrolled. */}
           <div className="meta">
-            <StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />
+            <span className="state-line">
+              <StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />
+              {/* Its room is there before it is known, and as wide as it gets: it comes and grows by itself, and moves nothing. */}
+              {s.state !== 'exited' && <span className="takes-room"><SessionTakes id={s.id} /></span>}
+            </span>
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
             {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it ${COPY_GOES}`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
             <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
-            {/* Its room is there before it is known, and as wide as it gets: it comes and grows by itself, and moves nothing. */}
-            {s.state !== 'exited' && <span className="takes-room"><SessionTakes id={s.id} /></span>}
             {s.permissionMode && s.permissionMode !== 'default' && <span data-testid="session-mode">{MODES.find((m) => m.value === s.permissionMode)?.label ?? s.permissionMode}</span>}
             {movedFrom !== null && <span data-testid="session-moved">moved from <b className="name">{movedFrom}</b></span>}
             {!under && chip}

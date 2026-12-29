@@ -86,39 +86,44 @@ test('O-12 AC-1: the map shows what a session takes, and so do the list, the com
   }
 });
 
-test('O-12 AC-1: as what a session takes is first known, and grows, nothing on its page moves for it, at any width and in wide letters', async ({ browser }) => {
+test('O-12 AC-1: as what a session takes is first known, and grows, nothing on its page moves for it, at any width, in wide letters and whatever its state; on a narrow page it stands beside that', async ({ browser }) => {
   test.setTimeout(180_000);
   let use: { memMb: number; cpuPct: number | null } | null = null;
-  const pages = await Promise.all(['/srv/shop', worker.cwd, `/srv/${'a-folder-of-a-folder/'.repeat(4)}shop`].map(async (folder) => {
+  const long = `/srv/${'a-folder-of-a-folder/'.repeat(4)}shop`, pages = await Promise.all(([['/srv/shop', {}], [worker.cwd, {}], [long, {}], [worker.cwd, { state: 'awaiting-permission' }], ['/srv/shop', { state: 'gate', gate: 'other' }]] as const).map(async ([folder, is]) => {
     const page = await (await browser.newContext({ viewport: { width: 600, height: 360 }, reducedMotion: 'reduce' })).newPage();
     await page.route('**/api/resources', async (r) => {
       const node = { memMb: 4000, totalMb: 64_000, cpuPct: 3, cores: 16, sessionsMb: 250, limitMb: null };
       await r.fulfill({ json: { nodes: use ? [{ nodeId: worker.nodeId, at: '2026-01-01T00:00:00Z', tookMs: 1, node, sessions: [{ sessionId: worker.id, procs: 4, ...use }] }] : [] } });
     });
-    await page.routeWebSocket(/\/ws$/, (ws) => { const hub = ws.connectToServer(); ws.onMessage((m) => hub.send(m)); hub.onMessage((m) => ws.send(typeof m === 'string' ? m.replaceAll(JSON.stringify(worker.cwd), JSON.stringify(folder)) : m)); });
+    await page.routeWebSocket(/\/ws$/, (ws) => { const hub = ws.connectToServer(); ws.onMessage((m) => hub.send(m)); hub.onMessage((m) => ws.send(typeof m === 'string' ? JSON.stringify(JSON.parse(m, (_, v) => (v?.id === worker.id ? { ...v, ...is, cwd: folder } : v))) : m)); });
     await login(page, fleet);
     await openSession(page, fleet, worker.id);
     await expect(page.locator('.session-header code').first()).toHaveText(folder);
     await page.addStyleTag({ content: '.wide * { letter-spacing: .09em !important; }' });
-    return { page, folder, stood: new Map<string, number[]>() };
+    return { page, state: 'state' in is ? is.state : 'idle', folder, stood: new Map<string, number[]>() };
   }));
   const sizes = [[320, 640], [360, 640], [375, 812], [390, 844], [412, 915], [430, 932], [600, 360], [640, 360], [667, 375], [700, 900], [701, 900], [740, 360], [768, 1024], [844, 390], [932, 430], [1024, 768], [1300, 900]] as const, moved: string[] = [];
   for (const [now, says] of [[null, null], [{ memMb: 250, cpuPct: null }, '250 MB'], [{ memMb: 250, cpuPct: 3 }, '250 MB · 3% CPU'], [{ memMb: 25_190, cpuPct: 1600 }, '24.6 GB · 1600% CPU']] as const) {
     use = now;
-    await Promise.all(pages.map(async ({ page, folder, stood }) => {
+    await Promise.all(pages.map(async ({ page, state, folder, stood }) => {
       const gauge = page.locator('.session-header').getByTestId('session-takes');
       if (says) await expect(gauge).toHaveText(says); else await expect(gauge).toHaveCount(0);
       for (const [width, height] of sizes) for (const letters of ['', 'wide']) {
         await page.setViewportSize({ width, height });
-        const at = `${width}x${height} ${letters} ${folder}`, tops = await page.evaluate(async (letters) => {
+        const at = `${width}x${height} ${letters} ${state} ${folder}`, tops = await page.evaluate(async (letters) => {
           document.body.className = letters;
           for (let frame = 0; frame < 4; frame++) await new Promise((r) => { requestAnimationFrame(r); }); // what the page draws anew for the size is there
           return ['.session-tools', '.session-main'].map((x) => Math.round(document.querySelector(x)!.getBoundingClientRect().top - document.querySelector('.session-header')!.getBoundingClientRect().top));
         }, letters);
         if (!stood.has(at)) stood.set(at, tops);
         else if (`${stood.get(at)}` !== `${tops}`) moved.push(`${says}, ${at}: ${stood.get(at)} is ${tops}`);
-        if (says) { const d = await drawnIn(gauge); if (d.lines !== 1 || d.past > 0.5 || d.hidden > 0.5) moved.push(`${says}, ${at}: cut`); }
-        if (!letters && folder === worker.cwd && [320, 390, 600, 1300].includes(width)) await picture(page, `header-${width}-${says?.replace(/\W+/g, '-') ?? 'none'}.png`);
+        if (says) {
+          const d = await drawnIn(gauge), beside = await gauge.evaluate((e) => { const g = e.getBoundingClientRect(), b = document.querySelector('.session-header [data-testid="state-badge"]')!.getBoundingClientRect(); return g.top >= b.top - 1 && g.bottom <= b.bottom + 1; });
+          if (d.lines > (width > 700 || state === 'idle' ? 1 : 2) || d.past > 0.5 || d.hidden > 0.5) moved.push(`${says}, ${at}: cut`);
+          // No room for both: beside «asks in its terminal», and on the smallest phone in wide letters beside «needs approval». There it has a line of its own from the start.
+          if (width <= 700 && state !== 'gate' && !(width === 320 && letters && state !== 'idle') && !beside) moved.push(`${says}, ${at}: under its state`);
+        }
+        if (!letters && state === 'idle' && folder === worker.cwd && [320, 390, 600, 1300].includes(width)) await picture(page, `header-${width}-${says?.replace(/\W+/g, '-') ?? 'none'}.png`);
       }
     }));
   }
