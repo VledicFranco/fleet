@@ -21,6 +21,15 @@
 
 /* Its state and what it is stand in one line, or as many as they need. */
 .session-header .meta { margin-top: 0; row-gap: 6px; }
+/* What it takes has room from the start for as much as it can be (SessionView.tsx): last, where what is left of that room is seen by nobody; on a narrow page beside its state, whose line has room to spare as a longer folder goes under it. */
+.session-header .takes-room { display: inline-grid; order: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.takes-room > span, .takes-room::after { grid-area: 1 / 1; }
+.takes-room > span { display: inline-flex; align-items: center; gap: 5px; }
+.takes-room::after { content: '99.9 GB · 9999% CPU'; visibility: hidden; padding-left: 18px; }
+@media (max-width: 700px) {
+  .session-header .takes-room { order: -1; }
+  .session-header .meta > :first-child { order: -2; }
+}
 /* What Claude was told last: two lines of it, all of it by a tap (LastAnswer.tsx). */
 button.last-prompt { display: block; width: 100%; min-height: var(--press); padding: 8px 0 0; border-width: 1px 0 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
 

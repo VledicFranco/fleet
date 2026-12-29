@@ -70,7 +70,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
     none passes a card; once the owner has moved one, a line may pass behind Lysica or behind a zone that stands in its way. They
     are neutral, for a colour here means a state. That they show only for what is looked at is as in [Nomad's
     topology](https://developer.hashicorp.com/nomad/docs/monitor/cluster-topology). From far there are none.
-- **What it takes.** A session's memory and CPU stand on the top line of its card, in its row and on its page; CPU is in %
+- **What it takes.** A session's memory and CPU stand on the top line of its card, in its row and on its page, where they have room from the start for as much as they can be: they come and grow by themselves, and move nothing there; CPU is in %
   of one core. On a card what the session asks takes that place: the owner acts on that first. A computer's zone says what
   its sessions take together (Lysica's own share too, which stands on her session's page), or how full it is where the
   owner set a limit, «no room» once that is reached (or sooner, while what just started, or a short check of Fleet's own, holds the rest) and «fix limit» where it cannot be read; the computers' page says why.
