@@ -1,4 +1,4 @@
-// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB) or the exact bytes of one,
+// HTTP plumbing the API shares: reading a JSON body (at most 1 MiB, Lysica's pictures and recordings 24 MiB, a picture for a session 15 MiB) or the exact bytes of one,
 // serving the built web UI's static files, and stopping the server without cutting a response being sent.
 import type http from 'node:http';
 import fs from 'node:fs';
@@ -11,6 +11,8 @@ const ALWAYS_FRESH = new Set(['index.html', 'sw.js', 'manifest.webmanifest']);
 
 export const MAX_BODY = 1 << 20;
 export const MAX_MEDIA_BODY = 24 << 20;
+/** One picture in base64 (PICTURE_MAX), and the JSON around it; a little more, so that one that is a little too large is told so. */
+export const MAX_PICTURE_BODY = 15 << 20;
 
 export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {

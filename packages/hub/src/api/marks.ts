@@ -11,15 +11,16 @@ import { keptMessages, type Hub, type KeptMessage as Kept } from '../fleet/index
 import type { FeatureState } from '../store/index.ts';
 import { refs } from './common.ts';
 import { firstOf, hashOf } from './once.ts';
+import { orOldNode } from './pictures.ts';
 import type { Ctx } from './router.ts';
 
 /** What a prompt's sender is told, with its status. */
 export interface Told { status: number; body: object }
 type Answer = RpcResults['session.submit'];
 /** `age`: how long ago it was first sent (ms), as its page says. From MARK_LATE_MS on it is only asked what became of it: one that never arrived does not go in from then on. */
-export interface Message { session: string; text: string; age: number }
+export interface Message { session: string; text: string; /** Those that go with it, by their ids (ADR-044). */ pictures?: string[]; age: number }
 /** As this hub is about it: when it was first sent, by its own clock. */
-interface Mine extends Pick<Message, 'session' | 'text'> { sentAt: number; late: boolean }
+interface Mine extends Pick<Message, 'session' | 'text' | 'pictures'> { sentAt: number; late: boolean }
 /** Judges and records a message as any prompt of the owner's, and hands it over by `type`. */
 export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
 
@@ -27,6 +28,8 @@ export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
 const HEARD_MS = 35_000;
 /** For this long after it started a computer may still be on its way back to it: it dials again every 10 s at the least (node link/hub-link.ts). */
 const REDIAL_MS = 20_000;
+/** How long a computer has for one with pictures: its turn, reading them, and its words (node session/typing.ts). */
+const PICTURED_MS = 50_000;
 const NOBODY_KNOWS = new HttpError(409, 'nobody can tell whether it arrived: look at the session before you send it again');
 const UNKNOWN: Told = { status: 409, body: { error: NOBODY_KNOWS.message, unknown: true } };
 const NEVER: Told = { status: 409, body: { error: 'It never arrived, and that is too long ago to send it now by itself' } };
@@ -80,10 +83,10 @@ export class Marks {
    * Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again.
    * Among what fails (O-4) it counts once, as what became of it is known, and until then as nothing: only a bug of the hub's counts each time.
    */
-  async once(given: unknown, { session, text, age }: Message, send: Send, countOnce: Ctx['countOnce']): Promise<Told> {
+  async once(given: unknown, { session, text, pictures, age }: Message, send: Send, countOnce: Ctx['countOnce']): Promise<Told> {
     const { data: mark } = MessageMark.safeParse(given);
     if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
-    const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = hashOf(text);
+    const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = hashOf(pictures ? JSON.stringify([text, ...pictures]) : text);
     const mine: Kept = { session, at: Date.now(), ...(hides ? { hides } : { words }), ...(age >= MARK_LATE_MS ? { became: this.marked(mark, NEVER) } : {}) };
     let first: Kept;
     try { first = firstOf(this.kept, mark, mine, MARK_KEPT_MS); } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
@@ -94,7 +97,7 @@ export class Marks {
       if (first === mine) ended(first.became.status);
       return first.became;
     }
-    const m: Mine = { session, text, sentAt: Math.min(mine.at - age, first.at), late: age >= MARK_LATE_MS };
+    const m: Mine = { session, text, pictures, sentAt: Math.min(mine.at - age, first.at), late: age >= MARK_LATE_MS };
     const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send))
       .then((t) => this.keep(mark, first, t, ended))
       .catch((e: unknown) => { if (!(e instanceof HttpError)) ended(500); throw e; })
@@ -127,6 +130,7 @@ export class Marks {
 
   /** `age` is read as this leaves, never before: a computer that is still redialling this hub is waited for first (fleet/nodes.ts rpc), and it judges by that which keys came since. */
   private give(mark: string, s: SessionInfo, m: Mine, words: { text?: string }): Promise<RpcResults['session.marked']> {
+    if (words.text !== undefined && m.pictures) return this.hub.rpc(s.nodeId, 'session.pictured', { sessionId: s.id, text: words.text, pictures: m.pictures, mark, get age() { return since(m.sentAt); } }, PICTURED_MS).catch(orOldNode);
     return this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, ...words, mark, get age() { return since(m.sentAt); } });
   }
 

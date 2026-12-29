@@ -15,6 +15,7 @@ import { countUnfilteredRead, eventsFor, guard, keptFrom, limitParam, mustSessio
 import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
 import { inPlaceOfWords, Marks, recorded, type Send, type Told } from './marks.ts';
+import { mustTakePictures, picturesOf } from './pictures.ts';
 import type { Ctx, Router } from './router.ts';
 import type { ShownQuestions } from './shown.ts';
 import { Starts } from './starts.ts';
@@ -215,7 +216,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     return r;
   }, () => ({ ok: true as const })), true);
   /** `given`: a message with a mark, and how it is typed (marks.ts). */
-  const prompt = async (c: Ctx, given?: { text: string; type: Parameters<Send>[0] }): Promise<Told> => {
+  const prompt = async (c: Ctx, given?: { text: string; pictures?: string[]; type: Parameters<Send>[0] }): Promise<Told> => {
     const since = Date.now(); // its sender's wait begins here, the hub's for a note on its way in included (`waitedMs`)
     await hub.telling.get(c.params[0]); // before anything is decided: who may prompt it is judged as it is afterwards
     const s = mustSession(hub, c.params[0]);
@@ -227,6 +228,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       return { status: 202, body: { suggestion: sug } };
     }
     mustTakePrompt(hub, s, c.actor, c.actor === 'supervisor' ? text : null);
+    if (given?.pictures) mustTakePictures(hub, s);
     if (c.actor === 'human') { hub.markHuman(s.id); tasks?.workers.ownerWrote(s.id); }
     return recorded(hub, c.actor, s, { text, hides: inPlaceOfWords(s), since }, () => (given ? given.type(s) : hub.prompts.submit(s, text, c.actor)));
   };
@@ -235,10 +237,14 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   // would type them each time, refuses it (400). The supervisor's have none: what she sends again is judged again.
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {
     if (c.body.mark !== undefined && c.actor !== 'human') throw new HttpError(403, 'only the owner gives a message its mark');
+    if (c.body.pictures !== undefined && c.actor !== 'human') throw new HttpError(403, 'only the owner sends images');
+    if (c.body.pictures !== undefined && (c.body.mark === undefined || c.body.words !== undefined)) throw new HttpError(400, 'a message with pictures has a mark, and its words are its caption');
     const marked = async () => {
-      const text = str(c.body.words, 'words'), age = c.body.age ?? 0;
+      // With pictures (ADR-044) its words are a `caption`, which can be left out, and never `words`: a hub from before pictures would send those alone.
+      const pictures = c.body.pictures === undefined ? undefined : picturesOf(c.body.pictures);
+      const text = pictures ? String(c.body.caption ?? '') : str(c.body.words, 'words'), age = c.body.age ?? 0;
       if (typeof age !== 'number' || !(age >= 0)) throw new HttpError(400, 'age is how long ago it was first sent, in ms');
-      return marks.once(c.body.mark, { session: c.params[0], text, age }, (type) => prompt(c, { text, type }), c.countOnce);
+      return marks.once(c.body.mark, { session: c.params[0], text, pictures, age }, (type) => prompt(c, { text, pictures, type }), c.countOnce);
     };
     const told = await (c.body.mark === undefined ? prompt(c) : marked());
     c.res.statusCode = told.status;

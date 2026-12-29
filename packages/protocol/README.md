@@ -49,7 +49,8 @@ when the two disagree, this package wins.
   - the one reader of a number in a process's environment (`src/env.ts`): `numberEnv`, with the rule it must keep (`NumberRule`);
   - the frame codec, keys, names, what a session waits for and how a prompt it took is read, below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
-    media store and the supervisor's studio tools share (ADR-005);
+    media store and the supervisor's studio tools share (ADR-005), and so do the page, the hub and the node for an image of the owner's;
+  - the owner's images for a session (`src/pictures.ts`, ADR-044): their bounds, what is said of one that cannot go, and how a prompt that has some is read (`withoutPictures`, `picturesText`);
   - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
   - the owner's week (`src/measure.ts`, H-12): `Looked` and `LookReport` as a page sends them, `MeasuredWeek` and `Measured` as the hub answers;
   - what fails, in numbers (`src/observe.ts`, O-4): `Counted` and its `CountedDay` as the hub keeps and answers them, and what counts as a name (`countedName`: its form, and of a computer's failures the ones Fleet has);

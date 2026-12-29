@@ -32,6 +32,7 @@ import { releaseRoutes } from './release.ts';
 import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
 import { ruleRoutes } from './rules.ts';
+import { pictureRoutes } from './pictures.ts';
 import { sessionRoutes } from './sessions.ts';
 import { ShownQuestions } from './shown.ts';
 import { startAgainRoute } from './start-again.ts';
@@ -84,7 +85,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const connections = new Connections([plugins.host ?? without('plugins-off'), browserAccounts], domains);
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
-    { name: 'sessions', routes: (r) => { sessionRoutes(r, hub, shown, tasks, vault); startAgainRoute(r, hub, tasks); viewRoutes(r, hub); }, start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
+    { name: 'sessions', routes: (r) => { sessionRoutes(r, hub, shown, tasks, vault); startAgainRoute(r, hub, tasks); viewRoutes(r, hub); pictureRoutes(r, hub); }, start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
     { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },

@@ -11,7 +11,7 @@ import type { Hub } from '../fleet/index.ts';
 import type { SessionGrants } from '../vault/index.ts';
 import type { Feature } from './feature.ts';
 import { routerOf } from './features.ts';
-import { countResponses, MAX_BODY, MAX_MEDIA_BODY, readJson, serveStatic } from './http.ts';
+import { countResponses, MAX_BODY, MAX_MEDIA_BODY, MAX_PICTURE_BODY, readJson, serveStatic } from './http.ts';
 import type { Ctx, VaultSession } from './router.ts';
 
 export interface ServerOptions {
@@ -23,6 +23,9 @@ export interface ServerOptions {
   /** Who checks a session's vault token; null: the vault is not open. */
   grants?: Pick<SessionGrants, 'check'> | null;
 }
+
+/** A picture of the owner's on its way to a session (pictures.ts). */
+const FOR_A_SESSION = /^\/api\/sessions\/[^/]+\/pictures$/;
 
 /** The bearer token a request carries, or '' (a session's vault token is one). */
 const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
@@ -57,7 +60,8 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       if (refused) return json(403, { error: refused, refused: true });
       // Lysica's routes carry pictures and recordings; everything else stays at 1 MiB. A large body is read only for a
       // caller with a credential, so nobody else can make the hub buffer 24 MiB.
-      const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : MAX_BODY;
+      // A picture for a session is read whole for the owner alone (ADR-044): for anybody else its route has a refusal, and no more room than any.
+      const limit = url.pathname.startsWith('/api/lysica/') ? MAX_MEDIA_BODY : FOR_A_SESSION.test(url.pathname) && auth.actor(req) === 'human' ? MAX_PICTURE_BODY : MAX_BODY;
       if (limit > MAX_BODY && !auth.actor(req)) return json(401, { error: 'not logged in' });
       const hit = router.match(req.method ?? '', url.pathname);
       const signed = hit?.route.credential === 'signature'; // its route reads the exact bytes itself
