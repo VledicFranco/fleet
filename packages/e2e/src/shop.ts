@@ -7,10 +7,15 @@ import { Fleet } from './harness.ts';
 
 export interface Shop { fleet: Fleet; s: SessionInfo; stop(): Promise<void> }
 
-export async function openShop(): Promise<Shop> {
+/** The page a session's browser is sent to. */
+export async function openSite(): Promise<{ at: string; close(): void }> {
   const site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>The shop</title><body style="background:#1478dc"><h1>Open today</h1>'); });
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
-  const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`, close = () => { site.close(); site.closeAllConnections(); };
+  return { at: `http://127.0.0.1:${(site.address() as AddressInfo).port}/`, close: () => { site.close(); site.closeAllConnections(); } };
+}
+
+export async function openShop(): Promise<Shop> {
+  const { at, close } = await openSite();
   let fleet: Fleet | undefined;
   try {
     fleet = await Fleet.start({ nodes: ['alpha'] });

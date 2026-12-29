@@ -7,6 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { named, sessionName, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
 import { BrowserView } from './BrowserView.tsx';
+import { hasTheKeys } from './spent.ts';
 import { browsingOf, chipOf, wentWords } from './words.ts';
 
 /** The session whose browser the owner asked to see, from the map, until its page has opened it. */
@@ -87,7 +88,7 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
     return () => { clearTimeout(t); for (const act of ACTS) window.removeEventListener(act, done, true); };
   }, [left]);
   // Read as it is drawn: what has the keys is gone from the page before any effect runs.
-  const had = !live && !!document.activeElement?.closest('.bv, .view-browser, .bv-chip'), owed = useRef(false);
+  const had = !live && hasTheKeys(), owed = useRef(false);
   useLayoutEffect(() => {
     const none = () => (document.activeElement ?? document.body) === document.body;
     if (had) owed.current = true;

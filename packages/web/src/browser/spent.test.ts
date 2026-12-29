@@ -1,0 +1,84 @@
+// Whose the keys are once a browser that the owner drove went, or their hold of it ended by itself (spent.ts). In a real browser, on Lysica's own terminal: packages/e2e/tests/keys.spec.ts.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import { ui, views } from '../data/index.ts';
+import { answered, draw, happens, hub, newPage, wait } from '../page.testkit.ts';
+import { BROWSING, fleetOf, handBack, HOLD, laidOut, Page, picture, session, socketOf, takeOver } from './view.testkit.ts';
+
+beforeEach(newPage);
+
+const at = (where: string) => ({ closest: (what: string) => (what === where ? {} : null) });
+/** A key or a press as the page hears of it before anything on it does, and whether it goes on from there. */
+async function goesOn(what: string, more: object = {}): Promise<boolean> {
+  let stopped = false;
+  await happens(what, { type: what, key: 'n', detail: 1, ...more, stopImmediatePropagation: () => { stopped = true; }, preventDefault: () => undefined });
+  return !stopped;
+}
+
+test('what the owner types on for a site as its browser goes, or their hold ends by itself, is nobody\'s: no key does anything until they press something themselves, later than what was on its way, or the key that leaves; the first says so', async () => {
+  const held = { browsing: { site: 'example.com', held: true } }, NOWHERE = 'What you typed went nowhere', titles = () => ui.get().toasts.map((t) => t.title);
+  for (const [ends, on] of [[{}, 'view-stage'], [BROWSING, 'view-stage'], [{ state: 'exited' }, 'view-hand-back']] as const) {
+    const { socket, stop } = socketOf();
+    await socket.opens(fleetOf(session(held)));
+    const p = await draw(createElement(Page));
+    try {
+      await laidOut(p);
+      await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+      await act(async () => { views.frame(picture(1)); });
+      await p.focus(on);
+      assert.equal(await goesOn('keydown'), true, 'the picture has it');
+      await socket.says({ t: 'session', session: session(ends) });
+      assert.deepEqual(titles(), [], 'nothing to say before they type on');
+      for (const key of ['h', 'Tab', 'Enter', 'Escape']) assert.deepEqual([await goesOn('keydown', { key }), await goesOn('keyup', { key })], [false, false], key);
+      assert.deepEqual(titles(), [NOWHERE], 'once');
+      // A press that was on its way to the picture says nothing of the keys, nor does the click of a finger that went down before; what stood takes it, and it leads into no terminal.
+      for (const press of ['click', 'pointerdown', 'mousedown', 'click']) assert.deepEqual([await goesOn(press, { target: at('.pill') }), await goesOn(press, { target: at('.term-wrap') })], [true, false], press);
+      assert.equal(await goesOn('keydown'), false);
+      await wait(500);
+      assert.equal(await goesOn('click', { target: at('.term-wrap') }), false, 'the finger that went down on its way is lifted late');
+      assert.deepEqual([await goesOn('keydown'), await goesOn('pointerdown'), await goesOn('click'), await goesOn('keydown')], [false, true, true, true], JSON.stringify(ends));
+      assert.deepEqual(titles(), [], 'and nothing false stands there');
+    } finally { await p.close(); await answered(); stop(); }
+  }
+});
+
+test('they had it from the moment they took it, whatever the fleet has said of that by then', async () => {
+  const { socket, stop } = socketOf();
+  hub.set(HOLD, (body) => ({ held: body.on }));
+  await socket.opens(fleetOf(session(BROWSING)));
+  const p = await draw(createElement(Page));
+  try {
+    await laidOut(p);
+    await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+    await act(async () => { views.frame(picture(1)); });
+    await takeOver(p);
+    await p.focus('view-stage');
+    await socket.says({ t: 'session', session: session() });
+    assert.equal(await goesOn('keydown'), false);
+    await wait(500);
+    await happens('pointerdown', { type: 'pointerdown' });
+  } finally { await p.close(); await answered(); stop(); }
+});
+
+test('the keys stay the owner\'s where they handed the browser back themselves, or had the keys elsewhere as it went; and are theirs again by F6, or by a press of what reads a page aloud', async () => {
+  const held = { browsing: { site: 'example.com', held: true } };
+  for (const [how, does] of [['handed back', true], ['the keys were elsewhere', true], ['F6', false], ['read aloud', false]] as const) {
+    const { socket, stop } = socketOf();
+    hub.set(HOLD, (body) => ({ held: body.on }));
+    await socket.opens(fleetOf(session(held)));
+    const p = await draw(createElement(Page));
+    try {
+      await laidOut(p);
+      await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+      await act(async () => { views.frame(picture(1)); });
+      await p.focus(how === 'the keys were elsewhere' ? null : 'view-stage');
+      if (how === 'handed back') await handBack(p);
+      await socket.says({ t: 'session', session: session(BROWSING) });
+      assert.equal(await goesOn('keydown'), does, how);
+      if (how === 'F6') assert.deepEqual([await goesOn('keydown', { key: 'F6', repeat: true }), await goesOn('keydown', { key: 'F6' })], [false, true]);
+      if (how === 'read aloud') assert.equal(await goesOn('click', { detail: 0 }), true);
+      assert.equal(await goesOn('keydown'), true, how);
+    } finally { await p.close(); await answered(); stop(); }
+  }
+});

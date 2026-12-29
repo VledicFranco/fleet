@@ -77,7 +77,12 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
     term.unicode.activeVersion = '11';
     term.open(host);
     if (term.textarea) term.textarea.tabIndex = -1;
+    // A key held down since before the terminal had the keys repeats nothing in it: the Enter that led here, or what was meant for a browser that went.
+    let began = '';
+    term.textarea?.addEventListener('focus', () => { began = ''; });
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && !e.repeat) began = e.code;
+      if (e.repeat && e.code !== began) { e.preventDefault(); return false; }
       if (e.key !== 'F6') return true;
       if (e.type === 'keydown') { e.preventDefault(); frameRef.current?.focus(); }
       return false;
@@ -196,7 +201,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
       <div className={error ? 'error' : undefined} role="status" data-testid="terminal-error">{error}</div>
       <div className={lost ? 'error' : undefined} role="status" data-testid="keys-error">{lost && `Some keys may not have arrived: ${lost}`}</div>
       <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
-        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); if (!e.repeat) enter(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />
       </div>
     </div>

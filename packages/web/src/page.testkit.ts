@@ -102,8 +102,8 @@ class Node {
   contains(n: Node | null): boolean { return this.all().includes(n!); }
   /** By their names alone, as fields are looked for: `input, textarea`; or by a name and its types, as switches are: `input:is([type="checkbox"], …)`. */
   matches(what = '') { const [names, types] = what.split(':is('); return names.toUpperCase().split(', ').includes(this.nodeName) && (!types || types.includes(`[type="${this.attributes.type}"]`)); }
-  /** By one class, `.a`, or by names alone. */
-  closest(what = ''): Node | null { return (what.startsWith('.') ? (this.attributes.class ?? '').split(' ').includes(what.slice(1)) : this.matches(what)) ? this : this.parentElement?.closest(what) ?? null; }
+  /** By one class or another, `.a, .b`, or by names alone. */
+  closest(what = ''): Node | null { return (what.startsWith('.') ? what.split(', ').some((one) => (this.attributes.class ?? '').split(' ').includes(one.slice(1))) : this.matches(what)) ? this : this.parentElement?.closest(what) ?? null; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v: string) { this.childNodes = []; this.words = v; }
   /** A <select>'s: React picks among them by their value. */

@@ -15,6 +15,7 @@ import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
 import { AnswerButton, freshKey, Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
 import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
+import { hasTheKeys, keysAreNobodys } from './spent.ts';
 import { useInSight, useView } from './useView.ts';
 import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, viewTarget } from './words.ts';
 
@@ -84,9 +85,13 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
     const t = setTimeout(() => setWish(null), WISH_MS);
     return () => clearTimeout(t);
   }, [wish]);
-  const phase = phaseOf({ ended: s.state === 'exited', online: node?.online ?? false, error, open: shown?.open ?? null, browsing: browsing !== null, picture, held: wish ?? real });
+  const phase = phaseOf({ ended: s.state === 'exited', online: node?.online ?? false, error, open: shown?.open ?? null, browsing: browsing !== null, picture, held: browsing !== null && (wish ?? real) });
   const driving = phase === 'held';
   useLayoutEffect(() => { onDrives?.(driving); return () => onDrives?.(false); }, [driving]);
+  // Theirs until now as this view said it, the fleet's word on it still on its way or not, and not handed back by them: what they type on is meant for its page.
+  // Read as it is drawn, for the line under the picture goes with the hold.
+  const drove = useRef(false), typesOn = drove.current && !driving && wish !== false && hasTheKeys();
+  useLayoutEffect(() => { if (typesOn) keysAreNobodys(); drove.current = driving; });
   /** When the owner last moved in it, from this view: the hold ends by itself so long after. Null: it was taken elsewhere. */
   const moved = useRef<number | null>(null);
   const hold = async (on: boolean) => {
@@ -215,8 +220,8 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
       <div ref={stage} className="bv-stage" style={{ '--bv-shape': String(shape) } as React.CSSProperties} tabIndex={driving ? 0 : -1} role="group"
         aria-label={driving ? `${name}'s page: every key goes to it, ${LEAVE} leaves it` : `${name}'s page, as it is now`} data-testid="view-stage"
         onKeyDown={(e) => {
-          if (!driving) return;
           if (e.key === LEAVE) { e.preventDefault(); acts.current?.querySelector<HTMLElement>('.bv-hold')?.focus(); return; }
+          if (!driving) return;
           e.stopPropagation(); // no key of the page's own fires meanwhile (UX rule 7)
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return; // the paste itself brings the text
           const key = keyOf(e.nativeEvent);
