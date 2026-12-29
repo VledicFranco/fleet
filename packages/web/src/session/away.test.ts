@@ -48,8 +48,8 @@ const row = (p: Drawn) => p.down('chat-steps') - p.down('chat') - box(p).scrollT
 const opens = async (p: Drawn) => { await p.fire('chat', 'onClick', { target: (p.node('chat-steps') as { children: unknown[] }).children[0] }); await p.lay('chat-steps', { clientHeight: 400 }); };
 /** At its end, with that row in sight. */
 const withRow = async (): Promise<Drawn> => { const p = await open(ROW, 300); await p.lay('chat-steps', { clientHeight: 20 }); await goes(p, end(p)); return p; };
-/** Its first line is in sight. */
-const atFirst = (p: Drawn, words: string) => { const y = stands(p, words); return y >= 0 && y < 100; };
+/** They are at its first line: it stands at the top of the view, under the line that says when. */
+const atFirst = (p: Drawn, words: string) => { const y = stands(p, words); return y >= 0 && y < 60; };
 
 /** Each way to look away, and to come back. */
 const WAYS: Record<string, { hears: boolean; leaves(p: Drawn): Promise<void>; returns(p: Drawn): Promise<void> }> = {
@@ -293,6 +293,31 @@ test('a row they open while the link is cut, or before the hub was heard again, 
   }
 });
 
+test('a scroll the browser tells of that is none of theirs, once they touched the conversation before all is here again, takes nobody from its end: they are at the first line of what was finished meanwhile', async () => {
+  // As the hub is heard again an answer is drawn, and only then what else came; the page puts the scroll back there, or a line comes in above, and the browser tells of that a frame later.
+  for (const early of [false, true]) {
+    const p = await open(), above = event(1.5, 'hook.MessageDisplay', { id: 'early', at: minute(1.5), text: 'I look.' });
+    await goes(p, end(p));
+    await WAYS['with the link cut'].leaves(p);
+    await p.fire('chat', 'onPointerDown');
+    await p.fire('chat', 'onClick', { target: box(p).all().find((n) => n.textContent === 'line 11') });
+    await happened(ends(40, DONE), false);
+    if (early) await happened(above, false);
+    let comes = (): void => undefined;
+    hub.set('/api/sessions/s/events', () => new Promise((done) => { comes = () => done({ events: [...log] }); }));
+    await wait(1100);
+    await socket.opens(fleet(BUSY, early ? [above, ends(40, DONE)] : [ends(40, DONE)]));
+    await pong();
+    assert.ok(stands(p, 'it begins') > 0, 'it is drawn');
+    await scrolled(p);
+    await act(async () => comes());
+    await answered();
+    assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null], early ? 'more above' : 'below alone');
+    await p.close();
+    renew();
+  }
+});
+
 test('a glance away in which nothing came moves nobody, also who stands a little over the end; what comes after it is followed', async () => {
   for (const [way, { leaves, returns }] of Object.entries(WAYS)) for (const over of [0, 60]) {
     const p = await open(FIRST, 300), top = end(p) - over;
@@ -316,6 +341,21 @@ test('the link is cut, and they open a row and go on to a little over the end: b
   await goes(p, top);
   await cut.returns(p);
   assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null]);
+  await p.close();
+});
+
+test('the link is cut, and they open a row, go on to the end and close it, which takes the view along: they are at the end, and come back to the first line of what was finished meanwhile', async () => {
+  const cut = WAYS['with the link cut'], p = await withRow();
+  await cut.leaves(p);
+  await opens(p);
+  await goes(p, end(p));
+  await p.fire('chat', 'onClick', { target: (p.node('chat-steps') as { children: unknown[] }).children[0] });
+  await p.lay('chat-steps', { clientHeight: 20 });
+  await scrolled(p);
+  assert.equal(box(p).scrollTop, end(p));
+  await happened(ends(40, DONE), false);
+  await cut.returns(p);
+  assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null]);
   await p.close();
 });
 

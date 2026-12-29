@@ -342,7 +342,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
       if (!live.current.drawn || (away.current && !away.current.hand)) return;
-      if (away.current) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
+      // One that leaves them at the line they were at takes nobody from the end: the page put the scroll back, and is told of it a frame later, with what came already under the view.
+      if (away.current && (end || Math.abs(b.scrollTop - away.current.top - movedBy(away.current.lines)) > 1)) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
       if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
       strayed();
       // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
