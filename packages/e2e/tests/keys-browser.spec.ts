@@ -108,6 +108,36 @@ test('a hold that is refused was never the owner\'s: the keys go on from its but
   site.close();
 });
 
+test('a hold that goes on once Lysica\'s computer is back after a moment out of reach has its keys again: they go on to the site from the picture, without a click', async ({ page }) => {
+  const site = await openSite(), view = page.getByTestId('browser-view'), typed: string[] = [];
+  let say!: (online: boolean) => void;
+  const node = (await fleet.state()).nodes[0]!;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    say = (online) => ws.send(JSON.stringify({ t: 'node', node: { ...node, online } }));
+    ws.onMessage((m) => { const said = JSON.parse(String(m)) as { t: string; ev?: { k: string; down?: boolean; key?: string } }; if (said.t === 'view.input' && said.ev?.k === 'key' && said.ev.down) typed.push(said.ev.key!); hub.send(m); });
+    hub.onMessage((m) => ws.send(m));
+  });
+  await watched(page, site.at, async () => { await page.goto(`${fleet.url}/#/session/${her}`); await page.getByTestId('browser-chip').click(); });
+  await page.getByTestId('view-take-over').click();
+  await expect(view).toHaveAttribute('data-phase', 'held');
+  await page.getByTestId('view-stage').focus();
+  await page.keyboard.type('my ');
+  say(false);
+  await expect(view).toHaveAttribute('data-phase', 'away');
+  await page.keyboard.type('hun');
+  await expect(nowhere(page)).toHaveCount(1);
+  say(true);
+  await expect(view).toHaveAttribute('data-phase', 'held');
+  await expect(nowhere(page), 'nothing false stands there').toHaveCount(0);
+  await page.keyboard.type('ter');
+  expect(typed.join('')).toBe('my ter');
+  await expect(page.getByTestId('view-stage')).toBeFocused();
+  await page.getByTestId('view-hand-back').click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  site.close();
+});
+
 test('what is typed on for a site is nobody\'s too where the page hears in one word that the hub is there again and Lysica\'s computer is not, with her browser driven over the canvas', async ({ page }) => {
   const site = await openSite(), view = page.getByTestId('browser-view'), posts: string[] = [];
   page.on('request', (q) => { if (/hunter/.test(q.postData() ?? '')) posts.push(q.url()); });

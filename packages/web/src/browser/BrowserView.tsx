@@ -16,7 +16,7 @@ import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
 import { AnswerButton, freshKey, Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
 import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
-import { hasTheKeys, keysAreNobodys, typesInto } from './spent.ts';
+import { hasTheKeys, keysAreItsAgain, keysAreNobodys, typesInto } from './spent.ts';
 import { useInSight, useView } from './useView.ts';
 import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, startsWhen, viewTarget } from './words.ts';
 
@@ -92,7 +92,7 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
   // Theirs until now as this view said it, the fleet's word on it still on its way or not, and not handed back by them: what they type on is meant for its page.
   // Read as it is drawn, for the line under the picture goes with the hold.
   const drove = useRef(false), typesOn = drove.current && !driving && wish !== false && hasTheKeys();
-  useLayoutEffect(() => { if (typesOn) keysAreNobodys(); drove.current = driving; });
+  useLayoutEffect(() => { if (typesOn) keysAreNobodys(); else if (driving && !drove.current) keysAreItsAgain(); drove.current = driving; });
   /** When the owner last moved in it, from this view: the hold ends by itself so long after. Null: it was taken elsewhere. */
   const moved = useRef<number | null>(null);
   const hold = async (on: boolean) => {

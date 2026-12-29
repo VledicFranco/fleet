@@ -27,6 +27,9 @@ export function useGoesDriven(at: string | null, whose: string | undefined): voi
 const SAID = 'keys are nobody\'s';
 let over = (): void => undefined;
 
+/** They drive it, as its view says again, for the hold went on while its computer was out of reach: keys that are still in the view count as they did before. */
+export const keysAreItsAgain = (): void => { if (hasTheKeys()) over(); };
+
 export function keysAreNobodys(): void {
   over();
   const from = Date.now(), none = (e: Event) => { e.stopImmediatePropagation(); e.preventDefault(); };
@@ -34,7 +37,7 @@ export function keysAreNobodys(): void {
     // Kept from the browser too, which would take the keys to a line of its own.
     if (e.type === 'keydown' && e.key === LEAVE && !e.repeat) { e.preventDefault(); over(); return; }
     none(e);
-    if (e.type === 'keydown' && !ui.get().toasts.some((t) => t.key === SAID)) ui.toast('warn', 'What you typed went nowhere', `It was meant for a browser that you did not drive any more. Tap or click anything, or press ${LEAVE}, and your keys count again.`, SAID);
+    if (e.type === 'keydown' && !ui.get().toasts.some((t) => t.key === SAID)) ui.toast('warn', 'What you typed went nowhere', `It was meant for a browser that you were driving. Tap or click anything, or press ${LEAVE}, and your keys count again.`, SAID);
   };
   /** The last press began before it went or right after (kit/moved.ts): it was on its way to the picture, and says nothing of whose the keys are. Nor does it lead into the terminal or a field that is there now. */
   let late = true;

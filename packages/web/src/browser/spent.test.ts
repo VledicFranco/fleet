@@ -6,7 +6,7 @@ import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { answered, draw, happens, hub, newPage, refusal, wait } from '../page.testkit.ts';
 import { HerBrowserView, useGoesDriven } from './index.ts';
-import { BROWSING, fleetOf, handBack, HOLD, laidOut, Page, picture, session, socketOf, takeOver } from './view.testkit.ts';
+import { BROWSING, fleetOf, handBack, HOLD, key, laidOut, Page, picture, session, socketOf, takeOver } from './view.testkit.ts';
 
 beforeEach(newPage);
 
@@ -90,6 +90,37 @@ test('the keys stay the owner\'s where they handed the browser back themselves, 
       if (how === 'F6') assert.deepEqual([await goesOn('keydown', { key: 'F6', repeat: true }), await goesOn('keydown', { key: 'F6' }), kept], [false, true, true], 'and the browser takes the keys nowhere with it');
       if (how === 'read aloud') assert.equal(await goesOn('click', { detail: 0 }), true);
       assert.equal(await goesOn('keydown'), true, how);
+    } finally { await p.close(); await answered(); stop(); }
+  }
+});
+
+test('their hold goes on once its computer is back after a moment, or its page can be watched again: with the keys still in the view they are its page\'s again, whatever was typed meanwhile; where they are not in it any more they wait for a press', async () => {
+  const held = { browsing: { site: 'example.com', held: true } }, fleet = (online: boolean) => ({ t: 'fleet', ...fleetOf(session(held), online), accounts: [], events: [], suggestions: [] });
+  const looks = { t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 };
+  for (const [how, goes, back, types, stays] of [
+    ['its computer is away', fleet(false), fleet(true), false, true],
+    ['typed right through it', fleet(false), fleet(true), true, true],
+    ['its page cannot be watched', { t: 'view.error', sessionId: 's1', message: 'The page did not answer.' }, looks, true, true],
+    ['the line they typed in went', fleet(false), fleet(true), true, false],
+  ] as const) {
+    const { socket, inputs, stop } = socketOf();
+    await socket.opens(fleetOf(session(held)));
+    const p = await draw(createElement(Page));
+    try {
+      await laidOut(p);
+      await socket.says(looks);
+      await act(async () => { views.frame(picture(1)); });
+      await p.focus('view-stage');
+      await socket.says(goes);
+      assert.equal(p.text('view-driving'), null, how);
+      if (types) assert.deepEqual([await goesOn('keydown'), titles()], [false, [NOWHERE]], how);
+      if (!stays) await p.focus(null);
+      await socket.says(back);
+      assert.notEqual(p.text('view-driving'), null, how);
+      assert.deepEqual([await goesOn('keydown', { key: 'a' }), titles()], [stays, stays ? [] : [NOWHERE]], how);
+      if (stays) { await p.fire('view-stage', 'onKeyDown', key('a')); assert.deepEqual(inputs().at(-1), { k: 'key', down: true, key: 'a' }, how); }
+      await wait(500);
+      await happens('pointerdown', { type: 'pointerdown' });
     } finally { await p.close(); await answered(); stop(); }
   }
 });
