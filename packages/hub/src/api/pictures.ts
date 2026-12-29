@@ -9,7 +9,7 @@ import type { Hub } from '../fleet/index.ts';
 import { mustSession, refs, str } from './common.ts';
 import type { Router } from './router.ts';
 
-/** How often its computer may get no further with a picture before it is given up. */
+/** How often its computer may get no whole piece further with a picture, in all, before it is given up. */
 const STUCK = 3;
 
 /** Refuses a session that takes no pictures: one that is no worker's, or whose computer runs a Fleet from before them. */
@@ -39,8 +39,9 @@ export function pictureRoutes(r: Router, hub: Hub): void {
     for (let from = 0, stuck = 0; ;) {
       const r = await hub.rpc(s.nodeId, 'session.picture', { sessionId: s.id, id, size: bytes.length, from, data: bytes.subarray(from, from + PICTURE_PIECE).toString('base64') }).catch(orOldNode);
       if (r.done) return;
-      stuck = r.got > from ? 0 : stuck + 1; // it goes on from where the computer has got to: an answer that was lost, or a try before this one, costs nothing twice
-      if (stuck > STUCK) throw new HttpError(502, 'its computer did not take the image: try again');
+      // It goes on from where the computer has got to: an answer that was lost, or a try before this one, costs nothing twice. Counted in all, so that this ends whatever a computer says.
+      if (!(r.got > from && r.got >= Math.min(from + PICTURE_PIECE, bytes.length))) stuck++;
+      if (stuck > STUCK || !Number.isInteger(r.got) || r.got < 0 || r.got > bytes.length) throw new HttpError(502, 'its computer did not take the image: try again');
       from = r.got;
     }
   };

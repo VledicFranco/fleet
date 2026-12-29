@@ -35,9 +35,9 @@ test('nobody but the owner sends one or a message with one: not the supervisor, 
       assert.equal((await send(png(), as)).status, status);
       assert.equal((await post('prompt', IT, as)).status, status);
       assert.equal((await post('prompt', { text: 'look', pictures: [ID] }, as)).status, status, 'without a mark');
-      // Nor is a body as large as a picture's read for them: the server says so, or cuts them off.
+      // Nor is a body as large as a picture's read for them: it is refused as too large for anybody, or cut off, before its route says who may.
       const large = await send(png(2 << 20), as).catch(() => ({ status: 0 }));
-      assert.ok([0, 401, 403, 413].includes(large.status), String(large.status));
+      assert.ok([0, 413].includes(large.status), String(large.status));
     }
     assert.deepEqual([asked(n), audits(w)], [[], []]);
   } finally { await w.done(); }
@@ -83,6 +83,24 @@ test('a large one goes in pieces, each from where its computer has got to; one i
   } finally { await w.done(); }
 });
 
+test('whatever its computer says, a picture ends: one that gets on by a byte each time, or says that it has more than there is, is given up', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle', { ...TAKES, hold: ['session.picture'] }), { send } = await at(w);
+    const says = async (nth: number, got: unknown) => { await until(`piece ${nth}`, () => n.held.length === nth); n.send({ t: 'rpc.result', id: n.held[nth - 1].id, ok: true, result: { got, done: false } }); };
+    const slow = send(png(PICTURE_PIECE + 100));
+    for (let i = 1; i <= 4; i++) await says(i, i);
+    assert.equal((await slow).status, 502);
+    let nth = 4;
+    for (const got of [65, 1e9, -1, 1.5, 'x']) {
+      const wrong = send(png(64));
+      await says(++nth, got);
+      assert.equal((await wrong).status, 502, String(got));
+    }
+    assert.equal(n.held.length, nth, 'and is asked no more');
+  } finally { await w.done(); }
+});
+
 test('a computer from before pictures is sent none, and a message with one is refused with what to do; it is told as it is, never typed without it', async () => {
   const w = await world();
   try {
@@ -103,10 +121,13 @@ test('a computer from before pictures is sent none, and a message with one is re
 test('a message with pictures: once however often it is sent, on record with how many and how large; its words may be left out', async () => {
   const w = await world();
   try {
-    const n = await w.node('idle', { ...TAKES, results: { 'session.pictured': { accepted: true, pictures: [64, 9] } } }), { post } = await at(w), two = [ID, 'b'.repeat(32)];
+    const n = await w.node('idle', { ...TAKES, results: { 'session.pictured': { accepted: true, pictures: [64, 9] } } }), { post } = await at(w), two = [ID, 'b'.repeat(32)], rpc = w.hub.rpc, waits: unknown[] = [];
+    w.hub.rpc = ((...a: Parameters<typeof rpc>) => { waits.push([a[1], a[3]]); return rpc.apply(w.hub, a); }) as typeof rpc;
     const ok = { status: 200, body: { accepted: true, pictures: [64, 9], mark: 'm1' } };
     assert.deepEqual([await post('prompt', { ...IT, pictures: [...two, ID] }), await post('prompt', { ...IT, pictures: two })], [ok, ok]);
     assert.deepEqual(n.calls.map((c) => [c.method, { ...c.params, age: 0 }]), [['session.pictured', { sessionId: 's-n1', text: 'what is this?', pictures: two, mark: 'm1', age: 0 }]]);
+    // Longer than the node takes to wait for its turn, for the images and for Claude's hook, and shorter than the page waits.
+    assert.deepEqual(waits, [['session.pictured', 50_000]]);
     assert.equal((await post('prompt', { ...IT, pictures: [ID] })).status, 409, 'the mark of another message');
     assert.equal((await post('prompt', { mark: 'm1', words: 'what is this?' })).status, 409, 'nor its words without them');
     assert.equal((await post('prompt', { mark: 'm2', pictures: two })).status, 200);
