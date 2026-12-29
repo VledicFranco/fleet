@@ -10,12 +10,13 @@
 // does a button in its corner; one finger stays the page's while the owner drives, and moves the larger picture while they
 // only look. The bar and the keys stay where they are.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { SessionInfo, ViewFrame, ViewInput } from '@fleet/protocol';
 import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
 import { AnswerButton, freshKey, Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
 import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
-import { hasTheKeys, keysAreNobodys } from './spent.ts';
+import { hasTheKeys, keysAreNobodys, typesInto } from './spent.ts';
 import { useInSight, useView } from './useView.ts';
 import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, startsWhen, viewTarget } from './words.ts';
 
@@ -99,11 +100,12 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
     setWish(on);
     mine.current = on;
     moved.current = on ? Date.now() : null;
+    // It was never theirs: only what they typed into its page meanwhile goes on for that. Drawn at once: the toast that says why would draw it as theirs once more.
+    const refused = () => { mine.current = false; if (!typesInto()) drove.current = false; flushSync(() => setWish(null)); };
     try {
-      if ((await views.hold(target, on)).held !== on) { setWish(null); mine.current = false; }
+      if ((await views.hold(target, on)).held !== on) refused();
     } catch (e) {
-      setWish(null);
-      mine.current = false;
+      refused();
       ui.toast('err', on ? `${name} keeps its browser` : 'The browser was not handed back', errorText(e));
     }
   };

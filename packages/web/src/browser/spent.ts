@@ -11,6 +11,8 @@ import { LEAVE } from './input.ts';
 const ITS = '.bv, .view-browser, .bv-chip';
 /** Asked as the page is drawn: what has them may be gone by the time any effect runs. */
 export const hasTheKeys = (): boolean => !!document.activeElement?.closest(ITS);
+/** The keys are in its page: at the picture, or in the line that types into it. */
+export const typesInto = (): boolean => !!document.activeElement?.closest('.bv-stage, .bv-type');
 
 /**
  * For what a view stands in, which can go in the same drawing as the word of it (the hub is there again, and does not know her computer yet): then the view is not drawn once more and sees nothing of it.

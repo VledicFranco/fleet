@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
-import { answered, draw, happens, hub, newPage, wait } from '../page.testkit.ts';
+import { answered, draw, happens, hub, newPage, refusal, wait } from '../page.testkit.ts';
 import { HerBrowserView, useGoesDriven } from './index.ts';
 import { BROWSING, fleetOf, handBack, HOLD, laidOut, Page, picture, session, socketOf, takeOver } from './view.testkit.ts';
 
@@ -90,6 +90,33 @@ test('the keys stay the owner\'s where they handed the browser back themselves, 
       if (how === 'F6') assert.deepEqual([await goesOn('keydown', { key: 'F6', repeat: true }), await goesOn('keydown', { key: 'F6' }), kept], [false, true, true], 'and the browser takes the keys nowhere with it');
       if (how === 'read aloud') assert.equal(await goesOn('click', { detail: 0 }), true);
       assert.equal(await goesOn('keydown'), true, how);
+    } finally { await p.close(); await answered(); stop(); }
+  }
+});
+
+test('a hold that is refused was never theirs: who asked for it by its button goes on with their keys, and only what they typed into its page meanwhile is nobody\'s', async () => {
+  for (const [on, does] of [['view-take-over', true], ['view-stage', false]] as const) {
+    const { socket, stop } = socketOf();
+    let refuse = () => undefined as void;
+    hub.set(HOLD, () => new Promise((_, no) => { refuse = () => no(refusal('Lysica works in it under a rule of yours')); }));
+    await socket.opens(fleetOf(session(BROWSING)));
+    const p = await draw(createElement(Page));
+    try {
+      await laidOut(p);
+      await socket.says({ t: 'view.state', sessionId: 's1', open: true, url: 'https://www.example.com/', title: 'Shop', tabs: 1 });
+      await act(async () => { views.frame(picture(1)); });
+      await p.focus('view-take-over');
+      await takeOver(p);
+      assert.notEqual(p.text('view-driving'), null, 'as asked for');
+      await p.focus(on === 'view-stage' ? on : 'view-hand-back');
+      await act(async () => { refuse(); });
+      await answered();
+      assert.equal(p.text('view-driving'), null);
+      assert.equal(await goesOn('keydown', { key: 'Tab' }), does, on);
+      assert.deepEqual(titles(), ['shop keeps its browser', ...(does ? [] : [NOWHERE])]);
+      await wait(500);
+      await happens('pointerdown', { type: 'pointerdown' });
+      await act(async () => { for (const x of ui.get().toasts) ui.dismiss(x.id); });
     } finally { await p.close(); await answered(); stop(); }
   }
 });

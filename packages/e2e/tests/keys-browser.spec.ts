@@ -95,6 +95,19 @@ const watched = async (page: Page, at: string, opens: () => Promise<void>) => {
 };
 const nowhere = (page: Page) => page.getByTestId('toast').filter({ hasText: 'What you typed went nowhere' });
 
+test('a hold that is refused was never the owner\'s: the keys go on from its button', async ({ page }) => {
+  const site = await openSite();
+  await watched(page, site.at, async () => { await page.goto(`${fleet.url}/#/session/${her}`); await page.getByTestId('browser-chip').click(); });
+  await page.route('**/browser/hold', (route) => route.fulfill({ status: 409, json: { error: 'She works in it' } }));
+  await page.getByTestId('view-take-over').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast').filter({ hasText: 'She works in it' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('view-add-agent')).toBeFocused();
+  await expect(nowhere(page)).toHaveCount(0);
+  site.close();
+});
+
 test('what is typed on for a site is nobody\'s too where the page hears in one word that the hub is there again and Lysica\'s computer is not, with her browser driven over the canvas', async ({ page }) => {
   const site = await openSite(), view = page.getByTestId('browser-view'), posts: string[] = [];
   page.on('request', (q) => { if (/hunter/.test(q.postData() ?? '')) posts.push(q.url()); });
