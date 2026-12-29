@@ -1,6 +1,7 @@
 // Who stands at the foot of what Claude writes follows it, and who does not has «New» as soon as something new is below (UX.md, «A session's page is a conversation»).
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { cloneElement } from 'react';
 import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { answer, box, did, goes, laid, long, of, scrolled, scrolls, stands, writing } from './chat.testkit.ts';
 import type { Turn } from './turns.ts';
@@ -17,8 +18,10 @@ async function foot(): Promise<Drawn> {
   await goes(p, box(p).scrollHeight - 100);
   return p;
 }
-const end = (p: Drawn) => box(p).scrollHeight - 100 - box(p).scrollTop;
+const end = (p: Drawn) => box(p).scrollHeight - box(p).clientHeight - box(p).scrollTop;
 const grows = async (p: Drawn, ...turns: Turn[]) => { await p.show(at(...turns)); await laid(p); };
+/** Another view over it for a moment, and nothing else. */
+const glances = async (p: Drawn, ...turns: Turn[]) => { for (const drawn of [false, true]) await p.show(cloneElement(at(...turns), { drawn })); };
 /** A press on it: what it is on says whether it opens anything. */
 const press = (p: Drawn, on: unknown) => p.fire('chat', 'onClick', { target: on });
 const summary = (p: Drawn) => (p.node('chat-steps') as { children: unknown[] }).children[0], paragraph = (p: Drawn) => box(p).all().find((n) => n.textContent === 'line 11');
@@ -38,8 +41,12 @@ test('a row they open at the foot is read from its beginning: nothing of that is
   await press(p, summary(p));
   await p.lay('chat-steps', { clientHeight: 400 });
   assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null], 'the row alone');
+  await glances(p, says(12));
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null], 'after a look away');
   await grows(p, says(13));
   assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+  await glances(p, says(13));
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true], 'after another');
   await p.tap('chat-new');
   await scrolled(p);
   await wait(1000);
@@ -125,6 +132,11 @@ test('an answer longer than what is shown while it is written: as all of it come
     // (As the turn ends the page goes to where they are, for a moment.)
     for (const t of then) { await p.show(t); await laid(p); if (slow) await wait(1000); }
     assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+    // Another view over it for a moment, and nothing else: as before.
+    for (const drawn of [false, true]) await p.show(cloneElement(then.at(-1)!, { drawn }));
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true], 'after a look away');
+    for (const drawn of [false, true]) await p.show(of([long(8), steps, done(whole, false), { ...did, id: 11 }], drawn));
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true], 'after one in which Claude went on');
     await p.tap('chat-new');
     await scrolled(p);
     assert.deepEqual([end(p), p.text('chat-new')], [0, null]);

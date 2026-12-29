@@ -235,11 +235,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     // Where it was, or at the first line it went to, where that is now: for a picture above it the browser goes along by itself.
     else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
-    if (!held && !hers) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
+    if (!hers && !moving()) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
     // More of what is written, and they do not go along with it: what is under the view is new.
     if (!more.length || moving()?.to === null || under() <= 2) return;
     tells([], [], more);
-    if (!moving()) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
   };
   useEffect(() => {
     const watch = new ResizeObserver(() => grew.current());
@@ -301,6 +300,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     } else {
       if (held !== null) stays(held, stage);
       tells(told, done, more);
+      if (!hers) stand.current = { top: b.scrollTop, end: false }; // also who stood at its end a moment ago
     }
     drew(b.scrollHeight, b.clientHeight);
   }, [key]);
