@@ -227,3 +227,17 @@ test('its browser is taken away while the link is cut: they see at once what the
   assert.deepEqual([atFirst(p, 'the next'), p.text('chat-new')], [true, null]);
   await p.close();
 });
+
+test('more is written, and before the page has drawn what that made of «New» the line has another number: the page still stands, with «New»', async () => {
+  const p = await open();
+  await goes(p, 0);
+  await says(words('m', 20, BEGUN));
+  await laid(p);
+  assert.notEqual(p.text('chat-new'), null, 'it leads to it');
+  await says(words('m', 20, DONE), BEGUN.length);
+  // (After an event of any session React works out what a growth told only as it draws again, and the next event can come before that.)
+  await happened({ ...event(30, 'session.state', {}), sessionId: 'another' });
+  await act(async () => { await laid(p); await happened(event(31, 'hook.PreToolUse', { tool: 'Read', input: 'a' }, 10)); });
+  assert.deepEqual([p.text('chat') !== null, box(p).scrollTop, p.text('chat-new') !== null], [true, 0, true]);
+  await p.close();
+});
