@@ -11,12 +11,12 @@ const TYPES = Object.keys(PICTURE_TYPES).join(',');
 const holdsFiles = (e: { dataTransfer: DataTransfer | null }): boolean => [...(e.dataTransfer?.types ?? [])].includes('Files');
 
 /**
- * What a paste brings that is a picture. One that has words too is words (a table's cells come with a picture of them), but for a file's
- * own name, which comes with the file.
+ * What a paste brings that is a picture. One that has words too is words (a table's cells come with a picture of them), but where
+ * they are the names of its files and nothing else, which come with the files.
  */
 export function pastedPictures(data: Pick<DataTransfer, 'files' | 'getData'>): File[] {
-  const files = [...data.files], text = data.getData('text/plain').trim();
-  return files.some((f) => f.type.startsWith('image/')) && (!text || files.some((f) => text.split(/[\n/]/).includes(f.name))) ? files : [];
+  const files = [...data.files], lines = data.getData('text/plain').split('\n').map((l) => l.trim()).filter(Boolean);
+  return files.some((f) => f.type.startsWith('image/')) && lines.every((l) => files.some((f) => f.name === l)) ? files : [];
 }
 
 /** Adds them, and takes a drop anywhere on the box; one beside it is left alone, where the browser would open the picture in the page's place. */

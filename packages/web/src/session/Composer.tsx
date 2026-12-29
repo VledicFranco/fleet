@@ -12,6 +12,8 @@ import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 import { PictureButton, PictureRow, usePictures } from './Pictures.tsx';
 
+/** An image that takes longer to get to its computer is said to. */
+const SLOW_MS = 600;
 /** Longer than a session stands idle before it takes what waits for it. */
 const TAKES_MS = 1500;
 
@@ -54,6 +56,9 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
   const refused = useSyncExternalStore(wsManager.subscribe, () => { const n = wsManager.getState().nodes.find((x) => x.id === s.nodeId); return n?.online && !n.pictures ? PICTURES_OLD_NODE : null; });
   const pictures = usePictures(tray, takes, refused), going = now.pictures.some((p) => !p.id && !p.why), wrong = now.pictures.some((p) => p.why);
   const holds = going ? 'The images are still on their way to its computer' : wrong ? 'Remove the image that was not taken, or try it again' : null;
+  // Said under the box; one that gets there at once says nothing, or the box would go up and down with each.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { setSlow(false); if (!going) return; const t = setTimeout(() => setSlow(true), SLOW_MS); return () => clearTimeout(t); }, [going]);
   const nothing = !text.trim() && !now.pictures.length;
   const send = () => {
     if (nothing || busy || waits || holds) return;
@@ -81,6 +86,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
       )}
       {sent && <div className="muted small" role="status" data-testid="composer-sent">{!sent.queued ? NOT_TAKEN : asks ? 'Sent. Claude reads it once you have answered what it asks.' : 'Sent. Claude is working and reads it when it is done.'}</div>}
       {waits && (!nothing || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{nothing ? '' : text.trim() ? ' What you wrote stays here.' : ' Your images stay here.'}</div>}
+      {!waits && holds && (slow || !going) && <div className="muted small" role="status" data-testid="composer-holds">{holds}.</div>}
       <WhyBack back={back} unknown={NOBODY_KNOWS} testId="composer-error" />
     </div>
   );

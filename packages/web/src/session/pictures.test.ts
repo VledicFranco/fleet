@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { NO_PICTURE, PICTURE_MAX, PICTURES_MAX } from '@fleet/protocol/browser';
 import { trayOf, wsManager } from '../data/index.ts';
-import { answered, calls, draw, happens, hub, hubSocket, newPage, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
+import { answered, calls, draw, happens, hub, hubSocket, newPage, put, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { pastedPictures } from './Pictures.tsx';
 
@@ -51,15 +51,18 @@ test('nothing is sent while one is on its way or did not get there; that one is 
   hub.set('/api/sessions/p2/pictures', () => new Promise((is) => { answer = is; }));
   await p.fire('composer', 'onChange', { target: { value: 'look' } });
   await pick(p, png());
-  assert.deepEqual([states(p), p.text('pictures-heard')], [[1, null, true], 'Adding 1 image…']);
+  assert.deepEqual([states(p), p.text('pictures-heard'), p.text('composer-holds')], [[1, null, true], 'Adding 1 image…', null]);
+  await wait(700);
+  assert.equal(p.text('composer-holds'), 'The images are still on their way to its computer.', 'why Send waits, once it takes a while');
   await p.fire('composer', 'onKeyDown', { key: 'Enter', metaKey: true, preventDefault: () => undefined });
   assert.equal(calls.some((c) => c.path.endsWith('/prompt')), false);
   answer!({ id: ID(1) });
   await settled();
-  assert.deepEqual(states(p), [1, null, false]);
+  assert.deepEqual([states(p), p.text('composer-holds')], [[1, null, false], null]);
   hub.set('/api/sessions/p2/pictures', () => { throw refusal('its computer could not keep the image (ENOSPC)', 400); });
   await pick(p, png(2));
   assert.deepEqual(states(p), [2, 'Image 2: Its computer could not keep the image (ENOSPC).', true]);
+  assert.equal(p.text('composer-holds'), 'Remove the image that was not taken, or try it again.');
   takesPictures('p2');
   await p.tap('picture-again');
   await settled();
@@ -144,7 +147,9 @@ test('pasted and dropped ones are taken; words that are pasted stay words; a log
   await paste([png()]);
   await settled();
   assert.deepEqual([kept, states(p)[0]], [1, 1]);
-  assert.equal(pastedPictures({ files: [png()] as unknown as FileList, getData: () => 'shot.png' }).length, 1, 'a file copied by its name');
+  const taken = (text: string, ...names: string[]) => pastedPictures({ files: names.map((n) => png(1, n)) as unknown as FileList, getData: () => text }).length;
+  assert.deepEqual([taken('shot.png', 'shot.png'), taken('a.png\r\nb c.png\n', 'a.png', 'b c.png')], [1, 2], 'files copied by their names');
+  assert.deepEqual([taken('Fix these files:\nimage.png\nlogo.svg', 'image.png'), taken('image.png\nlogo.svg', 'image.png'), taken('/tmp/image.png', 'image.png')], [0, 0, 0], 'words that name one are words');
   // One dropped beside the box does not open in the page's place.
   await happens('drop', { preventDefault, dataTransfer: { types: ['Files'] } });
   await happens('drop', { preventDefault, dataTransfer: { types: ['text/plain'] } });
@@ -156,5 +161,43 @@ test('pasted and dropped ones are taken; words that are pasted stay words; a log
     await other.fire('composer', 'onPaste', { preventDefault, clipboardData: { files: [png()], getData: () => '' } });
     assert.deepEqual([kept, trayOf(s.id).get().pictures.length], [2, 0]);
     await other.close();
+  }
+});
+
+test('a message with images is waited for longer than one of words: 60 s, for its computer has to see them before it types', async () => {
+  for (const [id, ms] of [['w1', 60_000], ['w2', 35_000]] as const) {
+    const p = await draw(view(session(id))), asked = () => calls.filter((c) => c.path === `/api/sessions/${id}/prompt`).length;
+    takesPictures(id);
+    hub.set(`/api/sessions/${id}/prompt`, () => new Promise(() => undefined));
+    if (id === 'w1') await pick(p, png()); else await p.fire('composer', 'onChange', { target: { value: 'look' } });
+    await p.tap('composer-send');
+    await wait(ms - 1000);
+    assert.deepEqual([asked(), p.text('composer-looking')], [1, null], id);
+    await wait(4000);
+    assert.equal(asked(), 2, `${id}: given up, and asked again`);
+    await p.close();
+  }
+});
+
+test('the browser is given back what it held to draw a small one, also where it cannot read the image', async () => {
+  const open = new Set<string>(), { createObjectURL, revokeObjectURL } = URL, create = document.createElement;
+  let made = 0, reads = true;
+  URL.createObjectURL = () => { const url = `blob:${++made}`; open.add(url); return url; };
+  URL.revokeObjectURL = (url) => { open.delete(url); };
+  put('Image', class { src = ''; naturalWidth = 20; naturalHeight = 10; async decode() { assert.ok(open.has(this.src)); if (!reads) throw new Error('cannot be read'); } });
+  document.createElement = ((tag: string) => (tag === 'canvas' ? { getContext: () => ({ fillRect: () => undefined, drawImage: () => undefined }), toDataURL: () => 'data:image/jpeg;base64,AA==' } : create.call(document, tag))) as typeof create;
+  try {
+    const p = await draw(view(session('u1')));
+    takesPictures('u1');
+    await pick(p, png(1));
+    assert.equal(trayOf('u1').get().pictures[0].thumb, 'data:image/jpeg;base64,AA==');
+    reads = false;
+    await pick(p, png(2));
+    assert.deepEqual([made, open.size, p.text('pictures-wrong')], [2, 0, 'Image 2: This image could not be read.']);
+    await p.close();
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    document.createElement = create;
+    put('Image', undefined);
   }
 });
