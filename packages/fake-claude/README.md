@@ -12,7 +12,7 @@ dependencies at run time.
   `--append-system-prompt`, `--tools`; one it does not know is ignored), and `--version` and `auth status`.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_ANSWERS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
-  `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage, an `email` in
+  `FAKE_CLAUDE_READ_MS`, `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage, an `email` in
   `<configDir>/.fake-credentials.json` whom it is logged in as (beside it `"asks": true`: it asks whose a conversation is although that is turned off; `"statusMs"`: how long `auth status` takes to answer).
 
 ## Boundary

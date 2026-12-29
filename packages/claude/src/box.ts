@@ -63,15 +63,29 @@ function linesOf(s: Drawn): { text: string[]; at: number; end: number } {
 
 /**
  * The numbers of the pictures that stand in its prompt box, where nothing else does: Claude Code writes `[Image #1]` for each file whose path was pasted,
- * once it has read it (from strings of the program, 2.1.358: nobody recorded one). None where there is anything beside them; a narrow
+ * once it has read them all (2.1.358 on macOS). None where there is anything beside them; a narrow
  * terminal may break one into two lines anywhere.
  */
 export function boxPictures(c: Pick<ScreenClass, 'box'>, s: Drawn): number[] {
-  if (s.drawing || !c.box) return [];
-  const { text, at, end } = linesOf(s);
-  if (at < 0 || !MARK.test(text[at]!) || !TOP.test(text[at - 1] ?? '')) return [];
-  const words = text.slice(at, end).join('').replace('❯', '').replace(/\s+/g, '');
+  const words = tightWords(c, s);
   return /^(?:\[Image#\d+\])+$/.test(words) ? words.match(/\d+/g)!.map(Number) : [];
+}
+
+/** How many pictures stand in it, beside words too. */
+export const picturesBeside = (c: Pick<ScreenClass, 'box'>, s: Drawn): number => tightWords(c, s).match(/\[Image#\d+\]/g)?.length ?? 0;
+
+/** What stands in the prompt box without its blanks, for a line may end anywhere; '' where none is drawn whole. */
+function tightWords(c: Pick<ScreenClass, 'box'>, s: Drawn): string {
+  if (s.drawing || !c.box) return '';
+  const { text, at, end } = linesOf(s);
+  if (at < 0 || !MARK.test(text[at]!) || !TOP.test(text[at - 1] ?? '')) return '';
+  return text.slice(at, end).join('').replace('❯', '').replace(/\s+/g, '');
+}
+
+/** Claude Code says under its box that it reads a paste, as it does until the pictures of one stand there (2.1.358). */
+export function readsPaste(s: Drawn): boolean {
+  const { text, end } = linesOf(s);
+  return text.slice(end + 1).some((l) => l.trim() === 'Pasting…');
 }
 
 /**

@@ -101,7 +101,7 @@ function onMainKey(k) {
     return;
   }
   switch (k.type) {
-    case 'paste': if (holdsPicture(k.ch)) { void pastePictures(k.ch).then(render); return; } // falls through: words, as if typed
+    case 'paste': if (holdsPicture(k.ch)) { void pastePictures(k.ch).then(render); render(); return; } // falls through: words, as if typed
     case 'char': S.input += k.ch; S.note = null; break;
     case 'backspace': S.input = S.input.slice(0, -1); break;
     case 'enter': submit(); return;

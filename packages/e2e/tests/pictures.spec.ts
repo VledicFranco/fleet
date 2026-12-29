@@ -149,3 +149,38 @@ test('what does not go in stays, with why: no image, a prompt box with words in 
   expect((await fleet.api('POST', `/api/sessions/${s.id}/pictures`, { data: CORAL.toString('base64') }, 'supervisor')).status).toBe(403);
   expect((await fleet.api('POST', `/api/sessions/${s.id}/prompt`, { pictures: ['a'.repeat(32)], mark: 'm' }, 'supervisor')).status).toBe(403);
 });
+
+test('a Stop as the images go in gives the message back; no words go in with what stays there, until Ctrl-C in its terminal clears it', async ({ page }) => {
+  // Its claude takes a while to read an image, as a real one does with a large one.
+  await fleet.startNode('slow', { FAKE_CLAUDE_READ_MS: '2500' });
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'slow' && n.online), 20_000, 'the slow computer');
+  await fleet.loggedInAccount('slow', 'other');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const s = await fleet.readyWorker('slow', 'halted'), box = page.getByTestId('composer'), send = page.getByTestId('composer-send'), said = page.getByTestId('composer-error');
+  await open(page, s);
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL)]);
+  await ready(page, 1);
+  await box.fill('look');
+  await send.click();
+  await fleet.shows(s.id, 'Pasting…');
+  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
+  await expect(said).toContainText('A Stop came as the images went in, so nothing was sent.');
+  await ready(page, 1);
+  await expect(box).toHaveValue('look');
+  await fleet.shows(s.id, '[Image #1]');
+  // Words alone, on their own: refused, and still there.
+  await page.getByTestId('picture-remove').click();
+  await box.fill('and now this');
+  await send.click();
+  await expect(said).toContainText('It has images of a message that did not go in');
+  await expect(said).toContainText('press Ctrl-C there once');
+  await expect(box).toHaveValue('and now this');
+  await picture(page, 'left-390.png');
+  // As it says, with the key the page has for it.
+  await page.getByTestId('view-terminal').click();
+  await page.getByTestId('key-ctrl-c').click();
+  await expect.poll(async () => (await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text).not.toContain('[Image #1]');
+  await send.click();
+  await last('halted', /^Echo: and now this/);
+  await expect(said).toHaveCount(0);
+});

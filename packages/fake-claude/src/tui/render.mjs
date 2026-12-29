@@ -152,7 +152,7 @@ function mainLines(W, rule) {
     else inputLines.forEach((t, i) => bottom.push({ ...L(`${i === 0 ? mark : '  '}${t}`), caret: i === inputLines.length - 1 }));
     bottom.push(rule());
     if (S.statusText != null && settings.statusLine?.command) bottom.push(L(`  ${S.statusText}`));
-    bottom.push(S.mode === 'default' ? L('  ? for shortcuts', COLOR.gray) : L(`  ⏵⏵ ${S.mode} mode on (shift+tab to cycle)`, COLOR.yellow));
+    bottom.push(S.pasting ? L('  Pasting…', COLOR.gray) : S.mode === 'default' ? L('  ? for shortcuts', COLOR.gray) : L(`  ⏵⏵ ${S.mode} mode on (shift+tab to cycle)`, COLOR.yellow));
   }
   const wrapAll = (ls) => ls.flatMap((l) => wrap(l, W));
   const topW = wrapAll(top);

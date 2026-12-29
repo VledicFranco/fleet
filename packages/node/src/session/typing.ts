@@ -10,6 +10,7 @@ import { stopsTurn } from './cut.ts';
 import { typeFirst, type Typed, type Unsent } from './first-prompt.ts';
 import { NOT_THESE, pressWhenFree, type HeldEnter } from './held-enter.ts';
 import { Hers, type Whose } from './hers.ts';
+import { CLEARS } from './leftover.ts';
 import { HANDING_OFF, NoteGuard, TURN_MS, type NoteSession } from './note.ts';
 import { ANSWER_MS, answerKeys, type Questions } from './questions.ts';
 
@@ -33,11 +34,13 @@ export const TOOK = 'It began to ask something as this was typed, and its prompt
 
 /** How long Claude Code has to read the pictures whose paths were pasted, and to show each in its prompt box (ADR-044). */
 const PICTURES_SHOW_MS = 12_000;
-/** Why a message with pictures is given back: nothing was sent. Of what stands in the box then nobody but someone at the terminal can say whose it is. */
-const CLEAR = 'send or clear what stands in its prompt box, in its terminal, then send this again';
-const NO_IMAGES = `Its prompt box does not show the images, so nothing was sent: ${CLEAR}`, KEYS_IN = `Keys came into its terminal as the images went in, so nothing was sent: ${CLEAR}`;
-const ASKED_IN = 'It began to ask something as the images went in, so nothing was sent: answer that in its terminal, clear its prompt box there, then send this again';
-const ENDED = 'Its claude ended as the images went in, so nothing was sent';
+/** Why a message with pictures is given back: nothing was sent, and they may stand in its box (leftover.ts). */
+const BACK = `so nothing was sent. The images may stand in its prompt box: ${CLEARS}`;
+const NO_IMAGES = `Its prompt box does not show the images, ${BACK}`, KEYS_IN = `Keys came into its terminal as the images went in, ${BACK}`, STOPPED = `A Stop came as the images went in, ${BACK}`;
+const ASKED_IN = `It began to ask something as the images went in, ${BACK.replace('sent. ', 'sent. Answer that first. ')}`, ENDED = 'Its claude ended as the images went in, so nothing was sent';
+
+/** The pictures that words go in behind (`typePictures`). */
+interface Pictured { shown: string; halted(): boolean; left(): void }
 
 /** What it needs of its session, beside what a note does. */
 export interface TypingSession extends NoteSession {
@@ -186,33 +189,36 @@ export class Typing {
   /**
    * Pictures and the words they go with: Claude Code takes a picture by the path of its file, pasted, and shows `[Image #1]` in its box once it has read it. The paths
    * are a paste of their own, for a line of the words that ends as a picture's path does would be taken for one of them; the words follow once the box shows
-   * each picture and nothing else. Refused with nothing typed where the box has words, and with no Enter where it does not come to show them.
+   * each picture and nothing else. Refused with nothing typed where the box has words, and with no Enter where it does not come to show them, or a Stop, a key or a question came since: then they
+   * are left there, and no other prompt goes in before that box is seen without them (leftover.ts).
    */
   private async typePictures(p: PtyProcess, text: string, paths: readonly string[]): Promise<RpcResults['session.submit']> {
     const box = this.notes.box();
-    if (box !== null && box !== BOX_QUEUED && box !== BOX_UNSURE) throw new Error(box === BOX_HAS_WORDS ? `It has words in its prompt box, which would go in with the images: ${CLEAR}` : `It takes no images now: ${box}`);
+    if (box !== null && box !== BOX_QUEUED && box !== BOX_UNSURE) throw new Error(box === BOX_HAS_WORDS ? 'It has words in its prompt box, which would go in with the images: send or clear them in its terminal, then send this again' : `It is not ready for images: ${box}`);
     const typed = this.notes.typed(), pastedAt = Date.now();
     const keys = () => this.notes.inputAt >= pastedAt, gone = () => this.s.pty() !== p || this.s.moved(p);
-    const back = (reason: string) => { this.s.event('session.submit.undelivered', { reason }); return { accepted: false, reason }; };
+    const halted = () => this.stopKeyAt >= pastedAt;
+    const back = (reason: string) => { if (!gone()) this.notes.left.leave(paths.length, pastedAt); this.s.event('session.submit.undelivered', { reason }); return { accepted: false, reason }; };
     this.hers.pasted(false, false);
     p.write(bracketedPaste(paths.join('\n')));
     try {
-      await this.s.wait(() => gone() || keys() || this.asking() !== null || this.notes.pictures().length === paths.length, PICTURES_SHOW_MS);
+      await this.s.wait(() => gone() || halted() || keys() || this.asking() !== null || this.notes.pictures().length === paths.length, PICTURES_SHOW_MS);
       await this.s.look();
       if (this.s.moved(p)) return { accepted: false, cut: true };
       if (gone()) return back(ENDED);
+      if (halted()) return back(STOPPED);
       if (keys()) return back(KEYS_IN);
       if (this.asking()) return back(ASKED_IN);
       const shown = this.notes.pictures();
       if (shown.length !== paths.length) return back(NO_IMAGES);
-      return this.typeIn(p, text, false, null, undefined, shown.map((n) => `[Image #${n}]`).join(' ')); // its paste is in this very step
+      return this.typeIn(p, text, false, null, undefined, { shown: shown.map((n) => `[Image #${n}]`).join(' '), halted, left: () => this.notes.left.leave(paths.length, pastedAt, true) }); // its paste is in this very step
     } finally { typed(); }
   }
 
-  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. `pictures`: what stands in the box for its pictures, alone where it has no words. */
-  private async typeIn(p: PtyProcess, text: string, note: boolean, whose: Whose | null, follow?: (typed: Typed) => void, pictures?: string): Promise<RpcResults['session.submit']> {
-    const sent = pasteable(text), wordless = pictures !== undefined && !promptWords(sent), take = wordless ? this.notes.watch(pictures, true) : this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
-    let lost: string | null = null;
+  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. `pictures`: what stands in the box for its pictures (`shown`), alone where it has no words; whether a Stop came since they went in; and what to do where they stay there. */
+  private async typeIn(p: PtyProcess, text: string, note: boolean, whose: Whose | null, follow?: (typed: Typed) => void, pictures?: Pictured): Promise<RpcResults['session.submit']> {
+    const sent = pasteable(text), wordless = pictures !== undefined && !promptWords(sent), take = wordless ? this.notes.watch(pictures.shown, true) : this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
+    let lost: string | null = null, waits = false;
     follow?.({ taken, lost: () => lost });
     const wasLimited = this.s.info().state === 'limited', working = this.s.info().state === 'busy';
     const settled = () => taken() || this.s.moved(p) || this.s.info().state === 'exited' || (!wasLimited && this.s.info().state === 'limited');
@@ -245,6 +251,7 @@ export class Typing {
       const queued = await this.notes.queuing(pastedAt, whose !== null); // at work, or hers, or Fleet's own: once its box shows them, 2 s at most, as only then where they went shows
       const open = await this.asks(whose), here = this.s.pty() === p && !this.s.moved(p);
       if (here && mixed()) return await left();
+      if (here && pictures?.halted()) { this.s.event('session.submit.undelivered', { reason: STOPPED }); return { accepted: false, reason: STOPPED }; }
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
@@ -260,8 +267,9 @@ export class Typing {
           sent: () => taken() || (this.notes.inputAt > pastedAt && !others() && this.notes.box() === BOX_QUEUED),
           shows: () => (mixed() ? 'words' : this.notes.boxWithout() ? 'none' : this.notes.box() === BOX_DRAWING ? 'drawing' : others() ? 'theirs' : 'words'),
         };
+        waits = true;
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
-        void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
+        void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; pictures?.left(); }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again
@@ -289,7 +297,11 @@ export class Typing {
       // went into no dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
       const other = working || inQueue || behind || (take.others() && (await this.s.look(), this.notes.boxWithout()));
       return { accepted: false, ...(other && (this.s.info().state === 'busy' || this.s.info().state === 'awaiting-permission') ? { queued: true } : {}) };
-    } finally { typed(); }
+    } finally {
+      // Not taken, and not seen gone from the box: the next prompt would carry them.
+      if (pictures && !waits && !taken() && this.s.pty() === p && !this.s.moved(p) && !this.notes.boxWithout()) pictures.left();
+      typed();
+    }
   }
 
   /** How often it was stopped for good, or its claude ended and no other took its place. */

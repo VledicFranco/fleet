@@ -38,3 +38,11 @@ test('what became of a session while a move or a start of it waited for the logi
   assert.equal(stopped.length, 2);
   assert.deepEqual([...stopped, again].map((w) => nodeError(w).status), [409, 409, 409]);
 });
+
+test('each reason not to take a message with images now is a 409 too', () => {
+  const at = (file: string) => fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/session', file), 'utf8');
+  const typing = at('typing.ts'), thrown = [...typing.slice(typing.indexOf('async typePictures'), typing.indexOf('async typeIn')).matchAll(/throw new Error\((.*)\);/g)].map((m) => m[1]).join('\n');
+  const words = [...`${thrown}\n${at('leftover.ts')}\n${at('pictures.ts')}`.matchAll(/[`'](It [^`'$]+)/g)].map((m) => m[1]);
+  for (const one of ['It has words in its prompt box', 'It is not ready for images', 'It has images of a message', 'It is possibly still reading', 'It is missing ']) assert.ok(words.some((w) => w.startsWith(one)), one);
+  assert.deepEqual(words.filter((w) => nodeError(w).status !== 409), []);
+});

@@ -81,7 +81,8 @@ test('nothing is typed where its box has words, it asks something, or a picture 
   const refused = async (mark: string, ...p: Buffer[]) => (await send(w, mark, 'look', ...p) as { refused: string }).refused;
   assert.match(await refused('m1', PNG), /^It has words in its prompt box/);
   w.draw(BOX);
-  assert.match(await refused('m2', PNG, JPG), /^It is missing an image of this message/);
+  assert.match(await refused('m2', PNG, JPG), /^It is missing image 2 of this message, added too long ago: add that one again, then send it$/);
+  assert.match(await refused('m2b', JPG, PNG, Buffer.from('GIF89a')), /^It is missing images 1 and 3 of this message, .*: add those again/);
   w.hook('UserPromptSubmit', { prompt: 'write it' });
   w.hook('PermissionRequest', ASKS);
   assert.match(await refused('m3', PNG), /^It asks for a permission/);
@@ -92,22 +93,108 @@ test('nothing is typed where its box has words, it asks something, or a picture 
   assert.deepEqual(await send(w, 'm4', 'look', PNG), { accepted: true, pictures: [PNG.length] });
 });
 
-test('no Enter goes in where the box does not come to show each picture, a question opens over it, or keys come meanwhile', async (t) => {
-  const why = async (meanwhile: (w: Typed) => void) => {
-    const w = typed(t); // it echoes nothing by itself
-    w.draw(BOX);
-    await piece(w, PNG);
-    const sent = send(w, 'm1', 'look', PNG);
-    await until(() => pastes(w).length === 1);
-    meanwhile(w);
-    const r = await sent as { accepted: boolean; reason: string };
-    assert.deepEqual([r.accepted, w.enters(), pastes(w).length], [false, 0, 1]);
-    return r.reason;
-  };
-  assert.match(await why((w) => w.draw(dialog('Do you want to proceed?'))), /^It began to ask something as the images went in/);
-  assert.match(await why((w) => w.s.write('x', { human: true })), /^Keys came into its terminal as the images went in/);
-  // Claude Code took its path for words: 12 s, as long as it may take to read one.
-  assert.match(await why((w) => w.draw(holds('/a/b.png'))), /^Its prompt box does not show the images, so nothing was sent/);
+/** Sends one message with pictures, and has `meanwhile` happen once their paths are pasted: what it answers, with no Enter and no word typed. */
+async function givenBack(t: { after(f: () => void): void }, meanwhile: (w: Typed) => unknown, ...pictures: Buffer[]): Promise<{ w: Typed; reason: string | undefined; cut: boolean | undefined }> {
+  const w = typed(t); // it echoes nothing by itself
+  w.draw(BOX);
+  for (const b of pictures) await piece(w, b);
+  const sent = send(w, 'm1', 'look', ...pictures);
+  await until(() => pastes(w).length === 1);
+  await meanwhile(w);
+  const r = await sent as { accepted: boolean; reason?: string; cut?: boolean };
+  assert.deepEqual([r.accepted, w.enters(), pastes(w).length], [false, 0, 1]);
+  return { w, reason: r.reason, cut: r.cut };
+}
+const refusal = (w: Typed, text = 'the next') => w.s.submit(text).then(() => null, (e: Error) => e.message);
+const IN_BOX = /^It has images of a message that did not go in, or their paths, in its prompt box, .*: open its terminal and, while it is not at work, press Ctrl-C there once/, MAY_COME = /^It is possibly still reading images of a message that did not go in/;
+
+test('a Stop after their paste gives the message back, though its box comes to show them only then; and one after its words too', async (t) => {
+  const { w, reason } = await givenBack(t, async (w) => { w.s.interrupt(); await read(w); w.draw(holds('[Image #1]')); }, PNG);
+  assert.match(reason!, /^A Stop came as the images went in, so nothing was sent\. The images may stand in its prompt box: open its terminal and, while it is not at work, press Ctrl-C/);
+  await read(w);
+  assert.match((await refusal(w))!, IN_BOX);
+  const late = typed(t, true);
+  late.draw(BOX);
+  await piece(late, PNG);
+  const sent = send(late, 'm1', 'look', PNG);
+  await until(() => pastes(late).length === 2);
+  late.s.interrupt();
+  assert.match((await sent as { reason: string }).reason, /^A Stop came as the images went in/);
+  assert.equal(late.enters(), 0);
+  assert.match((await refusal(late))!, IN_BOX);
+});
+
+test('no Enter goes in where the box does not come to show each picture, a question opens over it, keys come meanwhile, or its claude goes', async (t) => {
+  const all = await Promise.all([
+    givenBack(t, (w) => w.draw(dialog('Do you want to proceed?')), PNG),
+    givenBack(t, (w) => w.s.write('x', { human: true }), PNG),
+    // Claude Code took its path for words, or read one of the two: 12 s, as long as it may take to read one.
+    givenBack(t, (w) => w.draw(holds('/a/b.png')), PNG),
+    givenBack(t, (w) => w.draw(holds('[Image #1]')), PNG, JPG),
+    givenBack(t, (w) => w.s.stop(), PNG),
+    givenBack(t, (w) => { w.s.handingOff = true; w.draw(holds('[Image #1]')); }, PNG),
+  ]);
+  const says = [/^It began to ask something as the images went in, so nothing was sent\. Answer that first\. The images may/, /^Keys came into its terminal as the images went in/, /^Its prompt box does not show the images, so nothing was sent/, /^Its prompt box does not show the images/, /^Its claude ended as the images went in/];
+  for (const [i, re] of says.entries()) assert.match(all[i].reason!, re);
+  assert.deepEqual([all[5].reason, all[5].cut], [undefined, true], 'a handoff took it away: it is to be sent again');
+  // No reason that promises a way out where none is needed.
+  assert.doesNotMatch(all[4].reason!, /Ctrl-C/);
+});
+
+test('what stays in the box goes in with no other prompt, whoever\'s, also one that waited already: from then until that box is seen without it', async (t) => {
+  const w = typed(t);
+  w.draw(BOX);
+  await piece(w, PNG);
+  await piece(w, JPG);
+  const sent = send(w, 'm1', 'look', PNG, JPG);
+  await until(() => pastes(w).length === 1);
+  const waited = refusal(w, 'I waited');
+  w.draw(holds('[Image #1] [Image #2]').replace('─'.repeat(60) + '\r\n  ?', '  and mine\r\n' + '─'.repeat(60) + '\r\n  ?'));
+  w.s.interrupt();
+  assert.match((await sent as { reason: string }).reason, /^A Stop came/);
+  assert.match((await waited)!, IN_BOX);
+  for (const text of ['the next', 'look']) assert.match((await refusal(w, text))!, IN_BOX);
+  assert.match((await send(w, 'm2', 'look', PNG) as { refused: string }).refused, IN_BOX);
+  await assert.rejects(w.s.submit('[Fleet] a note', { emptyBox: true }), { message: IN_BOX });
+  await assert.rejects(w.s.submit('hers', { hers: true }), /words in its prompt box/);
+  assert.equal(pastes(w).length, 1);
+  // As the owner does it, on the page or at the terminal; then what they send goes in as ever.
+  w.s.write(KEYS['ctrl-c'], { human: true });
+  w.draw(BOX);
+  await read(w);
+  const next = w.s.submit('the next');
+  await until(() => pastes(w).length === 2);
+  w.hook('UserPromptSubmit', { prompt: 'the next' });
+  assert.deepEqual([await next, w.written.slice(-2)], [{ accepted: true }, [bracketedPaste('the next'), KEYS.enter]]);
+});
+
+test('an image that was not seen there may come yet, for a Ctrl-C calls no reading off: an empty box counts a minute later, and not while it says that it reads', async (t) => {
+  const { w } = await givenBack(t, (w) => { w.s.interrupt(); w.s.write(KEYS['ctrl-c'], { human: true }); }, PNG);
+  assert.match((await refusal(w))!, MAY_COME);
+  const later = async (f: () => Promise<void>) => { const real = Date.now; Date.now = () => real() + 61_000; try { await f(); } finally { Date.now = real; } };
+  w.draw(BOX.replace('? for shortcuts', 'Pasting…'));
+  await read(w);
+  await later(async () => { assert.match((await refusal(w))!, MAY_COME); });
+  w.draw(holds('[Image #1]'));
+  await read(w);
+  assert.match((await refusal(w))!, IN_BOX);
+  w.draw(BOX);
+  await read(w);
+  void w.s.submit('the next').catch(() => undefined);
+  await until(() => pastes(w).length === 2);
+  assert.equal(pastes(w)[1], 'the next', 'seen there, and gone: at once');
+  // One that never came, after that minute; and a claude that is started anew has a box of its own.
+  const never = (await givenBack(t, (w) => w.s.interrupt(), PNG)).w, anew = (await givenBack(t, (w) => w.s.interrupt(), PNG)).w;
+  await later(async () => { void never.s.submit('the next').catch(() => undefined); await until(() => pastes(never).length === 2); });
+  assert.equal(pastes(never).length, 2);
+  await anew.s.stop();
+  anew.s.start(true);
+  anew.hook('SessionStart');
+  anew.draw(BOX);
+  await read(anew);
+  void anew.s.submit('the next').catch(() => undefined);
+  await until(() => pastes(anew).length === 2);
+  assert.equal(pastes(anew).length, 2);
 });
 
 test('a prompt without pictures is typed as ever, also right behind one with some', async (t) => {
@@ -129,7 +216,7 @@ test('what went with no message goes after a day, the oldest once a session\'s a
   old(PNG, '', 2000);
   of(GIF, few);
   assert.deepEqual(files(w), [`new-${idOf(GIF)}.gif`, `new-${idOf(JPG)}.jpg`].sort(), 'the oldest made room');
-  assert.throws(() => few.take([idOf(PNG)]), /^Error: It is missing an image/);
+  assert.throws(() => few.take([idOf(PNG)]), /^Error: It is missing image 1 of/);
   few.take([idOf(JPG)]);
   old(JPG, '', 2 * PICTURE_UNSENT_MS); // it went with a message: it stays
   fs.writeFileSync(path.join(dirOf(w), `part-${idOf(PNG)}`), 'x');

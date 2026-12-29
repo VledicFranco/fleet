@@ -11,8 +11,11 @@ import type { Marks } from './marks.ts';
 
 /** A file that is not whole yet, and one that went with no message. */
 const PART = 'part-', UNSENT = 'new-';
-/** nodeError (hub errors.ts) reads «It is» as a refusal by the state of things (409). */
-const GONE = 'It is missing an image of this message: add that one again, then send it';
+/** Which are not here any more: what went with no message for a day, or what made room. By their places on the page. (nodeError, hub errors.ts, reads «It is» as a refusal by the state of things: 409.) */
+const missing = (places: number[]): string => {
+  const one = places.length === 1;
+  return `It is missing ${one ? 'image' : 'images'} ${one ? places[0] : `${places.slice(0, -1).join(', ')} and ${places.at(-1)}`} of this message, added too long ago: add ${one ? 'that one' : 'those'} again, then send it`;
+};
 const BROKEN = 'It is not the image that was sent: add it again';
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? 'unknown');
 
@@ -49,11 +52,11 @@ export class Pictures {
 
   /** The files of these, for the message they go with, and their sizes. Throws when one is not here: then none is typed. */
   take(ids: readonly string[]): { paths: string[]; sizes: number[] } {
-    const paths = [...new Set(ids)].map((id) => {
-      const file = this.find(id);
-      if (!file) throw new Error(GONE);
-      const kept = path.join(this.dir(), path.basename(file).replace(UNSENT, ''));
-      if (kept !== file) fs.renameSync(file, kept);
+    const files = [...new Set(ids)].map((id) => ({ id, file: this.find(id) })), gone = files.flatMap(({ file }, i) => (file ? [] : [i + 1]));
+    if (gone.length) throw new Error(missing(gone));
+    const paths = files.map(({ file }) => {
+      const kept = path.join(this.dir(), path.basename(file!).replace(UNSENT, ''));
+      if (kept !== file) fs.renameSync(file!, kept);
       fs.utimesSync(kept, new Date(), new Date()); // the oldest go first: one that is sent again is new
       return path.resolve(kept);
     });

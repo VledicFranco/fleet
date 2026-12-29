@@ -29,3 +29,20 @@ test('the paths of two pictures in one paste stand in the box as two images, and
     await s.waitFor(/^❯\s\[Image #3\]\s*$/m);
   } finally { await s.kill(); }
 });
+
+test('while it reads them it says «Pasting…» under an empty box, and a Ctrl-C calls no reading off: they stand there all the same', async () => {
+  const configDir = tmp('fc-slow-'), cwd = tmp('fc-slowcwd-');
+  seed(configDir, cwd);
+  const one = path.join(cwd, 'one.png');
+  fs.writeFileSync(one, PNG);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('slow'))], env: { FAKE_CLAUDE_READ_MS: '1500' } });
+  try {
+    await s.waitFor(MAIN);
+    s.p.write(`\x1b[200~${one}\x1b[201~`);
+    await s.waitFor(/^ {2}Pasting…\s*$/m);
+    s.p.write('\x03');
+    await s.waitFor(/^❯\s\[Image #1\]\s*$/m);
+    s.p.write('\x03');
+    await s.waitFor(/^❯ Try|^❯\s*$/m);
+  } finally { await s.kill(); }
+});
