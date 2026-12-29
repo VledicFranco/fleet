@@ -8,16 +8,17 @@ import { BROWSING, fleetOf, handBack, HOLD, laidOut, Page, picture, session, soc
 
 beforeEach(newPage);
 
-const at = (where: string) => ({ closest: (what: string) => (what === where ? {} : null) });
+const at = (where: string) => ({ closest: (what: string) => (what === where ? {} : null), matches: (what: string) => what.split(', ').includes(where), isContentEditable: false });
 /** A key or a press as the page hears of it before anything on it does, and whether it goes on from there. */
 async function goesOn(what: string, more: object = {}): Promise<boolean> {
   let stopped = false;
   await happens(what, { type: what, key: 'n', detail: 1, ...more, stopImmediatePropagation: () => { stopped = true; }, preventDefault: () => undefined });
   return !stopped;
 }
+const NOWHERE = 'What you typed went nowhere', titles = () => ui.get().toasts.map((t) => t.title);
 
 test('what the owner types on for a site as its browser goes, or their hold ends by itself, is nobody\'s: no key does anything until they press something themselves, later than what was on its way, or the key that leaves; the first says so', async () => {
-  const held = { browsing: { site: 'example.com', held: true } }, NOWHERE = 'What you typed went nowhere', titles = () => ui.get().toasts.map((t) => t.title);
+  const held = { browsing: { site: 'example.com', held: true } };
   for (const [ends, on] of [[{}, 'view-stage'], [BROWSING, 'view-stage'], [{ state: 'exited' }, 'view-hand-back']] as const) {
     const { socket, stop } = socketOf();
     await socket.opens(fleetOf(session(held)));
@@ -32,8 +33,8 @@ test('what the owner types on for a site as its browser goes, or their hold ends
       assert.deepEqual(titles(), [], 'nothing to say before they type on');
       for (const key of ['h', 'Tab', 'Enter', 'Escape']) assert.deepEqual([await goesOn('keydown', { key }), await goesOn('keyup', { key })], [false, false], key);
       assert.deepEqual(titles(), [NOWHERE], 'once');
-      // A press that was on its way to the picture says nothing of the keys, nor does the click of a finger that went down before; what stood takes it, and it leads into no terminal.
-      for (const press of ['click', 'pointerdown', 'mousedown', 'click']) assert.deepEqual([await goesOn(press, { target: at('.pill') }), await goesOn(press, { target: at('.term-wrap') })], [true, false], press);
+      // A press that was on its way to the picture says nothing of the keys, nor does the click of a finger that went down before; what stood takes it, and it leads into no terminal and no field.
+      for (const press of ['click', 'pointerdown', 'mousedown', 'click']) assert.deepEqual([await goesOn(press, { target: at('.pill') }), await goesOn(press, { target: at('.term-wrap') }), await goesOn(press, { target: at('textarea') })], [true, false, false], press);
       assert.equal(await goesOn('keydown'), false);
       await wait(500);
       assert.equal(await goesOn('click', { target: at('.term-wrap') }), false, 'the finger that went down on its way is lifted late');

@@ -405,3 +405,52 @@ test('what the owner types on for a site as its browser goes, or their hold of i
   await ctx.close();
   site.close();
 });
+
+test('who taps into the prompt box of a session right as the page moved it writes there, and who taps its «Send» then, which counts for nothing, writes on: nothing of it is a shortcut or goes to Lysica', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'desk'), box = page.getByTestId('composer'), posts: string[] = [], is = (state: string) => fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === state), 60_000, `it is ${state}`);
+  page.on('request', (q) => { if (/then stop/.test(q.postData() ?? '')) posts.push(q.url()); });
+  await page.clock.install();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  /** On the page's own clock, which stands still from before it moves: on a busy computer this test comes later than a hand that was on its way. */
+  const writesOn = async (how: string, on: 'composer' | 'composer-send', words: string, moves: () => Promise<void>) => {
+    await box.fill(words);
+    await expect(async () => {
+      await page.clock.resume();
+      await expect(page.locator('.arriving')).toHaveCount(0);
+      await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+      await page.waitForTimeout(200);
+      expect(await page.locator('.arriving').count(), 'what it asked before has folded').toBe(0);
+    }).toPass();
+    await moves();
+    await expect(page.locator('.composer.arriving'), `${how}: the page moved it`).toHaveCount(1);
+    const had = await box.inputValue(), at = (await page.getByTestId(on).boundingBox())!;
+    // As after a click on «Send» in Safari, which gives no button the keys.
+    if (on === 'composer') await page.getByTestId('panel').focus();
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await page.keyboard.press('End');
+    await page.keyboard.type('yes and then stop');
+    await page.keyboard.press('Enter');
+    await page.clock.resume();
+    await page.waitForTimeout(300);
+    expect([await box.inputValue({ timeout: 5000 }).catch(() => 'its page is gone'), posts], how).toEqual([`${had}yes and then stop\n`, []]);
+    await stays(page, `#/session/${s.id}`);
+    await box.fill('');
+  };
+  const asks = (file: string) => async () => {
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}.txt` });
+    await expect(page.getByTestId('composer-waits')).toBeVisible();
+  };
+  for (const on of ['composer', 'composer-send'] as const) {
+    await writesOn(`it asks, a tap on ${on}`, on, 'half ', asks(on));
+    await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+    await is('idle');
+  }
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 600000' });
+  await is('busy');
+  await expect(page.getByTestId('panel').getByTestId('state-badge').first()).toHaveAttribute('data-state', 'busy');
+  await writesOn('what was sent waits', 'composer', 'first', async () => {
+    await page.getByTestId('composer-send').click({ timeout: 10_000 });
+    await expect(page.getByTestId('composer-sent')).toBeVisible();
+  });
+});

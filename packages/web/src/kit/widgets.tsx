@@ -1,6 +1,6 @@
 // Small presentational pieces the views share: the session state badge, the usage meter, the event list, the button that
 // answers something, the modal shell, the confirm dialog, toasts and keyboard hints.
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent as KeyPress, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent as KeyPress, type MouseEvent as Press, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui, useUi } from '../data/index.ts';
@@ -8,6 +8,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { compactData, whenText } from './format.ts';
 import { navigate } from './route.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
+import { takesLetters } from './keys.ts';
 import { useArriving, useStill, YES_MS } from './moved.ts';
 import { copyLine } from './worktree.ts';
 import { attention } from './attention.ts';
@@ -112,11 +113,13 @@ export function AnswerButton({ answers, onClick, ...rest }: Omit<ComponentPropsW
 
 /**
  * A box of things to press that is written in or scrolled, and that the page moves by itself (the prompt box, the terminal's keys): nothing in it takes a tap that was on its way as it came or was
- * laid elsewhere. A key is not held up, and what the owner scrolled was not moved.
+ * laid elsewhere. A key is not held up, and what the owner scrolled was not moved. Nor is its field, which starts nothing, and a tap that counts for nothing leaves the keys where they are: what is written on would be
+ * shortcuts of the page.
  */
-export function StillBox({ className, ...rest }: Omit<ComponentPropsWithoutRef<'div'>, 'onClickCapture'> & { className: string }) {
+export function StillBox({ className, ...rest }: Omit<ComponentPropsWithoutRef<'div'>, 'onClickCapture' | 'onMouseDownCapture'> & { className: string }) {
   const { ref, held, takes } = useStill<HTMLDivElement>(null);
-  return <div {...rest} ref={ref} className={`${className}${held ? ' arriving' : ''}`} onClickCapture={(e) => { if (e.detail > 0 && !takes()) { e.preventDefault(); e.stopPropagation(); } }} />;
+  const late = (e: Press) => e.detail > 0 && !takesLetters(e.target) && !takes();
+  return <div {...rest} ref={ref} className={`${className}${held ? ' arriving' : ''}`} onMouseDownCapture={(e) => { if (late(e)) e.preventDefault(); }} onClickCapture={(e) => { if (late(e)) { e.preventDefault(); e.stopPropagation(); } }} />;
 }
 
 /** The yes to trusting a folder, given once: off from its press until what asks goes, for `YES_MS` where it does not, and on again as soon as it is known that it did not count (`failed` says why, once it knows). */

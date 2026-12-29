@@ -102,16 +102,20 @@ test('scrolled by the owner it stands; pulled along by a list that got shorter, 
 });
 
 /** Whether a tap in the box goes on to what is in it; `detail`: 0 of a key's own click. */
-const goesIn = async (p: Drawn, detail = 1) => {
-  let stopped = false;
-  await p.fire('box', 'onClickCapture', { detail, preventDefault: () => undefined, stopPropagation: () => { stopped = true; } });
+const goesIn = async (p: Drawn, detail = 1, on = 'button') => {
+  let stopped = false, stays = false;
+  const target = { matches: (what: string) => what.split(', ').includes(on) }, tap = { detail, target, preventDefault: () => { stays = true; }, stopPropagation: () => { stopped = true; } };
+  await p.fire('box', 'onMouseDownCapture', tap);
+  const keys = stays;
+  await p.fire('box', 'onClickCapture', tap);
+  assert.equal(keys, stopped, 'one that counts for nothing leaves the keys where they are');
   return !stopped;
 };
 const BOX = { key: 'box', className: 'composer', 'data-testid': 'box' }, box = (words: string) => createElement(StillBox, BOX, words);
 
 test('a box that is written in takes no tap for 450 ms after it came or the page laid it elsewhere, whatever did, and shows it; its words changing hold nothing up, nor is a key held up', async () => {
   const p = await draw(list(box('half')));
-  assert.deepEqual([await goesIn(p), await goesIn(p, 0), p.props('box').className], [false, true, 'composer arriving']);
+  assert.deepEqual([await goesIn(p), await goesIn(p, 0), await goesIn(p, 1, 'textarea'), p.props('box').className], [false, true, true, 'composer arriving'], 'its field takes one: it starts nothing');
   await wait(460);
   await p.show(list(box('half a prompt')));
   assert.deepEqual([await goesIn(p), p.props('box').className], [true, 'composer'], 'written in');
