@@ -125,8 +125,8 @@ test('their hold goes on once its computer is back after a moment, or its page c
   }
 });
 
-test('a hold that is refused was never theirs: who asked for it by its button goes on with their keys, and only what they typed into its page meanwhile is nobody\'s', async () => {
-  for (const [on, does] of [['view-take-over', true], ['view-stage', false]] as const) {
+test('a hold that is refused, or that nobody answers, was never theirs: who asked for it by its button goes on with their keys, and only what they typed into its page meanwhile is nobody\'s', async () => {
+  for (const [on, does, answers] of [['view-take-over', true, true], ['view-stage', false, true], ['view-take-over', true, false], ['view-stage', false, false]] as const) {
     const { socket, stop } = socketOf();
     let refuse = () => undefined as void;
     hub.set(HOLD, () => new Promise((_, no) => { refuse = () => no(refusal('Lysica works in it under a rule of yours')); }));
@@ -140,11 +140,10 @@ test('a hold that is refused was never theirs: who asked for it by its button go
       await takeOver(p);
       assert.notEqual(p.text('view-driving'), null, 'as asked for');
       await p.focus(on === 'view-stage' ? on : 'view-hand-back');
-      await act(async () => { refuse(); });
-      await answered();
+      if (answers) { await act(async () => { refuse(); }); await answered(); } else await wait(5100);
       assert.equal(p.text('view-driving'), null);
-      assert.equal(await goesOn('keydown', { key: 'Tab' }), does, on);
-      assert.deepEqual(titles(), ['shop keeps its browser', ...(does ? [] : [NOWHERE])]);
+      assert.equal(await goesOn('keydown', { key: 'Tab' }), does, `${on}, ${answers}`);
+      assert.deepEqual(titles(), [...(answers ? ['shop keeps its browser'] : []), ...(does ? [] : [NOWHERE])]);
       await wait(500);
       await happens('pointerdown', { type: 'pointerdown' });
       await act(async () => { for (const x of ui.get().toasts) ui.dismiss(x.id); });

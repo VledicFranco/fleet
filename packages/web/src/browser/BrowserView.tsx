@@ -83,7 +83,7 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
   useEffect(() => { if (was.current && !real && wish === null) mine.current = false; was.current = real; }, [real, wish]);
   useEffect(() => {
     if (wish === null) return;
-    const t = setTimeout(() => setWish(null), WISH_MS);
+    const t = setTimeout(() => { if (wish && !real && !typesInto()) drove.current = false; setWish(null); }, WISH_MS);
     return () => clearTimeout(t);
   }, [wish]);
   const phase = phaseOf({ ended: s.state === 'exited', online: node?.online ?? false, error, open: shown?.open ?? null, browsing: browsing !== null, picture, held: browsing !== null && (wish ?? real) });
