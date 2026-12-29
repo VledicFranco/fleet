@@ -6,7 +6,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
 import { del, errorText, give, named, post, sessionName, wsManager } from '../data/index.ts';
 import { BrowserChip, BrowserView, usePane, type Pane } from '../browser/index.ts';
-import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, useMoved, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { asksInTerminal, Chat, useTalk } from './Chat.tsx';
@@ -56,6 +56,8 @@ function Page({ s }: { s: SessionInfo }) {
   const uncover = () => { if (pane.over) flushSync(() => pane.show(false)); };
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
+  // The keys and the prompt box leave the screen's foot for the browser (browser/browser.css), and are there again as it goes by itself: a tap that was on its way to it sends and types nothing.
+  const footCame = useMoved(String(pane.over && !asks));
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
   const openTerminal = () => { uncover(); flushSync(() => show('terminal')); toView.current?.focus(); }, goToTerminal = () => { if (chat) openTerminal(); else { uncover(); enterTerminal.current(); } };
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
@@ -75,12 +77,12 @@ function Page({ s }: { s: SessionInfo }) {
       <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} terminal={!chat && !pane.over} onTerminal={goToTerminal} />
       <FirstPrompt s={s} />
 
-      <div className={`session-main${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
+      <div className={`session-main${asks ? ' asked' : ''}${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
         <div className="session-term">
           {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
             : <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />}
           {(live || box) && (
-            <div className="session-foot">
+            <div className={`session-foot${footCame ? ' arriving' : ''}`}>
               {live && !chat && <KeyBar sessionId={s.id} />}
               {box && <Composer key={s.id} s={s} asks={asks} onGoOn={goToTerminal} />}
             </div>

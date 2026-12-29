@@ -1,6 +1,6 @@
 // The box under a session's terminal: what the owner tells Claude next. What they wrote, and the pictures beside it (Pictures.tsx), stay until they were taken, also across
 // pages, and while the session asks something nothing is sent. What was sent and is not known to have arrived is said to be
-// just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too, so what the
+// just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too (but under a browser: browser.css), so what the
 // terminal's keys need said stands on it (KeysLost.tsx), and what it says is short: it lies over the page. On Lysica's own session it
 // tells the hub that they write to her (E-12).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';

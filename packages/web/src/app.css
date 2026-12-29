@@ -346,7 +346,7 @@ section { margin-bottom: 22px; }
   .session-side .card { margin-bottom: 0; }
   .session-answer { order: -1; }
   .session-answer.none { display: none; }
-  /* The keys and the prompt box, one piece that stays in sight. Its place is counted from the panel's padding, which the terminal under it runs through. */
+  /* The keys and the prompt box, one piece that stays in sight, but under a session's browser (browser/browser.css). Its place is counted from the panel's padding, which the terminal under it runs through. */
   .session-foot { position: sticky; z-index: 2; bottom: -12px; }
   .session-foot > .keybar { margin: 0; padding: 8px 8px 0; }
 }

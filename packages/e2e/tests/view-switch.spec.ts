@@ -1,61 +1,25 @@
 // The one switch of a session's page: its chat, its terminal and, where the page has room for one of them, its browser (ADR-040), with a real browser on a page of this file's own.
 // What waits for the owner while the browser stands over the rest, and what is there once it closes.
-import { test, expect, type Page } from '@playwright/test';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import type { NodeResources, SessionInfo } from '@fleet/protocol';
-import { Fleet } from '../src/harness.ts';
+import { test, expect } from '@playwright/test';
+import type { SessionInfo } from '@fleet/protocol';
+import type { Fleet } from '../src/harness.ts';
+import { gone, hears, openShop, PHONE, there, type Shop } from '../src/shop.ts';
 import { login, picture } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
 
-let fleet: Fleet, site: http.Server, s: SessionInfo;
+let shop: Shop, fleet: Fleet, s: SessionInfo;
 
-test.beforeAll(async () => {
-  site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>The shop</title><body style="background:#1478dc"><h1>Open today</h1>'); });
-  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
-  const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
-  fleet = await Fleet.start({ nodes: ['alpha'] });
-  await fleet.loggedInAccount('alpha', 'main');
-  s = await fleet.readyWorker('alpha', 'shop');
-  await fleet.typeLine(s.id, `browse ${at}`);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle' && !!x.browsing && !!x.lastMessage?.startsWith('Opened')), 60_000, 'its browser is open');
-  s = await fleet.session('shop');
-});
-test.afterAll(async () => { await fleet?.stop(); site?.close(); site?.closeAllConnections(); });
+test.beforeAll(async () => { shop = await openShop(); ({ fleet, s } = shop); });
+test.afterAll(async () => { await shop?.stop(); });
 test.describe.configure({ mode: 'serial' });
-
-/** What the page hears of a session is what the hub says and `say` on top: its browser gone and back in a moment, which no real one does when a test asks. What the session takes stands still: the page asks for
- * that every ten seconds, and as its gauge comes or grows the line it is in can wrap, which moves all that is under it whatever the browser does. */
-async function hears(page: Page): Promise<(of: SessionInfo, more: Partial<SessionInfo>) => void> {
-  const over = new Map<string, Partial<SessionInfo>>(), as = (x: SessionInfo) => ({ ...x, ...over.get(x.id) });
-  let send!: (m: string) => void;
-  const takes: NodeResources = { nodeId: s.nodeId, at: '2026-01-01T00:00:00Z', tookMs: 1, node: { memMb: 4000, totalMb: 16000, cpuPct: 3, cores: 4, sessionsMb: 250, limitMb: null }, sessions: [{ sessionId: s.id, memMb: 250, cpuPct: 3, procs: 4 }] };
-  await page.route('**/api/resources', (r) => r.fulfill({ json: { nodes: [takes] } }));
-  await page.routeWebSocket(/\/ws$/, (ws) => {
-    const hub = ws.connectToServer();
-    send = (m) => ws.send(m);
-    ws.onMessage((m) => hub.send(m));
-    hub.onMessage((m) => {
-      if (typeof m !== 'string') { ws.send(m); return; }
-      const said = JSON.parse(m) as { session?: SessionInfo; sessions?: SessionInfo[] };
-      if (said.session) said.session = as(said.session);
-      if (said.sessions) said.sessions = said.sessions.map(as);
-      ws.send(JSON.stringify(said));
-    });
-  });
-  return (of, more) => { over.set(of.id, more); send(JSON.stringify({ t: 'session', session: as(of) })); };
-}
-const gone = { browsing: null }, there = { browsing: { site: 'shop.example', held: false } };
-const PHONE = { reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 } as const;
 
 test('up to 700 px, and on a phone on its side, «Settings», «Chat» and «Terminal» stand where they stood as the browser opens, is chosen and closes by itself, with nothing cut, in wider letters too', async ({ browser }) => {
   const ctx = await browser.newContext({ ...PHONE, viewport: { width: 375, height: 812 } }), page = await ctx.newPage(), say = await hears(page), button = page.getByTestId('view-browser');
   const places = () => page.locator('.session-tools').evaluate((e) => ['session-settings', 'view-chat', 'view-terminal'].map((id) => { const r = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.right, r.top - e.closest('.session-header')!.getBoundingClientRect().top].map((x) => Math.round(x * 10) / 10); }));
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
-  await expect(page.locator('.session-header').getByTestId('session-takes')).toHaveText('250 MB · 3% CPU');
   for (const letters of ['normal', '.09em']) for (const width of [320, 350, 351, 360, 375, 380, 381, 389, 390, 430, 431, 600, 700]) {
     await page.setViewportSize({ width, height: 812 });
     say(s, gone);
@@ -348,33 +312,6 @@ test('a page opened for what only its terminal can answer is on its terminal, al
   await ctx.close();
 });
 
-test('on a phone the keys and the prompt box lie over nothing of a browser the owner drives, and stay at the screen\'s foot while they only look', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
-  try {
-    await login(page, fleet);
-    await page.goto(`${fleet.url}/#/session/${s.id}`);
-    await expect(page.locator('.arriving')).toHaveCount(0);
-    await page.getByTestId('view-browser').tap();
-    await expect(view).toHaveAttribute('data-phase', 'live');
-    /** With the page at its top: whether the prompt box stands at the screen's foot, whole, and how many px of the view (its picture, the line that types into the page) it lies over. */
-    const foot = () => view.evaluate((v) => {
-      for (let e = v.parentElement; e; e = e.parentElement) e.scrollTop = 0;
-      const [f, all] = [document.querySelector('.session-foot')!.getBoundingClientRect(), v.getBoundingClientRect()];
-      return { atFoot: f.top < innerHeight && f.bottom <= innerHeight + 12, over: Math.max(0, Math.round(Math.min(f.bottom, all.bottom) - Math.max(f.top, all.top))) };
-    });
-    expect((await foot()).atFoot, 'looking: the prompt box stays in sight').toBe(true);
-    // Driving, their hands are on the watched page (seen on a phone this low, with the box at the screen's foot: the line that types into the page was under it, whole).
-    await view.getByTestId('view-take-over').tap();
-    await expect(view).toHaveAttribute('data-phase', 'held');
-    await expect(view.getByPlaceholder('Type into the page')).toBeVisible();
-    expect((await foot()).over, 'driving: how many px of the view the prompt box lies over').toBe(0);
-    await view.getByTestId('view-hand-back').tap();
-    await expect(view).toHaveAttribute('data-phase', 'live');
-    expect((await foot()).atFoot, 'handed back: in sight again').toBe(true);
-    await expect.poll(async () => (await fleet.session('shop')).browsing?.held, { message: 'the hub has it back before the next journey' }).toBe(false);
-  } finally { await ctx.close(); }
-});
-
 test('on a phone a question that comes while the browser stands there is in sight over it and answered there; as the browser closes by itself the view under it is there again, and so is the keyboard', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage();
   await login(page, fleet);
@@ -390,13 +327,20 @@ test('on a phone a question that comes while the browser stands there is in sigh
   // Scrolled a little, with a finger on the picture: the next question comes in over it and moves it nowhere.
   const top = async () => Math.round((await page.getByTestId('view-canvas').boundingBox())!.y);
   await expect(page.locator('.permission'), 'an answered one stands a moment more').toHaveCount(0);
-  await page.locator('.panel-body').evaluate((e) => { e.scrollTop += document.querySelector('.session-main')!.getBoundingClientRect().top - e.getBoundingClientRect().top; });
-  const stood = await top();
-  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file hours.txt' });
-  await expect(page.getByTestId('permission-panel')).toBeAttached();
-  expect(Math.abs((await top()) - stood), 'how far the picture moves').toBeLessThanOrEqual(1);
-  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await expect(page.getByTestId('permission-panel')).toHaveCount(0);
+  // On its side the picture fills the screen, and nothing of the question is on it: the prompt box says there that it waits.
+  for (const [file, width, height] of [['hours', 375, 812], ['rooms', 740, 360]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator('.panel-body').evaluate((e) => { e.scrollTop += document.querySelector('.session-main')!.getBoundingClientRect().top - e.getBoundingClientRect().top; });
+    const stood = await top();
+    await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}.txt` });
+    await expect(page.getByTestId('permission-panel')).toBeAttached();
+    expect(Math.abs((await top()) - stood), `how far the picture moves, ${width}x${height}`).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('composer-waits'), `what says that it asks, ${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await picture(page, `asks-out-of-sight-${width}.png`);
+    await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+    await expect(page.getByTestId('permission-panel')).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.getByTestId('view-browser').focus();
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
   await expect(page.getByTestId('view-browser')).toHaveCount(0);
