@@ -83,10 +83,10 @@ test('API and browser WebSocket require auth; cross-origin WebSocket is refused'
 
 test('a node with the wrong enrollment token is rejected and never joins', async () => {
   await fleet.startNode('intruder', {}, 'wrong-token');
-  await new Promise((r) => setTimeout(r, 2500));
-  const st = await fleet.state();
-  expect(st.nodes.map((n) => n.name)).not.toContain('intruder');
-  expect(fs.readFileSync(fleet.nodes.get('intruder')!.log, 'utf8')).toMatch(/HTTP 401/);
+  const refused = () => fs.readFileSync(fleet.nodes.get('intruder')!.log, 'utf8').match(/hub refused connection: HTTP 401/g)?.length ?? 0;
+  // It asks again after 0.5 s and after 1 s more: let in at any of the three it would be on the hub's list, which keeps who joined once.
+  await fleet.waitFor((s) => refused() >= 3 || s.nodes.some((n) => n.name === 'intruder'), undefined, 'the third refusal of the intruder');
+  expect((await fleet.state()).nodes.map((n) => n.name)).not.toContain('intruder');
   await fleet.stopNode('intruder');
 });
 
