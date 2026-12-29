@@ -211,6 +211,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const { scrollTop: top, clientHeight } = box.current!, on = [...done, ...more], next = told.find(isHers), below = on.find((i) => !isAbove(i, top + clientHeight));
     if (told.length || done.length || (more.length && under() > 2)) unseen((below && (!next || below.id < next.id) ? below : next) ?? told.find((i) => isAbove(i, top)), top, on);
   };
+  /** Not there, they went elsewhere in it, or opened a row, which put the lines under it further down: they come back to how it stood just now. (Whether that is its end is told as they scroll or press.) */
+  const theirs = ({ top, given, lines }: { top: number; given: Stands | null; lines: Stands[] }) => { const left = away.current!; if (left.hand && !left.covered) Object.assign(left, { top, given, lines }); };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
     const b = box.current!, then = was.current;
@@ -271,7 +273,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       if (!then?.lines.size || (hers && (answered || sends))) left.news = true;
       if (hers && (answered || sends)) left.sent = !answered;
       left.late ||= late;
-      if (left.hand && !left.covered) Object.assign(left, from);
+      theirs(from);
       // What they sent takes them to its end, and what is finished from here on is what they come back to.
       if (sends && !hers) Object.assign(left, { top: place(null), end: true, lines: [], had: drawnNow(), hand: false });
       if (drawn) drew(b.scrollHeight, b.clientHeight); else drew(then?.height ?? 0, then?.view ?? 0);
@@ -306,6 +308,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   useLayoutEffect(() => {
     const folded = gone(), left = away.current;
     if (!left) return;
+    if (seen.current) theirs(seen.current);
     // Drawn again while the link is cut: they look at what there is, and are gone from there.
     if (!folded || (drawn && left.covered)) back();
     if (folded && !away.current) { before(); gone(); }
@@ -327,7 +330,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     /** The reader's own hand ends a move that is under way. */
     hold: () => { glide.current = null; opening.current = false; if (away.current) away.current.hand = true; },
     /** A note or a row the reader opens grows under their finger: they read it from its beginning. A tap on anything else lets go of nothing. */
-    pressed: (e: { target: EventTarget }) => { glide.current = null; opening.current = false; if ((e.target as Element).closest('summary, button')) { stood.current = null; if (away.current) away.current.end = false; } },
+    pressed: (e: { target: EventTarget }) => { glide.current = null; opening.current = false; if ((e.target as Element).closest('summary, button')) { stood.current = null; if (away.current) Object.assign(away.current, { end: false, hand: true }); } },
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
       if (!live.current.drawn || (away.current && !away.current.hand)) return;

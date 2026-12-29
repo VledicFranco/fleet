@@ -30,18 +30,24 @@ const happened = async (e: FleetEvent, tell = true) => { log.push(e); if (tell) 
 const ends = (id: number, words: string, m = 'm', at = 20) => event(id, 'hook.Stop', { lastMessage: words, said: { id: m, at: minute(at) } });
 const BEGUN = writing('it begins', 6), DONE = writing('it begins', 24), MORE = writing('it begins', 36);
 
-async function open(): Promise<Drawn> {
-  log = [...FIRST];
+async function open(first = FIRST, high = 100): Promise<Drawn> {
+  log = [...first];
   hub.set('/api/sessions/s/events', () => ({ events: [...log] }));
   await socket.opens(fleet(BUSY, []));
   await pong();
   const p = await draw(page());
   await answered();
-  await p.lay('chat', scrolls(100));
+  await p.lay('chat', scrolls(high));
   await wait(1000);
   return p;
 }
-const end = (p: Drawn) => box(p).scrollHeight - 100;
+const end = (p: Drawn) => box(p).scrollHeight - box(p).clientHeight;
+/** A row of steps between two answers, closed as it is first, and a press that opens it, without a finger as a screen reader's is. */
+const ROW = [event(1, 'hook.UserPromptSubmit', { prompt: 'go' }), event(2, 'hook.MessageDisplay', { id: 'a', at: minute(2), text: writing('I look', 3) }), event(3, 'hook.PreToolUse', { tool: 'Read', input: 'a' }), event(4, 'hook.Stop', { lastMessage: 'the last one' })];
+const row = (p: Drawn) => p.down('chat-steps') - p.down('chat') - box(p).scrollTop;
+const opens = async (p: Drawn) => { await p.fire('chat', 'onClick', { target: (p.node('chat-steps') as { children: unknown[] }).children[0] }); await p.lay('chat-steps', { clientHeight: 400 }); };
+/** At its end, with that row in sight. */
+const withRow = async (): Promise<Drawn> => { const p = await open(ROW, 300); await p.lay('chat-steps', { clientHeight: 20 }); await goes(p, end(p)); return p; };
 /** Its first line is in sight. */
 const atFirst = (p: Drawn, words: string) => { const y = stands(p, words); return y >= 0 && y < 100; };
 
@@ -240,4 +246,21 @@ test('more is written, and before the page has drawn what that made of «New» t
   await act(async () => { await laid(p); await happened(event(31, 'hook.PreToolUse', { tool: 'Read', input: 'a' }, 10)); });
   assert.deepEqual([p.text('chat') !== null, box(p).scrollTop, p.text('chat-new') !== null], [true, 0, true]);
   await p.close();
+});
+
+test('a row they open while the link is cut, or before the hub was heard again, stays under their finger as all is back, whether anything came or not', async () => {
+  const cut = WAYS['with the link cut'], locked = WAYS['on a locked phone, whose link dies'];
+  for (const [what, leaves, returns] of [['cut', cut.leaves, cut.returns], ['unlocked', async (p: Drawn) => { await locked.leaves(p); await seen(true); }, cut.returns]] as const) for (const came of [false, true]) {
+    const p = await withRow();
+    await leaves(p);
+    const y = row(p);
+    assert.ok(y > 0 && y < 300, 'the row is in sight');
+    await opens(p);
+    assert.equal(row(p), y);
+    if (came) await happened(ends(40, DONE), false);
+    await returns(p);
+    assert.deepEqual([row(p), p.text('chat-new') !== null], [y, came], `${what}, ${came ? 'more came' : 'nothing came'}`);
+    await p.close();
+    renew();
+  }
 });

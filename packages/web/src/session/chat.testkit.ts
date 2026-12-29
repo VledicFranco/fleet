@@ -8,7 +8,7 @@ import type { Turn } from './turns.ts';
 
 export const of = (turns: Turn[], drawn = true, load: Talk['load'] = 'loaded', over: object = {}) => createElement(Chat, { s: session(over), online: true, drawn, onAsked: () => undefined, talk: { turns, load, more: false, again: () => undefined } });
 interface Node { textContent: string; offsetTop: number; children: Node[]; querySelector(what: string): Node | null }
-interface Box { scrollTop: number; scrollHeight: number; children: Node[]; all(): Node[] }
+interface Box { scrollTop: number; scrollHeight: number; clientHeight: number; children: Node[]; all(): Node[] }
 export const box = (p: Drawn) => p.node('chat') as Box;
 /** How far down the view the line stands that says this alone. */
 export const stands = (p: Drawn, words: string) => box(p).all().find((n) => n.textContent === words)!.offsetTop - p.down('chat') - box(p).scrollTop;
