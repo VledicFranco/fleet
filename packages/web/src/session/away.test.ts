@@ -295,3 +295,34 @@ test('the link is cut, and they open a row and go on to a little over the end: b
   assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null]);
   await p.close();
 });
+
+test('its browser is taken away while the link is cut, over an answer they saw begin: once that is there as the link is back, they are at its first line', async () => {
+  const cut = WAYS['with the link cut'], p = await open();
+  await goes(p, end(p));
+  await says(words('m', 20, BEGUN));
+  await laid(p);
+  await scrolled(p);
+  await cut.leaves(p);
+  for (const covered of [true, false]) await p.show(page(covered));
+  assert.equal(box(p).scrollTop, end(p));
+  await happened(ends(40, DONE), false);
+  await cut.returns(p);
+  assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null]);
+  await p.close();
+});
+
+test('a page that slept hears what was held for it only once it is seen again: they are at the first line of the answer that was finished meanwhile', async () => {
+  const p = await open();
+  await goes(p, end(p));
+  await says(words('m', 20, BEGUN));
+  await laid(p);
+  await scrolled(p);
+  await seen(false);
+  await seen(true);
+  await says(words('m', 20, DONE), BEGUN.length);
+  await laid(p);
+  await happened(ends(40, DONE));
+  await pong();
+  assert.deepEqual([atFirst(p, 'it begins'), p.text('chat-new')], [true, null]);
+  await p.close();
+});

@@ -6,7 +6,7 @@ import type { ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
 
 /** What reading needs to know of a line: an answer (`her`) is gone to, a step (`act`) and the reader's own words (`you`) are no news, and any other is told. Words that are still
- *  written (`says`) are followed at their end like any growth; who reads further up is led to the first of them, and once they are done to their end. `given`: an answer that only the hub gave (chat.ts).
+ *  written (`says`) are followed at their end like any growth; who reads further up is led to the first of them, and who is part-way in them to their end. `given`: an answer that only the hub gave (chat.ts).
  *  `of`: the message it is, by which it is known again where its `id` is another once more is known of what came before it (session/turns.ts). `letters`: how much is there of what Claude writes, or wrote; `short`: that is not all of
  *  it, and it says so at its end: who stands there reads on from there once the rest comes, and does not go along to where that ends. */
 export interface ReadLine { id: number; kind: ThreadItem['kind'] | 'says'; given?: true; of?: string; letters?: number; short?: boolean }
