@@ -37,20 +37,20 @@ const ROUNDING_PX = 2;
  * counts in neither: a button that gives under the finger, and a banner that rises as it comes, stand where they will be.
  * Scrolling is the owner's: nothing that asks stands in a list that the page scrolls by itself (her question is under her thread).
  * `stands`: the same for a box, whatever the length of the page after it. What sticks to an edge of the screen is told as laid elsewhere with each scroll: there (`sticks`)
- * only its place in what sticks counts, and how high that is. `along`, `room`: how far all of it is scrolled, and how far it can be. `by`: all that a finger scrolls, a page that was pinched larger too.
+ * only its place in what sticks counts, and how high that is. `along`, `room`: how far all of it is scrolled, and how far it can be; a page that springs back from past its end was scrolled to that end. `by`: all that a finger scrolls, a page that was pinched larger too.
  */
 function placeOf(e: HTMLElement): { seen: [number, number]; laid: string; stands: string; sticks: boolean; along: number; room: number; by: string } {
-  let x = 0, y = 0, over = 0, along = 0, room = 0, far = '', stuck: string | null = null;
+  let x = 0, y = 0, over = 0, up = 0, along = 0, room = 0, far = '', stuck: string | null = null;
   for (let at: HTMLElement | null = e; at; at = at.offsetParent as HTMLElement | null) {
     if (getComputedStyle(at).position === 'sticky') stuck = `${x} ${y} of ${at.offsetHeight}`;
     x += at.offsetLeft; y += at.offsetTop;
   }
-  for (let at = e.parentElement; at; at = at.parentElement) { over += at.scrollLeft; along += at.scrollTop; room += at.scrollHeight - at.clientHeight; far += ` ${at.scrollHeight - at.clientHeight}`; }
+  for (let at = e.parentElement; at; at = at.parentElement) { const most = at.scrollHeight - at.clientHeight; over += at.scrollLeft; up += at.scrollTop; along += Math.min(at.scrollTop, most); room += most; far += ` ${most}`; }
   // What a phone's keyboard leaves of the screen: as it goes, all of the page moves.
   const screen = window.visualViewport, high = Math.round(screen?.height ?? 0), right = screen?.offsetLeft ?? 0, down = screen?.offsetTop ?? 0;
   return {
-    seen: [x - over - right, y - along - down],
-    laid: `${x} ${y}${far} ${high}`, stands: `${stuck ?? `${x} ${y}`} ${high}`, sticks: stuck !== null, along, room, by: `${over} ${along} ${right} ${down}`,
+    seen: [x - over - right, y - up - down],
+    laid: `${x} ${y}${far} ${high}`, stands: `${stuck ?? `${x} ${y}`} ${high}`, sticks: stuck !== null, along, room, by: `${over} ${up} ${right} ${down}`,
   };
 }
 

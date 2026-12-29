@@ -164,3 +164,17 @@ test('a box that sticks to the screen\'s foot is told as laid elsewhere with eac
   assert.equal(await goesIn(p), false, 'what stood above it folded');
   await p.close();
 });
+
+test('a page that springs back from past its end, as a phone\'s does after a flick, moved no box by itself; one that gets shorter meanwhile did', async () => {
+  const p = await draw(list(box('half'), ask('one', 'a')));
+  await p.lay('list', { scrollHeight: 900, clientHeight: 400 });
+  // A browser that lets a page go past its end says where it is then too; this page of the test's cuts it there.
+  let at = 0;
+  Object.defineProperty(p.node('list') as object, 'scrollTop', { get: () => at, set: (v: number) => { at = v; } });
+  await wait(460);
+  for (const scrollTop of [470, 560, 520, 500, -60, 0]) { await p.lay('list', { scrollTop }); assert.equal(await goesIn(p), true, `at ${scrollTop} of 500`); }
+  await p.lay('list', { scrollTop: 560 });
+  await p.lay('list', { scrollTop: 440, scrollHeight: 840 });
+  assert.equal(await goesIn(p), false);
+  await p.close();
+});
