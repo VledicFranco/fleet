@@ -33,23 +33,41 @@ const move = (id: string) => fleet.api<SessionInfo & { error?: string }>('POST',
 const moved = async (id: string) => { const at = Date.now(), r = await move(id); expect([r.data.error, r.data.accountId]).toEqual([undefined, to.id]); expect(Date.now() - at).toBeGreaterThan(CHECK_MS - 500); };
 const kinds = async (id: string) => (await fleet.state()).events.filter((e) => e.sessionId === id).map((e) => e.kind);
 
-for (const ms of [0, 300]) {
-  test(`a worker handed off ${ms} ms after it was started with a first prompt has that done on the new account`, async () => {
-    const name = `spawned-${ms}`, s = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), accountId: from.id, cwd: folder(name), name, prompt: 'build the shed' });
+/**
+ * A worker handed off `ms` after `start` gave it (its try's number), with its first words still on their way. On a computer slow at the wrong moment its claude can have taken them
+ * before the handoff was asked for: that is a turn at work, which a handoff cuts. That worker is ended and another one started; each time so is a failure too.
+ */
+async function movedEarly(ms: number, start: (n: number) => Promise<SessionInfo>): Promise<SessionInfo> {
+  for (let n = 1; n <= 5; n++) {
+    const s = await start(n);
     await sleep(ms);
     await moved(s.id);
+    const since = await kinds(s.id), asked = since.indexOf('audit.handoff'), took = since.indexOf('hook.UserPromptSubmit');
+    expect(asked, 'the handoff is on record').toBeGreaterThan(-1);
+    if (took < 0 || took > asked) return s;
+    await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+    await fleet.waitFor((st) => st.sessions.every((x) => x.id !== s.id || x.state === 'exited'), 30_000, 'the late worker ended');
+  }
+  throw new Error('its claude took its first words before the handoff, each time');
+}
+
+for (const ms of [0, 300]) {
+  test(`a worker handed off ${ms} ms after it was started with a first prompt has that done on the new account`, async () => {
+    const { id, name } = await movedEarly(ms, async (n) => fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), accountId: from.id, cwd: folder(`spawned-${ms}-${n}`), name: `spawned-${ms}-${n}`, prompt: 'build the shed' }));
     await expect.poll(async () => { const x = await fleet.session(name); return [x.accountId, x.state, x.lastMessage]; }).toEqual([to.id, 'idle', 'Echo: build the shed']);
-    expect((await kinds(s.id)).filter((k) => k.startsWith('session.initial-prompt'))).toEqual(['session.initial-prompt']);
+    expect((await kinds(id)).filter((k) => k.startsWith('session.initial-prompt'))).toEqual(['session.initial-prompt']);
   });
 
   test(`a task whose worker is handed off ${ms} ms after it shows is done on the new account`, async () => {
-    const { task } = await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { objective: `paint shed ${ms}`, output: 'a painted shed', nodeId: await fleet.nodeId('alpha'), accountId: from.id, cwd: folder(`task-${ms}`), done: { kind: 'owner' } });
-    const name = `task-${task.id}`;
-    await fleet.waitFor((st) => st.sessions.some((x) => x.name === name), 60_000, 'its worker');
-    await sleep(ms);
-    await moved((await fleet.session(name)).id);
+    let task = 0;
+    const { name } = await movedEarly(ms, async (n) => {
+      if (task) await fleet.ok('POST', `/api/tasks/${task}/cancel`); // the one before, whose worker is ended
+      task = (await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { objective: `paint shed ${ms}`, output: 'a painted shed', nodeId: await fleet.nodeId('alpha'), accountId: from.id, cwd: folder(`task-${ms}-${n}`), done: { kind: 'owner' } })).task.id;
+      await fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${task}`), 60_000, 'its worker');
+      return fleet.session(`task-${task}`);
+    });
     await expect.poll(async () => { const x = await fleet.session(name); return [x.accountId, x.lastMessage?.includes(`paint shed ${ms}`)]; }).toEqual([to.id, true]);
-    await expect.poll(async () => (await fleet.ok<{ status: string }>('GET', `/api/tasks/${task.id}`)).status, 'it waits for the owner\'s yes').toBe('suspended');
+    await expect.poll(async () => (await fleet.ok<{ status: string }>('GET', `/api/tasks/${task}`)).status, 'it waits for the owner\'s yes').toBe('suspended');
   });
 }
 
