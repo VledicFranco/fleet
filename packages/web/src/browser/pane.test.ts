@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { ui } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
-import { answered, draw, happens, newPage, seen, wait } from '../page.testkit.ts';
+import { answered, draw, happens, happensNow, newPage, seen, wait } from '../page.testkit.ts';
 import { BrowserChip, usePane, watchBrowser, type Pane } from './index.ts';
 import { BROWSING, fleetOf, session, socketOf } from './view.testkit.ts';
 
@@ -105,6 +105,18 @@ for (const did of ['pointerdown', 'touchmove', 'wheel', 'click', 'keydown', 'inp
     } finally { await over(); }
   });
 }
+
+test('a scroll in the moment before the browser is back counts too: what the hub says is drawn before what the owner did is', async () => {
+  const { says, isOpen, over } = await covering();
+  try {
+    for (const did of ['wheel', 'touchmove']) {
+      await says({});
+      happensNow(did); // React draws after it only once the page has nothing more urgent
+      await says(BROWSING);
+      assert.equal(isOpen(), false, did);
+    }
+  } finally { await over(); }
+});
 
 test('the toast of a browser that went says what is so for as long as it stands: it is back, it is the owner\'s again, its session ended', async () => {
   const { p, says, covers, isOpen, over } = await covering();

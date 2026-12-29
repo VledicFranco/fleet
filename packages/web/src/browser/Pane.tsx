@@ -57,8 +57,8 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   if (s?.id !== at.id) { now = first(s); setAt(now); }
   const setOne = (o: boolean): void => { see(o); setAt((a) => (a.waits ? { id: a.id, open: !o } : a)); };
   const browsing = s ? browsingOf(s, sessions) : null, live = browsing !== null, open = now.open && !!s?.browser, over = open && one;
-  /** It left its place by itself just now. */
-  const [left, setLeft] = useState(false);
+  /** It left its place by itself just now; and whether the owner did anything since, which counts at once: what the hub says next may be drawn before what they did is. */
+  const [left, setLeft] = useState(false), acted = useRef(false);
   const was = useRef({ id: s?.id, live, held: false }), what = live ? 'back' : s?.state === 'exited' ? 'ended' : 'closed', holds = browsing?.held ?? false;
   /** What the toast says now, and whether the owner held it as it went. */
   const told = useRef({ what: 'back' as 'closed' | 'ended' | 'back', held: false }), key = `browser ${s?.id}`;
@@ -73,7 +73,7 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
     if (before.id !== s?.id) setLeft(false);
     // For this page alone: what the next one starts from is the owner's word.
     else if (before.live && !live && over) { setAt({ id: s?.id, open: false }); setLeft(true); say(before.held || (stands() && told.current.held)); }
-    else if (!before.live && live && left && one) { setAt({ id: s?.id, open: true }); setLeft(false); }
+    else if (!before.live && live && left && !acted.current && one) { setAt({ id: s?.id, open: true }); setLeft(false); }
   }, [s?.id, live]);
   useLayoutEffect(() => { was.current = { id: s?.id, live, held: holds }; });
   // The toast says what is so for as long as it stands, whatever the owner is at by then: the browser is there again, or theirs again, or its session ended (one that is
@@ -83,7 +83,8 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   // Whatever the owner presses, types, scrolls or goes to since is what they are at: nothing comes over that.
   useEffect(() => {
     if (!left) return;
-    const done = () => setLeft(false), t = setTimeout(done, BACK_MS);
+    acted.current = false;
+    const done = () => { acted.current = true; setLeft(false); }, t = setTimeout(done, BACK_MS);
     for (const act of ACTS) window.addEventListener(act, done, true);
     return () => { clearTimeout(t); for (const act of ACTS) window.removeEventListener(act, done, true); };
   }, [left]);
