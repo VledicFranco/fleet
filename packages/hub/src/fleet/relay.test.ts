@@ -1,4 +1,5 @@
-// The terminal relay on stand-in sockets: a viewer whose first snapshot the computer refuses, or answers too late, while it stays linked.
+// The terminal relay on stand-in sockets: a viewer whose first snapshot the computer refuses, or answers too late, while it stays linked; and what an
+// owner is told of keys that did not arrive.
 import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -13,20 +14,22 @@ class Page extends EventEmitter {
   got: string[] = [];
   send(m: string | Uint8Array): void {
     if (typeof m !== 'string') { this.got.push(`output ${decodeTermFrame(m)!.seq}`); return; }
-    const said = JSON.parse(m) as { t: string; seq?: number; message?: string };
-    if (said.t !== 'fleet') this.got.push(said.t === 'term.snapshot' ? `snapshot ${said.seq}` : `error ${said.message}`);
+    const said = JSON.parse(m) as { t: string; seq?: number; message?: string; keys?: true };
+    if (said.t !== 'fleet') this.got.push(said.t === 'term.snapshot' ? `snapshot ${said.seq}` : said.t === 'term.error' ? `${said.keys ? 'keys' : 'error'} ${said.message}` : said.t);
   }
   say(t: 'attach' | 'detach'): void { this.emit('message', Buffer.from(JSON.stringify({ t, sessionId: 's' })), false); }
+  types(data: string): void { this.emit('message', Buffer.from(JSON.stringify({ t: 'input', sessionId: 's', data })), false); }
   close(): void { this.readyState = 3; this.emit('close'); }
 }
 
-let asked: Array<{ give: (seq: number) => void; refuse: (why: string) => void }>, there: boolean, linked: boolean, relay: TermRelay;
-beforeEach(() => { asked = []; there = linked = true; });
-/** A relay over the session s, whose computer is linked; each snapshot it is asked for waits in `asked`. */
+let asked: Array<{ give: (seq: number) => void; refuse: (why: string) => void }>, typing: Array<{ arrives: () => void; fails: (why: string) => void }>, there: boolean, linked: boolean, relay: TermRelay;
+beforeEach(() => { asked = []; typing = []; there = linked = true; });
+/** A relay over the session s, whose computer is linked; each snapshot it is asked for waits in `asked`, and what is typed in `typing`. */
 function bench(t: TestContext): Page {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   relay = new TermRelay({
-    session: (id: string) => (there && id === 's' ? { id, nodeId: 'n' } as SessionInfo : undefined), state: () => ({}), toNode: () => linked, type: async () => undefined,
+    session: (id: string) => (there && id === 's' ? { id, nodeId: 'n' } as SessionInfo : undefined), state: () => ({}), toNode: () => linked,
+    type: () => new Promise<void>((ok, no) => { typing.push({ arrives: () => ok(), fails: (why) => no(new Error(why)) }); }),
     rpc: () => new Promise((ok, no) => { asked.push({ give: (seq) => ok({ sessionId: 's', seq, cols: 80, rows: 24, data: '' }), refuse: (why) => no(new Error(why)) }); }),
   } as unknown as RelayHost, 1e9);
   return joins();
@@ -166,4 +169,31 @@ test('a viewer whose socket is more than 8 MiB behind is sent no more of it, but
   await heard();
   output(6);
   assert.deepEqual(p.got, ['snapshot 1', 'output 2', 'snapshot 4', 'output 5', 'output 6']);
+});
+
+test('keys that did not arrive are told as keys, and the first that were typed after that and arrive end it, once', async (t) => {
+  const p = bench(t), k = async (what: (all: typeof typing) => void) => { what(typing); await heard(); };
+  for (const key of ['a', 'b', 'c']) p.types(key);
+  await k((all) => all[1].fails('node offline'));
+  assert.deepEqual(p.got, ['keys node offline']);
+  await k((all) => { all[0].arrives(); all[2].arrives(); });
+  assert.equal(p.got.length, 1, 'what was on its way already says nothing of what comes after');
+  p.types('d'); p.types('e');
+  await k((all) => all[4].fails('node offline'));
+  await k((all) => all[3].arrives());
+  assert.deepEqual(p.got.slice(1), ['keys node offline'], 'nor do keys from before the last that failed');
+  p.types('\u001b[I');
+  await k((all) => all[5].arrives());
+  assert.equal(p.got.length, 2, 'nor what xterm sends by itself');
+  p.types('f'); p.types('g');
+  await k((all) => { all[6].arrives(); all[7].arrives(); });
+  assert.deepEqual(p.got.slice(2), ['term.typed']);
+});
+
+test('what xterm sends by itself and does not arrive is told to nobody, for nobody typed it', async (t) => {
+  const p = bench(t);
+  p.types('\u001b[I');
+  typing[0].fails('node offline');
+  await heard();
+  assert.deepEqual(p.got, []);
 });

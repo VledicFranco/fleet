@@ -34,6 +34,9 @@ function loginOn(term: Terminal): string | null {
 }
 const screenText = (term: Terminal): string => screenRows(term).join('\n').replace(/\n+$/, '');
 
+/** How long it is said at the least that keys did not arrive: the owner types on, and the next may arrive at once. */
+const READ_MS = 5000;
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, enterRef }: {
@@ -46,6 +49,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lost, setLost] = useState<string | null>(null);
   const [attached, setAttached] = useState(false);
   const [blank, setBlank] = useState(false);
   const { connected, keysLost } = useFleet(), missed = keysLost === sessionId;
@@ -104,6 +108,9 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
     let lastSeq = -1;
     let hydrated = false;
     let pending: { seq: number; data: string }[] = [];
+    let told = 0, goes: ReturnType<typeof setTimeout> | undefined;
+    /** Keys arrive again, or the terminal is there anew and shows what did: no more is said of those that did not, once it could be read. */
+    const lostNoMore = () => { clearTimeout(goes); goes = setTimeout(() => setLost(null), Math.max(0, told + READ_MS - Date.now())); };
     const handler: TermHandler = {
       onSnapshot(s: TermSnapshot) {
         term.reset();
@@ -114,6 +121,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
         for (const f of pending) if (f.seq > lastSeq) { lastSeq = f.seq; term.write(f.data, written); }
         pending = [];
         setError(null);
+        lostNoMore();
         setAttached(true);
         expose();
       },
@@ -123,9 +131,13 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
         lastSeq = seq;
         term.write(data, written);
       },
-      onError(message) {
-        setError(message);
+      onError(message, keys) {
+        if (!keys) { setError(message); return; }
+        clearTimeout(goes);
+        told = Date.now();
+        setLost(message);
       },
+      onTyped: lostNoMore,
     };
     wsManager.attach(sessionId, handler);
     const input = term.onData((data) => {
@@ -136,6 +148,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
 
     return () => {
       wsManager.detach(sessionId, handler);
+      clearTimeout(goes);
       input.dispose();
       resized.dispose();
       end.stop();
@@ -179,8 +192,9 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
         <span className="muted small">{cols}×{rows}{attached ? '' : ' · attaching…'}</span>
         <button className="btn btn-small btn-quiet" onClick={fitToView} title="Resize the session to fit this window" data-testid="fit-terminal">Fit to window</button>
       </div>
-      {/* Always there, for a screen reader tells what changes in it and not what comes with it; empty, it takes no room. */}
+      {/* Both always there, for a screen reader tells what changes in one and not what comes with it; empty, they take no room. */}
       <div className={error ? 'error' : undefined} role="status" data-testid="terminal-error">{error}</div>
+      <div className={lost ? 'error' : undefined} role="status" data-testid="keys-error">{lost && `Some keys did not arrive: ${lost}`}</div>
       <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />

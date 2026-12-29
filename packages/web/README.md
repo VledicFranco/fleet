@@ -138,7 +138,7 @@ form, an opened card whose list moves or changes, and what an answer to a card t
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `kit/timeline.test.ts`: a session's timeline says each thing once;
 `kit/useTasks.test.ts`: the tasks, or the one the list was opened at, asked for again after a request that failed, and which of two answers counts;
-`session/terminal.test.ts`: what a terminal says while it is not there; `session/turns.test.ts` and `session/chat.test.ts`: a worker's conversation from its events, in any order and twice, with nothing made up, which view its page opens on, and which one it goes back to from its browser; `session/covered.test.ts`: where a conversation stands once its browser no longer covers it;
+`session/terminal.test.ts`: what a terminal says while it is not there, and of keys that did not arrive; `session/turns.test.ts` and `session/chat.test.ts`: a worker's conversation from its events, in any order and twice, with nothing made up, which view its page opens on, and which one it goes back to from its browser; `session/covered.test.ts`: where a conversation stands once its browser no longer covers it;
 `kit/asked.test.ts`: a command too long for its place never looks whole, at any height;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them; `mission/sheet.test.ts`: the room kept for a phone's sheet, and a page that stands while the window's height changes;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;

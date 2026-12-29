@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { TASKS_NOTE, type AccountInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
+import { login, openPanel, openSession, picture, expectScreen } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -53,6 +53,29 @@ test('node restart: the session comes back with its conversation (claude --resum
   await page.getByTestId('composer').fill('after restart');
   await page.getByTestId('composer-send').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: after restart');
+});
+
+test('keys typed at a terminal whose computer is away are said not to have arrived, apart from why it is away; both go once it is back, and it takes keys again', async ({ page }) => {
+  const s = await fleet.session('survivor'), away = page.getByTestId('terminal-error'), lost = page.getByTestId('keys-error');
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /Echo: after restart/);
+  await fleet.stopNode('beta');
+  await expect(away).toHaveText('node disconnected');
+  await expect(lost).toHaveText('');
+  await page.getByTestId('terminal-frame').click();
+  await page.keyboard.type('ab');
+  await expect(lost).toHaveText('Some keys did not arrive: node beta is offline');
+  await expect(away).toHaveText('node disconnected');
+  await picture(page, 'keys-did-not-arrive.png');
+  await fleet.startNode('beta');
+  await expect.poll(async () => (await fleet.session('survivor')).state).toBe('idle');
+  await expect(away).toHaveText('');
+  await expect(lost).toHaveText('');
+  await page.keyboard.type('goes in');
+  await expectScreen(page, /❯ goes in/);
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Backspace');
+  await expect(page.locator('.term-pane > .error')).toHaveCount(0);
 });
 
 // Without the variable of @fleet/claude's launch.ts fake-claude stands at «This session belongs to another account» here, as Claude Code did on an owner's computer.

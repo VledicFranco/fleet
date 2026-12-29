@@ -395,7 +395,10 @@ export type HubToBrowser =
   /** The owner's standing rules and those offered to them (H-10), on connect and whole again at each change. Only a browser gets it. */
   | ({ t: 'rules' } & Rules)
   | ({ t: 'term.snapshot' } & TermSnapshot)
-  | { t: 'term.error'; sessionId: string; message: string }
+  /** Its terminal is not there, or (`keys`) what the owner typed in it did not arrive; a hub from before `keys` leaves it out. */
+  | { t: 'term.error'; sessionId: string; message: string; keys?: true }
+  /** Keys typed after such as did not arrive did: that is over. */
+  | { t: 'term.typed'; sessionId: string }
   /** What a watched browser shows, and why it cannot be watched (W-2). Picture frames come as binary (view.ts). Only a browser gets them. */
   | ViewState
   /** What Claude writes in running turns (ADR-043), on connect all there is of it, then what comes of it. Only a browser gets it. */

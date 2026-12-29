@@ -118,9 +118,10 @@ test('loading a session page does not jitter: the terminal is born at the sessio
   expect(seen.gutter).toBe('stable both-edges');
   expect(new Set(seen.grids), 'every grid the terminal had').toEqual(new Set([`${s.cols}x${s.rows}`]));
   expect(new Set(seen.widths).size, `pane widths: ${seen.widths.join(', ')}`).toBe(1);
-  // What would say why it is not there stands over it all the time, for a screen reader, and takes no room of it.
-  const why = page.getByTestId('terminal-error');
-  expect([await why.getAttribute('role'), await why.textContent(), await why.evaluate((e) => [e.getBoundingClientRect().height, e.nextElementSibling!.getBoundingClientRect().top - e.previousElementSibling!.getBoundingClientRect().bottom])]).toEqual(['status', '', [0, 0]]);
+  // What would say why it is not there, or that keys did not arrive, stands over it all the time, for a screen reader, and takes no room of it.
+  const over = page.locator('.term-pane > [role="status"]');
+  await expect(over).toHaveText(['', '']);
+  expect(await page.evaluate(() => document.querySelector('.term-wrap')!.getBoundingClientRect().top - document.querySelector('.term-toolbar')!.getBoundingClientRect().bottom)).toBe(0);
 });
 
 test('composer prompt and direct typing in the terminal both reach Claude; Stop hook result shows up', async ({ page }) => {

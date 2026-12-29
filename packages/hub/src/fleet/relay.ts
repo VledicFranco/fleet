@@ -4,12 +4,13 @@
 // for again while they stay. Browser input marks the owner as typing.
 import type { WebSocket } from 'ws';
 import type { FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
-import { BrowserToHub, decodeTermFrame, DropLog } from '@fleet/protocol';
+import { BrowserToHub, decodeTermFrame, DropLog, typedKeys } from '@fleet/protocol';
 import { guardSocket } from './sockets.ts';
 
 /** `buffer`: what comes while its snapshot is on its way; null: none is, and nothing is kept, for the next has it all. */
 interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> | null }
-interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment> }
+/** `missed`: by session, a mark of the last keys typed here that did not arrive, until later ones do. */
+interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment>; missed: Map<string, symbol> }
 
 /** How long after the `failed`th snapshot in a row that did not come the next is asked for. */
 const againMs = (failed: number): number => Math.min(1000 * 2 ** (failed - 1), 30_000);
@@ -41,7 +42,7 @@ export class TermRelay {
 
   accept(ws: WebSocket): void {
     guardSocket(ws, 'browser', this.heartbeatMs);
-    const b: BrowserConn = { ws, attached: new Map() };
+    const b: BrowserConn = { ws, attached: new Map(), missed: new Map() };
     this.browsers.add(b);
     this.sendTo(b, { t: 'fleet', ...this.host.state() });
     for (const greet of this.greetings) this.sendTo(b, greet());
@@ -57,7 +58,7 @@ export class TermRelay {
       if (m.t === 'attach') void this.attach(b, m.sessionId);
       else if (m.t === 'detach') this.detach(b, m.sessionId);
       else if (m.t === 'input' && s) {
-        this.host.type(s, m.data).catch((e) => this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message }));
+        this.input(b, s, m.data);
       } else if (m.t === 'resize' && s) {
         this.host.rpc(s.nodeId, 'session.resize', { sessionId: s.id, cols: Math.max(20, Math.min(500, m.cols)), rows: Math.max(5, Math.min(200, m.rows)) }).catch(() => undefined);
       }
@@ -106,6 +107,16 @@ export class TermRelay {
 
   private sendTo(b: BrowserConn, m: HubToBrowser): void { if (b.ws.readyState === 1) b.ws.send(JSON.stringify(m)); }
 
+  /** Keys that did not arrive are told, and that keys do again once some that were typed after them did: those before say nothing of it. */
+  private input(b: BrowserConn, s: SessionInfo, data: string): void {
+    const sent = this.host.type(s, data), missed = b.missed.get(s.id);
+    if (!typedKeys(data)) { sent.catch(() => undefined); return; } // what xterm sends by itself: nobody misses it
+    sent.then(
+      () => { if (missed && b.missed.get(s.id) === missed) { b.missed.delete(s.id); this.sendTo(b, { t: 'term.typed', sessionId: s.id }); } },
+      (e) => { b.missed.set(s.id, Symbol()); this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message, keys: true }); },
+    );
+  }
+
   private async attach(b: BrowserConn, sessionId: string): Promise<void> {
     if (!this.host.session(sessionId)) { this.sendTo(b, { t: 'term.error', sessionId, message: 'no such session' }); return; }
     let set = this.viewers.get(sessionId);
@@ -141,7 +152,7 @@ export class TermRelay {
   }
 
   private detach(b: BrowserConn, sessionId: string): void {
-    b.attached.delete(sessionId);
+    b.attached.delete(sessionId); b.missed.delete(sessionId);
     const set = this.viewers.get(sessionId);
     if (!set) return;
     set.delete(b);

@@ -12,7 +12,9 @@ import { WordsChannel } from './words.ts';
 export interface TermHandler {
   onSnapshot(s: TermSnapshot): void;
   onData(seq: number, data: string): void;
-  onError(message: string): void;
+  /** It is not there; or, of `keys`, what was typed did not arrive, until `onTyped`. */
+  onError(message: string, keys?: boolean): void;
+  onTyped(): void;
 }
 
 export interface StoreState extends FleetState {
@@ -459,12 +461,9 @@ class WsManager {
         this.confirmed('rules');
         this.patch({ rules: msg.rules, offers: msg.offers });
         break;
-      case 'term.snapshot':
-        this.attached.get(msg.sessionId)?.onSnapshot(msg);
-        break;
-      case 'term.error':
-        this.attached.get(msg.sessionId)?.onError(msg.message);
-        break;
+      case 'term.snapshot': this.attached.get(msg.sessionId)?.onSnapshot(msg); break;
+      case 'term.error': this.attached.get(msg.sessionId)?.onError(msg.message, msg.keys); break;
+      case 'term.typed': this.attached.get(msg.sessionId)?.onTyped(); break;
       case 'view.state': case 'view.error':
         views.said(msg);
         break;
