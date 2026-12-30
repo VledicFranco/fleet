@@ -76,6 +76,8 @@ test('ADR-040 §6: a session that joins another\'s browser starts none: its serv
     assert.match(kept, /keeps its logins in the profile mail/);
     assert.match(said, /`browser_close` is refused here/);
     assert.match(said, /neither close nor move away a tab you did not open/);
+    // Playwright tells a session that joins after a crash nothing until it calls a tool there, and then only this.
+    assert.match(said, /«Page crashed» or «Target crashed», open a new tab with `browser_tabs` \(action `new`\) and work there, and leave the other tabs as they are/);
     assert.match(said, /A file a page downloads there is saved in your working folder too/);
     assert.doesNotMatch(said, /does not run/);
     // A helper started again after its host ended or was removed (a handoff, a revive) is told that it has no browser now.
