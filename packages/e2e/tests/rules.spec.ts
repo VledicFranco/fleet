@@ -282,8 +282,9 @@ test('H-10: a worker that a rule ended is started again from its page, in the sa
   await page.goto(`${fleet.url}/#/session/${workers.get('till')!.id}`);
   // On a phone it stands apart from the button that takes the session off the list.
   await page.setViewportSize({ width: 390, height: 780 });
-  const [again, remove] = await Promise.all(['start-again', 'forget-session'].map(async (id) => (await page.getByTestId(id).boundingBox())!));
-  expect(remove.x - (again.x + again.width), 'between them').toBeGreaterThanOrEqual(8);
+  // Measured in one moment: the page they stand on may still be sliding in, where their 8 px read as 7.9999.
+  const between = await page.getByTestId('start-again').evaluate((again) => document.querySelector('[data-testid="forget-session"]')!.getBoundingClientRect().left - again.getBoundingClientRect().right);
+  expect(between, 'between them').toBeGreaterThan(7.9);
   await page.screenshot({ path: test.info().outputPath('ended-under-a-rule.png'), animations: 'disabled' });
   // It takes no press for a second after it came.
   await expect(page.getByTestId('start-again')).not.toHaveAttribute('aria-disabled', 'true');
