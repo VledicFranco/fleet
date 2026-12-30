@@ -15,12 +15,13 @@ export function lastLine(term: Terminal): number {
  */
 export function followEnd(term: Terminal, frame: HTMLElement): { follow: () => void; stop: () => void } {
   const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
-  let end = 0, height = -1, at = -1, follows = true;
+  let end = 0, height = -1, at = -1, follows = true, typed = 0;
   const look = () => {
     const top = frame.scrollTop;
     // Only in a frame of the size it was left at: as that changes, the browser moves what is in it, not the owner. And only
     // once they moved: a screen that is drawn anew is short for a moment, and its top is then no place they went to for its end.
     if (frame.clientHeight !== height || top === at) return;
+    if (typed && follows) { frame.scrollTop = at; return; }
     at = top;
     follows = top >= Math.min(end, frame.scrollHeight - height) - 8;
   };
@@ -32,8 +33,12 @@ export function followEnd(term: Terminal, frame: HTMLElement): { follow: () => v
     if (follows) frame.scrollTop = end;
     at = frame.scrollTop;
   };
+  // Text that goes into the field that takes the keys (a space, a capital, an accent) has the browser bring that field into sight, and it stands at
+  // the terminal's cursor: at the top of a screen drawn in pieces. The owner went nowhere. The browser tells of that scroll before the next frame.
+  const typing = () => { look(); cancelAnimationFrame(typed); typed = requestAnimationFrame(() => { typed = 0; }); };
   const sized = new ResizeObserver(follow);
   for (const el of [frame, screen]) if (el) sized.observe(el);
   frame.addEventListener('scroll', look, { passive: true });
-  return { follow, stop: () => { sized.disconnect(); frame.removeEventListener('scroll', look); } };
+  frame.addEventListener('beforeinput', typing);
+  return { follow, stop: () => { sized.disconnect(); cancelAnimationFrame(typed); frame.removeEventListener('scroll', look); frame.removeEventListener('beforeinput', typing); } };
 }

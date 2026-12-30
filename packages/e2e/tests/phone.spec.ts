@@ -2,12 +2,12 @@
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
 // account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
-// what a phone's screen has room for: who asks first in the list, an audit log to read, a session's keys and prompt box, what became there of
-// the keys and of a long message, and, with the hub away, since when beside why.
+// what a phone's screen has room for: who asks first in the list, an audit log to read, a session's keys and prompt box, where its terminal
+// stands as the owner types, what became there of the keys and of a long message, and, with the hub away, since when beside why.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AccountInfo, SessionInfo } from '@fleet/protocol';
+import { encodeTermFrame, type AccountInfo, type SessionInfo, type TermSnapshot } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { covered, drawnIn, expectScreen, login, openSession } from '../src/ui.ts';
 
@@ -396,6 +396,40 @@ test('the network goes while the owner types in a session on a phone: what becam
     await expect.poll(async () => { const now = await fleet.session('oven'); return now.state === 'idle' && now.lastPrompt?.startsWith('The build of the shop went well'); }).toBe(true);
   }
   await fleet.ok('DELETE', `/api/sessions/${s.id}`); // the computer takes eight, and the next test needs one
+});
+
+test('a space typed while the cursor of a session stands at the top of its screen leaves its terminal at its end, and who scrolls away stays there', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'lamps', { accountId: (await fleet.loggedInAccount('alpha', 'lamps')).id });
+  let snapshot: TermSnapshot | undefined, tell!: (m: string | Buffer) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    tell = (m) => ws.send(m);
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { if (typeof m === 'string' && m.includes('"t":"term.snapshot"')) snapshot = JSON.parse(m) as TermSnapshot; ws.send(m); });
+  });
+  await login(page, fleet);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /❯/);
+  const frame = page.getByTestId('terminal-frame'), field = page.locator('.xterm-helper-textarea');
+  const fromEnd = () => frame.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+  await frame.click();
+  await expect.poll(fromEnd).toBe(0);
+  // The network is back while Claude Code draws: what it holds comes whole, and then the end of that drawing, which puts the cursor back where the
+  // terminal, begun anew, was never told to keep it. Its number is one the hub gives to nothing.
+  tell(JSON.stringify(snapshot));
+  tell(Buffer.from(encodeTermFrame({ sessionId: s.id, seq: snapshot!.seq + 0.5, data: '\x1b8' })));
+  await expect(field).toHaveCSS('top', '0px');
+  expect(await fromEnd(), 'before a key').toBe(0);
+  await page.keyboard.type(' lamps');
+  await expectScreen(page, /❯\s+lamps/);
+  await expect.poll(fromEnd, 'the end of the terminal').toBe(0);
+  // In a frame of its own: until one is drawn after a key, what moves is the browser's doing.
+  await frame.evaluate((e) => new Promise<void>((done) => { requestAnimationFrame(() => { e.scrollTop = 0; done(); }); }));
+  await page.keyboard.type('x');
+  await expectScreen(page, /lampsx/);
+  expect(await frame.evaluate((e) => e.scrollTop), 'who scrolled up').toBe(0);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
 test('the hub away: a phone says since when, in words, and what failed for it stands under that, never over it', async ({ page }) => {
