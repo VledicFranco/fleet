@@ -27,6 +27,10 @@ test('a prompt whose sender is on record is said once, whichever was written fir
   // With images (ADR-044) too, words or none; that one reached the computer before is no line of its own.
   assert.deepEqual(says(event('audit.picture', { type: 'image/png', bytes: 9 }), sent('fix it', { pictures: [9] }), took('[Image #1] \nfix it')), ['prompt fix it']);
   assert.deepEqual([says(sent('', { pictures: [9, 9] }), took('[Image #2] [Image #3]')), eventDetail(sent('', { pictures: [9, 9] })), eventDetail(sent('fix it', { pictures: [9] }))], [['prompt'], '2 images', '1 image · fix it']);
+  // Long words with an image: the node cuts the prompt with that image's line in it, and the record the words alone (2,000 of each).
+  const long = 'why does it look like this? '.repeat(100);
+  assert.deepEqual(says(sent(long.slice(0, 2000), { pictures: [9] }), took(`[Image #1] \n${long}`.slice(0, 2000))).length, 1);
+  assert.deepEqual([says(sent('fix it', { pictures: [9] }), took('[Image #1] \nfix that')).length, eventDetail(took('[Image #1] \nfix that')), eventDetail(took('[Image #2]'))], [2, '1 image · fix that', '1 image'], 'typed in its terminal: another prompt, and its images are counted there too');
   assert.deepEqual(says(took('again'), sent('again'), took('again')), ['UserPromptSubmit again', 'prompt again'], 'one record answers for one prompt');
   assert.deepEqual(says(sent('fix it', { refused: 'it is at work' }), took('fix it')), ['prompt fix it', 'UserPromptSubmit fix it'], 'a refused one was never typed');
   assert.deepEqual(says(event('audit.prompt', { login: true }), event('hook.UserPromptSubmit')), ['prompt', 'UserPromptSubmit'], 'no words, no match');

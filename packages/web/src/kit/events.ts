@@ -2,7 +2,7 @@
 // showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
 // (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
 import type { AccountInfo, FleetEvent, NodeInfo, Report, Reported, RuleWhy, SessionInfo } from '@fleet/protocol';
-import { picturesText, reportOf } from '@fleet/protocol/browser';
+import { picturesText, reportOf, withoutPictures } from '@fleet/protocol/browser';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 import { copyLine } from './worktree.ts';
@@ -340,9 +340,10 @@ export function eventDetail(e: FleetEvent): string {
   if (e.kind === 'audit.rule.grant') return String(d.words); // whole: it is what was granted
   if (e.kind === 'audit.rule.act') return `${String(d.used)} of ${String(d.perDay)} in 24 hours`;
   if (e.kind === 'rule.refused') return Object.hasOwn(UNCOVERED, String(d.why)) ? UNCOVERED[d.why as RuleWhy] : '';
-  // How many images went with it: their sizes are on record, and nothing else of them (ADR-044).
-  const n = e.kind === 'audit.prompt' && Array.isArray(d.pictures) ? picturesText(d.pictures.length) : '';
-  if (n) return [n, typeof d.text === 'string' ? d.text.slice(0, 80) : ''].filter(Boolean).join(' · ');
+  // How many images went with it: their sizes are on record, and nothing else of them (ADR-044). One put in by hand in the terminal is known by Claude Code's line for it.
+  const sent = e.kind === 'audit.prompt' && Array.isArray(d.pictures) ? { pictures: d.pictures.length, words: String(d.text ?? '') }
+    : e.kind === 'hook.UserPromptSubmit' && typeof d.prompt === 'string' && !reported(e) ? withoutPictures(d.prompt) : null;
+  if (sent?.pictures) return [picturesText(sent.pictures), sent.words.slice(0, 80)].filter(Boolean).join(' · ');
   const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? (reported(e)?.text ?? d.prompt) ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
