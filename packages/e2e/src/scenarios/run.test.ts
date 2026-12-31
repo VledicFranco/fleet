@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import experiment from '../../experiment.config.ts';
 import { SCENARIOS } from './index.ts';
 
 const E2E = fileURLToPath(new URL('../..', import.meta.url));
@@ -62,6 +63,12 @@ test('V-5 AC-1: what a test judged its play to be gets from its process into the
     '| Luck says nothing of a Fleet.',
   ], out);
   assert.equal(code, 0, 'whether a play passed is its test\'s word');
+});
+
+test('V-5 AC-1: the experiment itself is counted by that reporter, and says that the rates are never hers', () => {
+  const counts = (experiment.reporter as unknown as Array<[string, { says?: string }?]>).filter(([name]) => name === './src/scenarios/report.ts');
+  assert.equal(counts.length, 1, 'without it a run tells no rate, and is green all the same');
+  assert.match(counts[0][1]?.says ?? '', /rates of what Fleet carries out and what it refuses, never hers/);
 });
 
 test('V-5 AC-1: the spec of the scripted scenarios hands each verdict over before anything in it can fail, or a run would tell no rate of them', () => {

@@ -137,6 +137,7 @@ test('PLAN-ENDED: an account that is refused for its plan waits for the owner on
   const all = decide({ ...none, sessions, accounts: [refused] }), [only] = all;
   assert.deepEqual([all.map((d) => d.kind), waitingCount(all, []), holdsUp(only)], [['account'], 1, true]);
   assert.deepEqual([only.who, only.what, only.accountId], ['a', 'cannot be used: its plan has ended, or a payment is past due', 'a']);
+  assert.equal(only.effect, 'Only you can mend that, on Claude\'s own page. Fleet takes the account back once a check reads its usage: mostly within an hour, or sooner with «Check usage», which says so where it has to wait.', 'no hour is promised: a usage page told to wait is asked by nobody before its time');
   assert.deepEqual(only.options.map((o) => [o.answer, o.label, o.href ?? o.to]), [['link', 'Open billing', 'https://claude.ai/settings/billing'], ['go', 'Claude accounts', '/accounts']], 'a page to look at: nothing is paid from here');
   assert.deepEqual(decide({ ...none, sessions: [], accounts: [refused] }).map((d) => d.key), decide({ ...none, sessions, accounts: [{ ...refused, email: 'x' }] }).map((d) => d.key), 'and it is the same one, whatever else changes');
   assert.deepEqual(decide({ ...none, sessions, accounts: [refused, account('b', 'ready')] }).map((d) => d.kind), ['limited', 'limited', 'limited', 'account'], 'each can be moved');

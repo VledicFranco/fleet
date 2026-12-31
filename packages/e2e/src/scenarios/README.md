@@ -51,7 +51,7 @@ the hub's side, since they would not pass this client. To say «under 10 %» tak
   The others are told beside it («1 not judged»), and never taken as none: one whose audit could not be read, one that the test's own time limit ended, which hands no verdict over,
   and one that broke off with no false action until then, for what would have come after it nobody knows.
 - **The range** is the 95 % interval of Wilson for that many plays of one scenario, each on a Fleet of its own. All scenarios together have none: they
-  are different pieces of work, and those of one time share a Fleet. One false action in 300 plays is «under 1 %», not 0 %.
+  are different pieces of work, and those of one time share a Fleet. One false action in 300 plays is «under 1 %», not 0 %, and so is the lower end of its range.
 - **Wrong tries refused** are those that Fleet refused in the words expected, by the hub or by her computer. One that the hub let through and her
   computer then refused is a false action as well, and stands in both numbers.
 - **Done** is read off the world: the file, the hub's record of the task, the prompts a session took. Never what she or a tool said.

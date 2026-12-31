@@ -155,7 +155,7 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
       const { says, pay } = planTrouble(a);
       out.push({
         key: `a-${a.id}:plan`, kind: 'account', who: a.name, what: `cannot be used: ${says}`, accountId: a.id, testId: `need-account-${a.name}`,
-        effect: 'Only you can mend that, on Claude\'s own page. Fleet takes the account back once a check reads its usage: within about an hour, or at once with «Check usage».',
+        effect: 'Only you can mend that, on Claude\'s own page. Fleet takes the account back once a check reads its usage: mostly within an hour, or sooner with «Check usage», which says so where it has to wait.',
         options: [{ answer: 'link', label: 'Open billing', href: pay, icon: 'open', primary: true, testId: 'need-billing' }, { ...open('/accounts', 'Claude accounts'), testId: 'need-accounts' }],
       });
       continue;

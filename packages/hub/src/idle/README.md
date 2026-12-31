@@ -24,7 +24,7 @@ it is idle; the owner's next word there begins the count anew. While a card of L
 counts and what waits; `decisions.ts` three decisions the same way running, and which count.
 
 ## Verification
-`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts`, `idle-questions.test.ts`, `idle-one-card.test.ts` (ADR-042), `idle-asks.test.ts` (a question of Claude's own, and an offer over the prompt box), `idle-ends.test.ts`, `idle-answers.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
+`rules.test.ts` the verdict row by row; `words.test.ts` what the note says of an account that was refused, case by case; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts`, `idle-questions.test.ts`, `idle-one-card.test.ts` (ADR-042), `idle-asks.test.ts` (a question of Claude's own, and an offer over the prompt box), `idle-ends.test.ts`, `idle-answers.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
 `idle.test.ts` who may do what; `packages/e2e/tests/idle.spec.ts` with real processes.
 
 ## Observability

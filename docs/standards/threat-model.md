@@ -565,7 +565,7 @@ anything went in (`packages/node/src/session/note.ts#this.keysAt`), so a worker 
 and again can put off what Fleet would type into that worker's own session, and into no other. The page is no wall: whoever
 holds the owner's cookie sends keys as the owner (a). What is held back and what counts is one list of shapes, held against
 the answers of the xterm the page has; a new version turns that test red until somebody has read what it answers.
-- Mitigation: the page sends no answer of its terminal's (`packages/web/src/session/Terminal.tsx#isTerminalAnswer(data)`, `packages/protocol/src/keys.ts#isTerminalAnswer`).
+- Mitigation: the page sends no answer of its terminal's but that of a cursor in the first row, whose bytes are those of F3 with a modifier (`packages/web/src/session/Terminal.tsx#isTerminalAnswer(data)`, `packages/protocol/src/keys.ts#isTerminalAnswer`).
 - Mitigation: what xterm sends by itself is taken out before anything counts as typed (`packages/protocol/src/keys.ts#REPORTS`), on the hub (`packages/hub/src/fleet/hub.ts#typedKeys(data)`) and on the node (`packages/node/src/session/typing.ts#typedKeys(data)`).
 - Test: `packages/protocol/src/keys.test.ts` — what xterm sends by itself is no key: focus, the mouse, its answers to the program; what somebody typed stays, around them too
 - Test: `packages/hub/src/api/prompt-senders.test.ts` — what xterm sends by itself over a terminal (focus gone, the mouse moved) is no typing: Lysica's prompt is not refused for it; a key of the owner's is

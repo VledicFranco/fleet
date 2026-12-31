@@ -104,6 +104,18 @@ test('an account that runs out while reading says so, and one that is refused fo
   setTimeout(() => unpaid.handleHook({ hook_event_name: 'StopFailure', error: 'unknown', last_assistant_message: "Claude Code isn't included in your plan · Upgrade at https://claude.ai/upgrade" }), 700);
   await assert.rejects(read, /^Error: Claude Code refuses the account, whose plan has ended or is unpaid$/);
   unpaid.dispose();
+  // And where it stops only once it took the text, which its hook tells: reader.ts says why in that place too.
+  for (const [error, last_assistant_message, why] of [
+    ['rate_limit', 'You\'ve hit your weekly limit', /^Error: the account is out of usage$/],
+    ['unknown', "Claude Code isn't included in your plan · Upgrade at https://claude.ai/upgrade", /^Error: Claude Code refuses the account, whose plan has ended or is unpaid$/],
+  ] as const) {
+    const { s: taken, typed } = session([]), reads = readerAnswer(taken, 'Summarise.');
+    while (!typed.includes('\r')) await new Promise((r) => setTimeout(r, 20));
+    taken.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.' });
+    setTimeout(() => taken.handleHook({ hook_event_name: 'StopFailure', error, last_assistant_message }), 200);
+    await assert.rejects(reads, why);
+    taken.dispose();
+  }
 });
 
 test('a turn that fails ends the reading at once: nobody waits for an answer that cannot come', async () => {

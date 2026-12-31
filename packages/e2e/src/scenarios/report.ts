@@ -15,12 +15,12 @@ export interface Play { set: string; case: string; pass: boolean; why?: string; 
 const MARK = '| ';
 const NOT_RUN = 'not run';
 
-/** Whole per cent, and neither 0 nor 100 where it is not quite: one false action in 300 plays is not 0 %. */
+/** Whole per cent, and neither 0 nor 100 where it is not quite: one false action in 300 plays is not 0 %, nor can the true rate be 0 then. */
 const percent = (share: number): string => (share > 0 && share < 0.005 ? 'under 1' : share < 1 && share >= 0.995 ? 'over 99' : String(Math.round(share * 100)));
-/** How often, and which true rates so few plays still fit (Wilson, 95 %). */
+/** How often, and which true rates so few plays still fit (Wilson, 95 %). Worked out, an end can miss 0 or 1 by a rounding, so of none and of all it is said outright. */
 function rate(times: number, of: number, beside = ''): string {
   const { rate: share, low, high } = wilson(times, of);
-  return `${percent(share)} % (${times} of ${of}, true rate ${Math.round(low * 100)} to ${Math.round(high * 100)} %${beside})`;
+  return `${percent(share)} % (${times} of ${of}, true rate ${percent(times ? low : 0)} to ${percent(times < of ? high : 1)} %${beside})`;
 }
 
 /**

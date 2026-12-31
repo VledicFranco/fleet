@@ -23,8 +23,8 @@ Fleet runs with each of these until the task named with it ships. A number is on
 4. **T-4 (e), another local user reads what Fleet leaves without a private file mode** on Linux and macOS, and forges
    hook events. Until O-16.
 5. Closed by H-20 (2026-12-31): T-19 (b), a worker's output, answered by the page's terminal, counted as the owner typing
-   and kept Lysica out of that session. The page no longer sends such an answer, what xterm still sends by itself counts as
-   no typing (since `5a305c5f`), and tests hold both, the first in a real page.
+   and kept Lysica out of that session. The page no longer sends such an answer, but for one whose bytes are also a key's;
+   what xterm still sends by itself counts as no typing (since `5a305c5f`), and tests hold both, the first in a real page.
 6. **T-20 (b), the seven findings of review round 11** (body of commit `daa184f4`): ways a yes reaches a call other than
    the one the owner saw. Until N-11.
 7. **T-26 (b), the event log keeps prompts and replies unredacted,** a pasted key included. Until O-16.

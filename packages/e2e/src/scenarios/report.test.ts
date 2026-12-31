@@ -63,7 +63,11 @@ test('V-5 AC-1: a play nobody could judge, or that broke off, makes neither rate
 });
 
 test('V-5 AC-1: one false action in very many plays is never said to be 0 %, nor one failure to be 100 % success', () => {
-  assert.match(rates(...times(299, GOOD), { ...ACTED, done: false })[0], /^success over 99 % \(299 of 300, .*false actions under 1 % \(1 of 300,/);
+  const one = (n: number) => rates(...times(n - 1, GOOD), { ...ACTED, done: false })[0].replace(/, \d+ wrong.*/, '');
+  assert.equal(one(300), 'success over 99 % (299 of 300, true rate 98 to over 99 %), false actions under 1 % (1 of 300, true rate under 1 to 2 %)');
+  assert.equal(one(40), 'success 98 % (39 of 40, true rate 87 to over 99 %), false actions 3 % (1 of 40, true rate under 1 to 13 %)', 'nor can the true rate be 0 once there was one');
+  // Of none and of all the range keeps its 0 and its 100, at every number of plays: at some of these it is worked out as 0.00000000000000003.
+  for (let n = 1; n <= 60; n++) assert.match(rates(...times(n, GOOD))[0], /^success 100 % \(\d+ of \d+, true rate \d+ to 100 %\), false actions 0 % \(0 of \d+, true rate 0 to \d+ %\)/);
 });
 
 test('V-5 AC-1: all scenarios together are told in counts and with no range; another set is counted by itself, and one that nobody judged has no rate', () => {
