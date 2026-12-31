@@ -1,4 +1,4 @@
-// An account whose plan has ended or is unpaid (`refused` in .fake-usage.json, ADR-NNN): what a turn on it does, and what `/usage` shows. Driven through a real PTY as the node does (pty.testkit.ts).
+// An account whose plan has ended or is unpaid (`refused` in .fake-usage.json, ADR-058): what a turn on it does, and what `/usage` shows. Driven through a real PTY as the node does (pty.testkit.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hooksFor, MAIN, seed, settingsFor, start, tmp, waitHook } from './pty.testkit.ts';

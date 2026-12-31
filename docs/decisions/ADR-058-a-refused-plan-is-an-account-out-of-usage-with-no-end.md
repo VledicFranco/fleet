@@ -1,6 +1,6 @@
-# ADR-NNN · A plan that Claude Code refuses is an account out of usage with no end, and only the owner can mend it
+# ADR-058 · A plan that Claude Code refuses is an account out of usage with no end, and only the owner can mend it
 
-- **Status:** Proposed 2026-12-31 by the agent that built it. It is Lysica's to accept with the review of the change, on the owner's word of 2026-12-22 to take the product decisions for them. It amends
+- **Status:** Accepted 2026-12-31 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. It amends
   [ADR-047](ADR-047-every-accounts-usage-is-read-by-itself.md) (4): there is one more thing that makes an account unusable, and its own readings end that too.
 - **Date:** 2026-12-31
 - **Decided by:** an agent, on a defect seen on the live page that day.
