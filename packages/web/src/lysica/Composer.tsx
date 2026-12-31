@@ -2,10 +2,10 @@
 // Space, and what you said is transcribed and sent; a microphone that shuts by itself sends nothing), attach a picture (it goes to her
 // studio and she can look at it), or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, leftIn, takesLetters, typing, WhyBack, wordsLost, writeOn, writes } from '../kit/index.ts';
+import { composes, giveBack, herLine, Icon, inSight, lineIsThere, leftIn, takesLetters, typing, WhyBack, writeOn, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { picture, withPicture } from './picture.ts';
@@ -123,7 +123,7 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
     if (!canVoice) return;
     const open = () => recorder.recording || recorder.opening;
     /** Written in a field (or for one that just went), pressed on a button or in a dialog, a space is theirs: it opens no microphone, nor ends what is said. */
-    const theirs = (at: EventTarget | null) => typing(at) || wordsLost() || !!ui.get().dialog || !!(at as HTMLElement | null)?.matches(PRESSED);
+    const theirs = (at: EventTarget | null) => typing(at) || leftIn() === null || !!ui.get().dialog || !!(at as HTMLElement | null)?.matches(PRESSED);
     /** Let go of where this page did not hear it, in another window or tab: the microphone shuts, and nobody sent what it heard. */
     const lost = () => { if (space.current === 'held' && open()) void recorder.stop().then((b) => finishVoice(b, 'space')); space.current = null; };
     const hidden = () => { if (document.hidden) lost(); };
@@ -179,17 +179,15 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
 
   // While she is not there, what the keeper does stands in the place of a line that takes nothing.
   const none = away && off && !hearing;
-  useLayoutEffect(() => (none ? undefined : lineGoes), [none]);
   /** It takes nothing and hears nothing: why stands where the words would. A draft that waits in it stays in sight beside that. */
   const says = off && !hearing && !transcribing ? why : null;
-  /** The field gives way to why, unless a draft waits in it. From then what is written has no line (kit/keys.ts, `leftIn`). */
+  /** The field gives way to why, unless a draft waits in it. */
   const gone = says !== null && !text;
-  useLayoutEffect(() => { if (gone) lineGoes(); }, [gone]);
   if (none) return null;
   // The talk button is always where her line begins. Where it cannot hear (no voice on the hub; a browser opens the microphone only on https or localhost) it says why.
   const noMic = canVoice ? null : !voice ? 'Talking to her needs GEMINI_API_KEY on the hub.' : window.isSecureContext ? 'This browser cannot record audio.' : 'Voice needs https or localhost: browsers only open the microphone there.';
   return (
-    <div className="lys-composer" data-writes>
+    <div className="lys-composer" data-writes={!off || undefined}>
       {stickers && manifest && (
         <div className="lys-stickerbar" data-testid="lys-stickerbar">
           {[...manifest.stickers, ...(manifest.animated ?? [])].map((s) => (

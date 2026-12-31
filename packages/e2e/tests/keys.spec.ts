@@ -205,11 +205,11 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await box.fill('');
 });
 
-test('her line went because she asks: letters go nowhere for ten seconds from then and after each, then they are shortcuts, and stay so once it is back', async ({ page }) => {
+test('her line went because she asks: letters go nowhere for ten seconds from then, or from the last of a sentence, then they are shortcuts, and stay so once it is back', async ({ page }) => {
   await login(page, fleet);
   const dialog = page.getByRole('dialog', { name: 'New session' });
-  /** She thinks for twelve seconds and asks; then N is pressed three times, each within ten seconds, and the next key comes too late. */
-  const asked = async (start: number) => {
+  /** She thinks for twelve seconds and asks; then N is pressed so long after the start, each time in vain, and the next key comes `late`. */
+  const asked = async (start: number, inVain: number[], late: number) => {
     await settled();
     await page.clock.setFixedTime(start);
     let think = () => undefined as void;
@@ -220,22 +220,22 @@ test('her line went because she asks: letters go nowhere for ten seconds from th
     await page.clock.setFixedTime(start + 12_000);
     think();
     await expect(line(page)).toBeHidden();
-    for (const after of [13_000, 21_000, 29_000]) {
+    for (const after of inVain) {
       await page.clock.setFixedTime(start + after);
       await page.keyboard.press('n');
       await stays(page, '#/');
     }
-    await page.clock.setFixedTime(start + 40_000);
+    await page.clock.setFixedTime(start + late);
   };
   const back = async () => { await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 }); await expect(line(page)).toBeVisible(); await settled(); };
   const start = Date.now();
-  await asked(start);
+  await asked(start, [13_000, 21_000], 22_500); // one that comes alone begins nothing anew
   await page.keyboard.press('n');
   await expect(dialog, 'while she still asks').toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await back();
-  await asked(start + 60_000);
+  await asked(start + 60_000, [13_000, 20_500, 21_500, 31_000], 32_000); // two within two seconds are a sentence
   await page.keyboard.press('x'); // a letter that opens nothing, so that nothing else takes the focus
   await back();
   await page.keyboard.press('n');

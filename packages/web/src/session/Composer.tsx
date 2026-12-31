@@ -3,11 +3,11 @@
 // just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too (but under a browser: browser.css), so what the
 // terminal's keys need said stands on it (KeysLost.tsx), and what it says is short: it lies over the page. On Lysica's own session it
 // tells the hub that they write to her (E-12).
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { PICTURES_OLD_NODE } from '@fleet/protocol/browser';
 import { isStuck, NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Counted, type Sent, type Tray } from '../data/index.ts';
-import { Icon, Kbd, lineGoes, StillBox, useLost, WhyBack } from '../kit/index.ts';
+import { Icon, Kbd, StillBox, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 import { PictureButton, PictureRow, usePictures } from './Pictures.tsx';
@@ -47,9 +47,6 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
   const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed: () => { /* why stands with the words that are back */ } });
   const lost = useLost() !== null;
   const disabled = s.state === 'exited';
-  // It takes no more words from here on, or is gone (an empty one goes with its session): what is being written then is no shortcut (kit/keys.ts).
-  useLayoutEffect(() => { if (disabled) lineGoes(); }, [disabled]);
-  useLayoutEffect(() => lineGoes, []);
   const waits = asks ?? (lost ? 'Fleet is out of reach' : null);
   // Claude reads it in the end, alone or with others that waited, or the session is over: nothing is left to say.
   const read = useSyncExternalStore(wsManager.subscribe, () => sent !== null && (disabled || readsIt(s.lastPrompt ?? '', sent)));

@@ -59,7 +59,7 @@ test('beside Lysica\'s line on the map, never written in before: a picture that 
   await line.fill('');
   // Sent while a picture goes up, it waits for that, and she gets the two as one.
   const posts: string[] = [], again = new Promise<void>((is) => { go = is; });
-  page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/prompt')) posts.push((q.postDataJSON() as { text: string }).text); });
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/prompt')) posts.push((q.postDataJSON() as { words: string }).words); });
   await page.unroute('**/api/lysica/media');
   await page.route('**/api/lysica/media', async (route) => { await again; await route.continue(); });
   await page.getByTestId('lys-picture-field').setInputFiles([{ name: 'b.png', mimeType: 'image/png', buffer: PNG }]);
@@ -134,7 +134,7 @@ test('in a dialog a letter is no shortcut, and after the button beside a field i
   expect([await name.inputValue(), await value.inputValue(), await page.locator('.modal').count()]).toEqual(['KEY', '', 1]);
 });
 
-test('a session that ends in the middle of a sentence: the rest of it goes nowhere and opens nothing, with words in the box, with an image alone, and right after a message, as the box goes too', async ({ page }) => {
+test('a session that ends in the middle of a sentence: the rest of it goes nowhere and opens nothing, with words in the box, with an image alone, and right after a message, as the box goes too; long after one was sent a letter is a shortcut at once', async ({ page }) => {
   await login(page, fleet);
   const box = page.getByTestId('composer');
   for (const [name, write] of Object.entries({
@@ -153,6 +153,17 @@ test('a session that ends in the middle of a sentence: the rest of it goes nowhe
     expect([await page.locator('.modal').count(), page.url()], name).toEqual([0, at]);
     if (name === 'words') await expect(box).toHaveValue('look at ');
   }
+  const s = await fleet.readyWorker('alpha', 'ends-read');
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await box.click();
+  await page.keyboard.type('hello');
+  await page.keyboard.press('Control+Enter');
+  await expect(box).toHaveValue('');
+  await page.clock.setFixedTime(Date.now() + 12_000); // its answer was read
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await expect(box).toHaveCount(0);
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
 });
 
 test('at a session\'s terminal, after a press on a key of its bar, the owner types on where they typed: in the terminal; and one that ended has no field, so a letter there is a shortcut', async ({ page }) => {

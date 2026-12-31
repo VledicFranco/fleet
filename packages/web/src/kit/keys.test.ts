@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { happens, newPage, put, wait } from '../page.testkit.ts';
-import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, isWord, keepsKeys, leftIn, lineGoes, lineIsThere, onlyBrought, wordsLost, writeOn, writes } from './keys.ts';
+import { changed, happens, newPage, put, sleeps, wait } from '../page.testkit.ts';
+import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, isWord, keepsKeys, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
 
 test('a letter, a sign, an accent that waits for its letter and what Option gives on a Mac write; Space, «/», the browser\'s own and what only moves do not', () => {
   const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => writes({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...held });
@@ -81,11 +81,14 @@ test('a line the page gives the keys to by itself scrolls nothing for it, and is
 
 /** The least of an element the rule looks at: its name, what it stands in, and its mark. */
 class El {
-  hidden = false; disabled = false; isConnected = true; isContentEditable = false; in: El[] = [];
+  hidden = false; disabled = false; value = ''; isContentEditable = false; in: El[] = [];
+  private there = true;
   constructor(readonly tagName: string, readonly parentElement: El | null = null, public mark = '', readonly dataset: Record<string, string> = {}) { parentElement?.in.push(this); }
+  get isConnected(): boolean { return this.there && (this.parentElement?.isConnected ?? true); }
+  set isConnected(is: boolean) { this.there = is; }
   matches(what: string): boolean {
     const [names, types] = what.split(':is(');
-    return what === `[${this.mark}]` || (names.toUpperCase().split(', ').includes(this.tagName) && (!types || (this.mark !== '' && types.includes(`[${this.mark}]`))));
+    return what === `[${this.mark}]` || (what !== '' && what === this.mark) || (names.toUpperCase().split(', ').includes(this.tagName) && (!types || (this.mark !== '' && types.includes(`[${this.mark}]`))));
   }
   closest(what: string): El | null { return this.matches(what) ? this : this.parentElement?.closest(what) ?? null; }
   contains(e: El | null): boolean { return e !== null && (e === this || this.contains(e.parentElement)); }
@@ -131,6 +134,7 @@ test('a press anywhere in a box that says it is there for its field leads the wo
   const stays = (at: El | null) => { let kept = false; page.activeElement = at; keepsKeys({ currentTarget: send as unknown as Element, preventDefault: () => { kept = true; } }); return kept; };
   assert.deepEqual([words, typed, chat, send, body, null].map(stays), [true, false, false, false, false, false]);
   // Out of the terminal by F6: what it stands in has the focus then too, and nothing of it was pressed.
+  await press(send, panel);
   page.activeElement = typed;
   await happens('focusin', { target: typed });
   page.activeElement = terminal;
@@ -203,77 +207,167 @@ test('a press on the tab of her conversation leads the words to her line, which 
     drawn = null;
     await press(tab, focus);
     assert.equal(leftIn(), undefined, 'she asks something, and her line gave way');
-    drawn = line;
-    assert.equal(leftIn(), line);
+    assert.equal(await (async () => { await press(tab, focus); drawn = line; changed(); return leftIn(); })(), line, 'drawn since');
+    line.hidden = true; drawn = null; changed();
+    assert.equal(leftIn(), null, 'she asks before the first letter');
+    line.hidden = false; drawn = line; changed();
+    await press(pane);
+    await press(tab, focus);
+    assert.equal(leftIn(), line, 'there already');
     await press(pane);
     assert.equal(leftIn(), undefined);
   }
   ends();
 });
 
-test('a field that is off while it works keeps the words from being shortcuts; one that is off for good, whose place says no more that it is written in, does not', async () => {
-  const body = new El('BODY'), foot = new El('DIV', body, 'data-writes'), box = new El('DIV', foot), words = new El('TEXTAREA', box), send = new El('BUTTON', box);
-  const { page, press, writesIn, ends } = follows(body);
-  await writesIn(words);
-  words.disabled = true;
-  await press(send);
-  assert.equal(leftIn(), words);
-  foot.mark = '';
-  assert.equal(leftIn(), null, 'the session ended in the middle of a word: the rest of it goes nowhere');
-  page.activeElement = words;
-  await happens('keydown', { target: words, key: 'n' });
-  page.activeElement = body;
-  assert.equal(leftIn(), null, 'also where the focus stays there for some letters yet');
-  await press(send);
-  assert.equal(leftIn(), undefined, 'who presses there has seen that');
-  ends();
+/** What becomes of the next key: it is written in the field (or in the one drawn in its place), it goes nowhere and is no shortcut, or it is the page's: a shortcut, «/» to her line, a held Space to talk. */
+type Goes = 'field' | 'nowhere' | 'page';
+const ACTS = ['a letter', 'Send by mouse', 'Send by key', 'a press beside', 'a press elsewhere', 'nothing for 12 s'] as const;
+/**
+ * The rule, case by case: where words were written, how that field went, and what its owner did last before it went; f: the field, n: nowhere, p: the page, -: cannot be. By the columns of `ACTS`.
+ * Nowhere is for 10 s, from the last thing done there, or from when the field went where it held words or stays on the page: so the last column is of who thought a sentence over for longer than that.
+ */
+const TABLE: ReadonlyArray<readonly [where: keyof typeof WHERE, how: keyof typeof HOW, goes: string]> = [
+  // Nothing went: the words go on where they were.
+  ['prompt box', 'stays', 'ffffpf'], ['her line', 'stays', 'ffffpf'], ['form', 'stays', 'ffffpf'], ['«Paint»', 'stays', 'ffffpf'],
+  ['form nobody wrote in', 'stays', '-n-npp'],
+  ['«Paint»', 'off, and on again', 'ffffpf'], ['her line', 'hidden, and back', 'ffffpf'],
+  // A session that ends: its box is off with what it holds, and goes where it holds nothing; or all of it is taken away.
+  ['prompt box', 'off for good, with words in it', 'nnnnpn'],
+  ['prompt box', 'taken away, empty', 'nnnnpp'],
+  ['prompt box', 'taken away, with words in it', 'nnnnpn'],
+  ['prompt box', 'drawn anew, empty', 'nnnnpp'],
+  // She asks (hidden, or off with a draft), or stops, and is started again.
+  ['her line', 'hidden', 'nnnnpn'],
+  ['her line', 'off for good, with words in it', 'nnnnpn'],
+  ['her line', 'taken away, empty', 'nnnnpp'],
+  ['her line', 'taken away, with words in it', 'nnnnpn'],
+  ['her line', 'drawn anew, empty', 'ffffpf'],
+  // It works, and is on again afterwards.
+  ['«Paint»', 'off, with words in it', 'nnnnpn'],
+  ['form', 'off, with words in it', 'nnnnpn'],
+  // Sent, or by a button of its own, a form went because its owner was done with it. By itself (its plugin is away) it did not.
+  ['form', 'taken away, with words in it', 'nppnpn'],
+  ['form nobody wrote in', 'taken away, empty', '-p-ppp'],
+  // What a terminal is told is no sentence, and a dialog is closed by who is in it.
+  ['terminal, a key under it', 'its keys go', '---pp-'],
+  ['dialog', 'taken away, with words in it', 'pppppp'],
+];
+const place = (tag: string, mark: string, fields = 1) => (body: El) => {
+  const panel = new El('DIV', body), all = new El(tag, panel, mark), inner = new El('DIV', all), field = new El('TEXTAREA', inner);
+  for (let i = 1; i < fields; i++) new El('INPUT', new El('DIV', all));
+  return { panel, all, field, send: new El('BUTTON', all), beside: new El('H2', all), elsewhere: new El('DIV', panel) };
+};
+type Place = ReturnType<ReturnType<typeof place>>;
+const WHERE = {
+  'prompt box': place('DIV', 'data-writes'), 'her line': (body: El) => { const p = place('DIV', 'data-writes')(body); p.field.mark = 'data-testid="lys-input"'; return p; },
+  '«Paint»': place('DIV', 'data-writes'), form: place('FORM', 'data-writes', 3), 'form nobody wrote in': place('FORM', 'data-writes', 3), dialog: place('DIV', ''),
+  'terminal, a key under it': (body: El) => {
+    const p = place('DIV', '')(body), foot = new El('DIV', p.panel, 'data-writes'), bar = new El('DIV', foot, 'data-keys-of', { keysOf: '.xterm-helper-textarea' });
+    p.field.mark = '.xterm-helper-textarea'; new El('TEXTAREA', foot);
+    return { ...p, all: bar, send: new El('BUTTON', bar), beside: new El('BUTTON', bar) };
+  },
+};
+const HOW = {
+  stays: () => undefined,
+  'off, with words in it': (p: Place) => { p.field.value = 'look at'; p.field.disabled = true; },
+  'off for good, with words in it': (p: Place) => { p.field.value = 'look at'; p.field.disabled = true; p.all.mark = ''; },
+  hidden: (p: Place) => { p.field.hidden = true; },
+  'off, and on again': (p: Place) => { p.field.disabled = true; changed(); p.field.disabled = false; },
+  'hidden, and back': (p: Place) => { p.field.hidden = true; changed(); p.field.hidden = false; },
+  'taken away, empty': (p: Place) => { p.all.isConnected = false; },
+  'taken away, with words in it': (p: Place) => { p.field.value = 'look at'; p.all.isConnected = false; },
+  'drawn anew, empty': (p: Place) => { p.all.isConnected = false; const all = new El('DIV', p.panel, 'data-writes'); again = new El('TEXTAREA', all, p.field.mark); },
+  'its keys go': (p: Place) => { p.all.isConnected = false; },
+};
+let again: El | null = null;
+const plain = { ctrlKey: false, metaKey: false, altKey: false };
+
+test('where the next key goes, by the place words were written in, how its field went, what its owner did last, and where the browser has the focus then: for the rest of a sentence nowhere, for 10 s, and the page\'s at once after a press or Esc', async () => {
+  let cells = 0;
+  const wrong: string[] = [];
+  for (const [where, how, goes] of TABLE) for (const [i, act] of ACTS.entries()) for (const focus of ['on nothing', 'on the panel', 'in the field'] as const) {
+    const want = ({ f: 'field', n: 'nowhere', p: 'page' } as Record<string, Goes>)[goes[i]], mouse = act === 'Send by mouse' || act.startsWith('a press'), name = [where, how, act, `the focus ${focus}`].join('; ');
+    // Only a press moves the focus to what a field stands in; and none stays in a field that is taken away.
+    if (!want || (focus === 'on the panel' && !mouse) || (focus === 'in the field' && (act === 'a press elsewhere' || where === 'form nobody wrote in' || /away|anew|keys/.test(how)))) continue;
+    /** From the start to when the field is gone. */
+    const begun = async () => {
+      newPage();
+      await sleeps(60_000);
+      again = null;
+      const body = new El('BODY'), p = WHERE[where](body), it = follows(body), { page, press, writesIn } = it, on = { 'on nothing': body, 'on the panel': p.panel, 'in the field': p.field }[focus];
+      put('getComputedStyle', () => ({ visibility: 'visible' }));
+      Object.assign(page, { querySelector: (q: string) => (q.includes('lys-input') ? [again, where === 'her line' ? p.field : null].find((e) => e?.isConnected && !e.hidden) ?? null : null) });
+      if (where !== 'form nobody wrote in') await writesIn(p.field);
+      if (act === 'nothing for 12 s') await sleeps(12_000);
+      else if (act === 'Send by key') { await happens('keydown', { target: p.field, key: 'Enter' }); if (p.all.tagName === 'FORM') await happens('submit', { target: p.all }); }
+      else if (mouse) await press({ 'Send by mouse': p.send, 'a press beside': p.beside, 'a press elsewhere': p.elsewhere }[act as 'Send by mouse'], on);
+      await sleeps(400);
+      HOW[how](p);
+      changed();
+      page.activeElement = mouse || (focus === 'in the field' && p.field.isConnected) ? page.activeElement : body;
+      if (page.activeElement && !page.activeElement.isConnected) page.activeElement = body;
+      changed(); // and something else of the page, which is nothing new
+      const field = again ?? p.field;
+      /** A key as the browser tells it, and then as the page asks where it goes (app/App.tsx; a Space: lysica/Composer.tsx). */
+      const key = async (k: string, repeat = false): Promise<Goes> => {
+        await happens('keydown', { target: page.activeElement, key: k, repeat, ...plain });
+        const left = leftIn() as unknown as El | null | undefined, word = k === ' ' ? left === null : isWord({ key: k, ...plain }, left as unknown as HTMLElement);
+        if (word && left) { if (left !== field) wrong.push(`${name}: another field`); return 'field'; }
+        return word && left === null ? 'nowhere' : 'page';
+      };
+      return { ...it, p, key };
+    };
+    const at = async (what: string, wanted: Goes, then: (g: Awaited<ReturnType<typeof begun>>) => Promise<Goes>) => { const g = await begun(), is = await then(g); if (is !== wanted) wrong.push(`${name}; ${what}: ${is}, not ${wanted}`); g.ends(); };
+    cells++;
+    await at('a letter', want, (g) => g.key('n'));
+    // Into a field that takes words a «/» goes too, but at her line, where it leads by itself; a Space there is held to talk.
+    await at('«/»', want === 'field' && where === 'her line' ? 'page' : want, (g) => g.key('/'));
+    await at('Space', want === 'field' ? 'page' : want, (g) => g.key(' '));
+    // In a field that takes words Esc is that field's; in one that takes none, where a browser may leave the focus, it is the page's.
+    await at('Esc, then a letter', 'page', async (g) => { if (want === 'field') g.page.activeElement = g.page.body; await g.key('Escape'); return g.key('n'); });
+    await at('a press elsewhere, then a letter', 'page', async (g) => { await g.press(g.p.elsewhere); return g.key('n'); });
+    if (want !== 'nowhere') continue;
+    // Where it only works, a press beside it leads the words to it again, for it is on again soon.
+    if (how === 'hidden' || how === 'off for good, with words in it') await at('a press beside where it was, then a letter', 'page', async (g) => { await g.press(g.p.beside); return g.key('n'); });
+    await at('one letter after 9 s', 'nowhere', async (g) => { await sleeps(9000); return g.key('n'); });
+    await at('one letter after 10 s, while the page goes on changing', 'page', async (g) => { for (let s = 0; s < 10; s++) { await sleeps(1000); changed(); } return g.key('n'); });
+    await at('one held down, then another', 'page', async (g) => { await sleeps(9000); for (let i = 0; i < 9; i++) { if (await g.key('n', i > 0) !== 'nowhere') return 'field'; await sleeps(50); } await sleeps(1000); return g.key('n'); });
+    if (how === 'hidden' || how.startsWith('off')) await at('one after 10 s, and one once the field is back', 'page', async (g) => { await sleeps(10_001); await g.key('n'); g.page.activeElement = g.page.body; g.p.field.hidden = g.p.field.disabled = false; changed(); return g.key('n'); });
+    if (where === '«Paint»') await at('a press beside while it works, and one letter 10 s after that', 'page', async (g) => { await sleeps(5000); await g.press(g.p.send); if (await g.key('n') !== 'nowhere') return 'field'; await sleeps(5000); changed(); if (await g.key('n') !== 'nowhere') return 'field'; await sleeps(5001); return g.key('n'); });
+    await at('single letters, none of which begins the time anew', 'page', async (g) => { for (let s = 3; s < 10; s += 3) { await sleeps(3000); if (await g.key('n') !== 'nowhere') return 'field'; } await sleeps(1100); return g.key('n'); });
+    await at('a sentence of 20 s, and one more letter 9 s after it', 'nowhere', async (g) => { for (let s = 0; s < 20; s++) { await sleeps(1000); if (await g.key('no / '[s % 5]) !== 'nowhere') return 'page'; } await sleeps(9000); return g.key('n'); });
+    await at('10 s after that sentence', 'page', async (g) => { for (let s = 0; s < 12; s++) { await sleeps(1000); await g.key('a'); } await sleeps(10_001); await g.key('n'); return g.key('n'); });
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(cells, 244, 'each cell of the table, by each focus that a browser can leave it with');
 });
 
-test('the rest of a sentence is no shortcut where its field went in the middle of it: for 10 s, and as long after each letter; one that was done with leaves the keys to the page at once', async () => {
+test('who wrote in one field that went, and then in another, which goes too, or whose field came back and goes again: 10 s each time', async () => {
   newPage();
-  const letter = (body: El) => happens('keydown', { target: body, key: 'n' }), slash = () => isWord({ key: '/', ctrlKey: false, metaKey: false, altKey: false }, leftIn());
-  /** A page with a field in a marked place, written in; and then without it. */
-  const written = async (name = 'DIV', mark = 'data-writes') => {
-    const body = new El('BODY'), place = new El(name, body, mark), words = new El('TEXTAREA', new El('DIV', place)), send = new El('BUTTON', place), page = follows(body);
-    await page.writesIn(words);
-    return { ...page, body, place, words, send, goes: () => { words.isConnected = false; page.page.activeElement = body; } };
-  };
-  const foot = await written();
-  await foot.press(foot.send);
-  foot.goes();
-  assert.deepEqual([leftIn(), wordsLost()], [null, true], 'an empty box goes with its session, right after a message was sent from it');
-  await wait(9000);
-  await letter(foot.body);
-  await wait(9000);
-  assert.equal(leftIn(), null, '10 s after each letter');
-  assert.equal(slash(), true, 'a «/» in it leads nowhere either');
-  await wait(1500);
-  assert.deepEqual([leftIn(), wordsLost(), slash()], [undefined, false, false]);
-  await letter(foot.body);
-  assert.equal(leftIn(), undefined, 'and so is every one after it');
-  foot.ends();
-  // It is said as it goes, however long ago the last letter was.
-  const long = await written();
-  await wait(60_000);
-  long.goes();
-  lineGoes();
-  assert.equal(leftIn(), null);
-  await happens('keydown', { target: long.body, key: 'Escape' });
-  assert.deepEqual([leftIn(), wordsLost()], [undefined, false], 'given up');
-  long.ends();
-  // A form that goes by itself, and one that goes since it was sent, or by its «Cancel».
-  for (const [done, is] of [[async () => undefined, null], [(f: Awaited<ReturnType<typeof written>>) => happens('submit', { target: f.place }), undefined], [(f: Awaited<ReturnType<typeof written>>) => f.press(f.send), undefined]] as const) {
-    const form = await written('FORM');
-    await done(form);
-    assert.equal(leftIn(), form.words);
-    form.goes();
-    assert.deepEqual([leftIn(), wordsLost()], [is, is === null]);
-    form.ends();
-  }
-  const dialog = await written('DIV', '');
-  dialog.goes();
-  assert.equal(leftIn(), undefined, 'a dialog is closed by who is in it');
-  dialog.ends();
+  await sleeps(60_000);
+  const body = new El('BODY'), [one, two] = [0, 1].map(() => new El('TEXTAREA', new El('DIV', body, 'data-writes'))), { page, press, writesIn, ends } = follows(body);
+  await writesIn(one);
+  one.disabled = true; changed();
+  await writesIn(two);
+  await sleeps(12_000);
+  two.disabled = true; changed();
+  page.activeElement = body;
+  assert.equal(leftIn(), null, 'thought over for 12 s');
+  two.disabled = false; changed();
+  await sleeps(12_000);
+  two.disabled = true; changed();
+  assert.equal(leftIn(), null, 'once more');
+  two.disabled = false; two.hidden = true; changed();
+  await press(two);
+  assert.equal(leftIn(), undefined, 'a press ends it');
+  two.hidden = false; changed();
+  for (const what of ['focusin', 'keydown']) await happens(what, { target: two, key: 'a' }); // gone to without a press, as by «/»
+  await sleeps(12_000);
+  two.hidden = true; changed();
+  page.activeElement = body;
+  assert.equal(leftIn(), null, 'written in again since');
+  ends();
 });
 
 test('every field that words are written in stands in a place that leads them to it, or in a dialog, over which no key is a shortcut', () => {

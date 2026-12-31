@@ -153,6 +153,10 @@ put('removeEventListener', (what: string, fn: (e: object) => void) => { onWindow
 put('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 put('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
 put('IS_REACT_ACT_ENVIRONMENT', true);
+const changes = new Set<() => void>();
+/** The page changed: what a MutationObserver would call. */
+export const changed = (): void => { for (const fn of [...changes]) fn(); };
+put('MutationObserver', class { constructor(readonly fn: () => void) { /* told once it observes */ } observe() { changes.add(this.fn); } disconnect() { changes.delete(this.fn); } });
 put('ResizeObserver', class {
   constructor(private readonly told: () => void) {}
   observe() { watching.add(this.told); }

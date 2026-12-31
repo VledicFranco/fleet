@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { wsManager } from '../data/index.ts';
-import { followWriting, wordsLost } from '../kit/index.ts';
 import { calls, draw, happens, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 
@@ -80,21 +79,4 @@ test('Ctrl+Enter held down is one: words that are refused at once go again only 
   await enter(false);
   assert.equal(sent(), 2);
   await p.close();
-});
-
-test('a session that ends says so for what is being written: with a draft its box is off, without one it goes; the rest of the sentence is no shortcut, however long ago the last letter was', async () => {
-  const place = { matches: () => false, contains: () => true }, ends = followWriting();
-  for (const how of ['is off', 'goes']) {
-    newPage();
-    const p = await draw(view(session('worker', 'e1'))), field = { tagName: 'TEXTAREA', isContentEditable: false, isConnected: true, hidden: false, matches: (what: string) => what.startsWith('input, '), closest: () => place };
-    await happens('keydown', { target: field, key: 'a' });
-    await wait(60_000);
-    field.isConnected = false;
-    assert.equal(wordsLost(), false);
-    if (how === 'is off') await p.show(view({ ...session('worker', 'e1'), state: 'exited' })); else await p.close();
-    assert.equal(wordsLost(), true, how);
-    if (how === 'is off') await p.close();
-    await happens('hashchange', {});
-  }
-  ends();
 });
