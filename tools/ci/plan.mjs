@@ -14,11 +14,13 @@ export const CHECKS = [
 
 /**
  * Run only when --only names their lane: no whole run and no --quick has them, so they cost local CI nothing. The owner's
- * journeys (packages/e2e/src/journeys/README.md). `tells`: how the lines begin that the run prints also when it is green.
+ * journeys (packages/e2e/src/journeys/README.md), and the scripted scenarios five times (packages/e2e/src/scenarios/README.md; every
+ * run plays their spec once). `tells`: how the lines begin that the run prints also when it is green.
  */
 export const ASKED = [
   { lane: 'journeys', name: 'web build (journeys)', limit: 300, run: 'npm run build:web', quiet: true },
   { lane: 'journeys', name: 'the owner\'s journeys', limit: 3600, run: 'npm --workspace @fleet/e2e run journeys', tells: '| ' },
+  { lane: 'experiment', name: 'the scripted scenarios, five times', limit: 900, run: 'npm run experiment', tells: '| ' },
 ];
 
 /** Never run by CI: real Claude, the owner's tokens (Playwright ignores it too). */

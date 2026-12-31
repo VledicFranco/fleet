@@ -21,3 +21,5 @@ paths:
 - `@fleet/mcp`: every tool calls a hub route as the supervisor; it never widens its own permissions. A new tool goes
   on an existing route (or a new one with its spec line first) and in `tools.test.ts`. A plugin's tool is written in
   its package: the hub lists it and `plugins.ts` relays it.
+- A change to a tool or a rule of hers runs `node tools/ci/run.mjs --worktree --only experiment`: how many of the scripted scenarios pass
+  five times in a row, and what that does not say of her ([`packages/e2e/src/scenarios`](../../packages/e2e/src/scenarios/README.md)).

@@ -148,6 +148,7 @@ npm run verify           # typecheck, unit tests (every package), tools tests, g
 npm run gates            # the gates alone: G-FCA (the architecture) and the rest
 npm run e2e              # Playwright: real hub + 2 nodes + fake-claude, ~3 min, no tokens
 npm run journeys         # what the owner's daily journeys cost in seconds and touches, on Linux and macOS (packages/e2e/src/journeys)
+npm run experiment       # Lysica's rules and tools: six scripted scenarios, five times each, no tokens (packages/e2e/src/scenarios)
 bash tools/ci-local.sh   # the gates, every test and the browser suite on the committed tree, recorded: what lets a commit reach main
 npm run e2e:live         # Playwright against the real `claude` (adopts ~/.claude; a few Haiku turns)
 #   FLEET_LIVE_CONFIG_DIR=… FLEET_LIVE_MODEL=haiku FLEET_E2E_KEEP=1 (keep temp dirs and logs)

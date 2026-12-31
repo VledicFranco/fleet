@@ -7,8 +7,9 @@
 //                                        tree's, so it holds once you commit exactly these files
 //   --quick                              without the browser suite (verdict "partial", never green)
 //   --only <lane|spec>                   one lane (static, unit, tools, list) or one spec (sessions), with the list of
-//                                        the tests it is checked against; or the owner's journeys (journeys), which
-//                                        nothing else runs; records nothing
+//                                        the tests it is checked against; or the owner's journeys (journeys) or the
+//                                        scripted scenarios five times (experiment), which nothing else runs;
+//                                        records nothing
 //   --again <commit>                     only what was red in that commit's record, on this one; records no verdict. For
 //                                        stack.mjs's search of a red stack, which has the turn meanwhile
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
@@ -131,7 +132,7 @@ async function main() {
   let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, sourceOf, e2e, only: o.only });
   if (o.only) {
     plan = new Map([...plan].filter(([n]) => n === o.only || ((n.startsWith('e2e-') || n === 'list') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
-    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, journeys, or a file of packages/e2e/tests)`);
+    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, journeys, experiment, or a file of packages/e2e/tests)`);
   }
   let left = [];
   if (o.again) {

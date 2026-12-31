@@ -236,7 +236,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
 - **Today:** she can read, by day, what failed, what Fleet refused and which tools she used (`fleet_counts`, O-4), and which
-  computer keeps dropping out or is slow (`fleet_health`, O-19), in numbers alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, A-9, V-14, A-10. **Owner:**
+  computer keeps dropping out or is slow (`fleet_health`, O-19), in numbers alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, V-14, A-10. **Owner:**
   the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
@@ -261,9 +261,10 @@ Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 
 ## How Lysica uses this list to improve herself
 **Score,** at three levels; a use case is as good as its lowest:
 - **Fleet's half, no tokens:** the `[free]` checks, in `npm test` and `npm run e2e`. Not her judgement: fake-claude
-  echoes a prompt and calls none of her tools (`packages/fake-claude/src/tui/flows.mjs`), so a plain client plays her.
-- **Her half, real sessions:** the `[tokens]` checks. V-5 gives her rate of success and of false actions, and A-9 repeats
-  each case. The live suite runs only when the owner starts it.
+  echoes a prompt and calls none of her tools (`packages/fake-claude/src/tui/flows.mjs`), so a plain client plays her. Six scenarios of her
+  tools and rules are played five times and counted (A-9, `packages/e2e/src/scenarios`).
+- **Her half, real sessions:** the `[tokens]` checks. V-5 gives her rate of success and of false actions. The live suite
+  runs only when the owner starts it, and how often each of its cases passes is counted when they repeat it (A-9).
 - **What really happened, no tokens to count:** permission questions, tasks sent back and her acts are events already (the
   last 100,000, `packages/hub/src/store/db.ts:57`). Most of her refused calls are not (a refused release is): a session's
   routes log only what their checks let through (`packages/hub/src/api/sessions.ts`). They are counted instead, by day and
@@ -289,7 +290,7 @@ it now lives in `packages/hub/src/lysica/persona.ts`.
 2. **Open an issue for the closed-phone card, beside H-9.** **Wrong if:** a card raised with the page closed shows on a
    locked phone today.
 3. **Make this file, her charter and V-5's scenarios owner-only in the lane before switching it on.** **Wrong if:** the
-   classifier already answers `owner` for them.
+   classifier already answers `owner` for them (for the scenarios it does, since A-9).
 4. **Turn the `[free]` checks into tests as each issue is built** (26 use cases have one). **Wrong if:** they pass and the
    owner still does the work.
 

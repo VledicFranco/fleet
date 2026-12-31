@@ -42,11 +42,19 @@ test('U-11 AC-10: a whole run starts no journey, nor does --quick; --only journe
     assert.ok(checks.length && checks.every((c) => !/journeys/.test(`${c.lane} ${c.name} ${c.run} ${c.files}`)), JSON.stringify(o));
   }
   const { lane } = ASKED[0], asked = lanes({ specs, count: 8, only: lane });
-  assert.deepEqual([lane, [...asked.keys()], asked.get(lane)], ['journeys', [lane], ASKED]);
+  assert.deepEqual([lane, [...asked.keys()], asked.get(lane)], ['journeys', [lane], ASKED.filter((c) => c.lane === lane)]);
   // What the browser suite's command and ci-local.sh run instead reads one folder, and no journey is in it.
   const read = (f) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
   assert.match(read('packages/e2e/playwright.config.ts'), /^ {2}testDir: '\.\/tests',$/m);
   assert.doesNotMatch(read('tools/ci-local.sh'), /journeys/);
+});
+
+test('A-9 AC-1: only --only experiment plays the scripted scenarios five times, and nothing beside them; a whole run plays their spec once, as --only scenarios does', () => {
+  const specs = specFiles([at('a'), at('scenarios'), 'packages/e2e/experiment.config.ts']);
+  const checks = (o) => [...lanes({ specs, count: 8, ...o }).values()].flat();
+  assert.deepEqual(checks({ only: 'experiment' }).map((c) => [c.lane, c.run, c.tells]), [['experiment', 'npm run experiment', '| ']]);
+  for (const o of [{}, { e2e: false }, { only: 'scenarios' }, { only: 'journeys' }]) assert.ok(checks(o).length && checks(o).every((c) => !/experiment/.test(`${c.lane} ${c.run}`)), JSON.stringify(o));
+  assert.equal(checks({}).filter((c) => c.files?.includes(at('scenarios'))).length, 1);
 });
 
 test('a run\'s name says when it began its checks; another tool\'s container is never taken for one', () => {

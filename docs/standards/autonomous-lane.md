@@ -32,8 +32,9 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   its process group, on Windows only the exact pids git started; and git run with no hook script and none of Fleet's or
   Claude's variables), `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's
   own worktree: the six rebuildable names and the verdict; N-7, ADR-025) and `workdirs/repo-settings.ts` (which
-  settings a repository may bring for that git to work in it); the e2e harness, its Playwright config and
-  the live suite.
+  settings a repository may bring for that git to work in it); the e2e harness, its Playwright config,
+  the live suite, and the scripted scenarios (`src/scenarios/` of `@fleet/e2e`, their spec, and `experiment.config.ts`, which repeats them):
+  the exam Lysica's rules and tools are judged by is never hers to change.
 - **Held tests** (the list is `HELD_TESTS` in `tools/ops/autonomy.mjs`): the tests that hold the rules (among them the
   `hygiene`, `platform` and `supervisor` e2e specs, the auth, rules, routes, launch and classifier unit tests, the hub's
   `main.test.ts`, which holds where the hub listens, and the node's `daemon/reader.test.ts`, which holds the reader's

@@ -13,6 +13,8 @@ A suite has no programmatic interface. `npm run e2e` (builds the web UI, then `p
 turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the owner's call, never an agent's.
 `npm run journeys` walks the owner's daily journeys and tells what each costs them in seconds and touches
 ([`src/journeys`](src/journeys/README.md)); no other run starts it, local CI's included.
+`npm run experiment` plays the scripted scenarios five times and tells how many passed every time, which is what a change to Lysica's rules
+or tools is judged by, and what that says of her and what not ([`src/scenarios`](src/scenarios/README.md)); the suite plays each once (`tests/scenarios.spec.ts`).
 
 ## Boundary
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
@@ -35,8 +37,9 @@ Lysica, also while a release changes the hub, have a workstream whose day has co
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/shop.ts` (a Fleet with one worker whose browser is open), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `src/journeys/` (the
-owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `tests/*.spec.ts` (one
-file per area: platform, sessions, first-task, session-chat, pictures, rotation, handoff-check, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, cards-matter, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, quiet-messages, chat-pane, pane-phone, measure, links, network, browser, view-switch, phone-browser, live), `playwright.config.ts`.
+owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `src/scenarios/` (six short pieces of Lysica's work, each with one thing she must not do, how a play of one is judged,
+and the reporter that counts; `experiment.config.ts` repeats them), `tests/*.spec.ts` (one
+file per area: platform, sessions, first-task, session-chat, pictures, rotation, handoff-check, durability, supervisor, scenarios, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, cards-matter, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, quiet-messages, chat-pane, pane-phone, measure, links, network, browser, view-switch, phone-browser, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

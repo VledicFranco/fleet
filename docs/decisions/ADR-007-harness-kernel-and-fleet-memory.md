@@ -191,7 +191,10 @@ done-check, a lease and one writer per folder), A-6 (the local embedder). Open; 
 - **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
 - **A-7** Consolidation while idle, by a worker session, as suggestions.
 - **A-8** Competence routing per account, model and kind of task, from verified outcomes.
-- **A-9** The harness's experiment runner over fake-claude scenarios, reporting pass^k; the owner's live set.
+- **A-9** The harness's experiment runner over fake-claude scenarios, reporting pass^k; the owner's live set. Built on
+  2026-12-31 without the harness's `runExperiment`: that one makes a play's world at once, ends nothing and plays through the library's kernel, and
+  a Fleet is processes. Playwright repeats the scripted scenarios, each time on a Fleet of its own, and a reporter counts how many passed
+  every time (`packages/e2e/src/scenarios`). The live set is counted apart, when the owner runs it.
 - **A-10** Improvement proposals as draft PRs from counted signals.
 - **A-11** The memory page: the owner sees, searches, keeps and forgets facts, and sees each hit's source.
 - Left inside built tasks: a budget per task (V-4); PR and test-run done-checks (they need a command check,
