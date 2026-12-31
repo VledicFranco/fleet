@@ -248,6 +248,7 @@ button.lys-off { cursor: pointer; } .lys-off > :first-child { flex: 1; min-width
 .lys input:focus, .lys select:focus { border-color: rgba(94, 242, 214, .6); box-shadow: 0 0 0 3px rgba(94, 242, 214, .14); }
 .lys-inputrow .icon-btn.on { color: var(--lys-teal); }
 .lys-composer > .error { min-height: 0; margin: 6px 10px 0; overflow-y: auto; overflow-wrap: anywhere; }
+.lys-composer > .lys-waits { color: var(--muted); }
 
 /* The talk button: the one way to speak to her, where her line begins. Pressed, it hears; the ring turns while what was said is written down. */
 .lys-mic { position: relative; flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; border: 0; cursor: pointer; color: #0b0820;

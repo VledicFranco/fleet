@@ -38,7 +38,7 @@ const goesInto = async (page: Page, field: Locator, how: string, had = '', dialo
   await field.fill('');
 };
 
-test('beside Lysica\'s line on the map, never written in before: a picture that is picked, and what is asked about it while it goes up; her stickers; a press on her words, and a letter is a shortcut', async ({ page }) => {
+test('beside Lysica\'s line on the map, never written in before: a picture that is picked, and what is asked about it while it goes up, which goes to her with it; her stickers; the tab of her conversation; a press on her words, and a letter is a shortcut', async ({ page }) => {
   await login(page, fleet);
   const line = page.getByTestId('lys-input');
   let go = () => undefined as void;
@@ -57,7 +57,27 @@ test('beside Lysica\'s line on the map, never written in before: a picture that 
   await page.keyboard.type(' and why');
   await expect(line, 'where they go on').toHaveValue(new RegExp(`^${said} and why\\n!\\[`));
   await line.fill('');
+  // Sent while a picture goes up, it waits for that, and she gets the two as one.
+  const posts: string[] = [], again = new Promise<void>((is) => { go = is; });
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/prompt')) posts.push((q.postDataJSON() as { text: string }).text); });
+  await page.unroute('**/api/lysica/media');
+  await page.route('**/api/lysica/media', async (route) => { await again; await route.continue(); });
+  await page.getByTestId('lys-picture-field').setInputFiles([{ name: 'b.png', mimeType: 'image/png', buffer: PNG }]);
+  await line.fill('what is this?');
+  await line.press('Enter');
+  await line.press('Enter');
+  await expect(page.getByTestId('lys-waits')).toBeVisible();
+  await expect(page.getByTestId('lys-send'), 'it is sent already').toBeDisabled();
+  await expect(line).toHaveValue('what is this?');
+  expect(posts).toEqual([]);
+  go();
+  await expect(line).toHaveValue('');
+  await expect.poll(() => posts).toEqual([expect.stringMatching(/^what is this\?\n!\[[^\]]*\]\([^)]+\)$/)]);
   await page.reload();
+  for (const tab of [[], ['studio']]) {
+    for (const t of [...tab, 'chat']) await page.getByTestId(`lys-tab-${t}`).click();
+    await goesInto(page, line, `the tab of her conversation, ${tab.length ? 'from another' : 'open already'}`);
+  }
   await page.getByTestId('lys-stickers').click();
   await goesInto(page, line, 'her stickers opened');
   await page.getByTestId('lys-stickers').click();

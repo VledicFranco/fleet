@@ -184,6 +184,31 @@ test('in a form of several fields a press on anything leads the words to the one
   await happens('keydown', { target: body, key: 'Escape' });
   assert.equal(leftIn(), undefined);
   ends();
+  // Sent by its button, and gone, with nothing written in it.
+  const empty = new El('FORM', panel, 'data-writes'), connect = new El('BUTTON', empty), again = follows(body);
+  new El('INPUT', empty); new El('INPUT', empty);
+  await again.press(connect);
+  assert.equal(leftIn(), null);
+  empty.isConnected = false;
+  assert.equal(leftIn(), undefined, 'a form that is gone and that nobody wrote in is owed no letter');
+  again.ends();
+});
+
+test('a press on the tab of her conversation leads the words to her line, which may be drawn only since then; where there is none a letter is a shortcut, and after a press elsewhere', async () => {
+  const body = new El('BODY'), pane = new El('DIV', body), tab = new El('BUTTON', pane, 'data-testid="lys-tab-chat"'), line = new El('TEXTAREA', pane), { page, press, ends } = follows(body);
+  let drawn: El | null = null;
+  put('getComputedStyle', () => ({ visibility: 'visible' }));
+  Object.assign(page, { querySelector: () => drawn });
+  for (const focus of [body, tab]) {
+    drawn = null;
+    await press(tab, focus);
+    assert.equal(leftIn(), undefined, 'she asks something, and her line gave way');
+    drawn = line;
+    assert.equal(leftIn(), line);
+    await press(pane);
+    assert.equal(leftIn(), undefined);
+  }
+  ends();
 });
 
 test('a field that is off while it works keeps the words from being shortcuts; one that is off for good, whose place says no more that it is written in, does not', async () => {

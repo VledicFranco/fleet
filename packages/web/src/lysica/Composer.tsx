@@ -8,6 +8,7 @@ import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type 
 import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, leftIn, takesLetters, typing, WhyBack, wordsLost, writeOn, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
+import { picture, withPicture } from './picture.ts';
 import { useStays } from './stays.ts';
 import { heardWaits, micShut, notReached, recorder, taken, useMicrophone, whyBack, type Shut } from './talk.ts';
 import { Recorder } from './voice.ts';
@@ -17,6 +18,8 @@ import { useWriting } from './writing.ts';
 const PRESSED = 'button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible';
 /** Longer than a slow second tap on Send, whose place it takes. */
 const STOP_RESTS_MS = 1000;
+/** Under what was said while a picture went up and its owner wrote on: those words wait for the rest. */
+const PICTURE_WAITS = 'The picture was still on its way as you said this, and you were writing: nothing was sent. Send it once it is all there.';
 
 /** It takes no press for a moment after it came: the finger that is there meant what stood there before. */
 function Stop({ onStop }: { onStop: () => void }) {
@@ -51,7 +54,8 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
   const [transcribing, setTranscribing] = useState(false);
   useWriting(text, hearing || transcribing);
   const [stickers, setStickers] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  /** `waits`: it was sent while its picture still goes up, and goes with that. Whoever writes on takes that back, and sends it again. */
+  const { up: uploading, goesWith } = useSyncExternalStore(picture.subscribe, picture.get), waits = uploading && goesWith === text && text !== '';
   const box = useRef<HTMLTextAreaElement>(null);
   // Whoever opened her address before the line was there waits for it (kit/keys.ts).
   useEffect(() => { lineIsThere(); });
@@ -67,9 +71,13 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
     if (own) typed.current = begun; // where they are again if she does not take them
     try { await onSend(words, begun); } catch (e) { notTaken(words, e, own); }
   };
+  // Who sends once a picture is there does so with what she takes by then, also where another of her tabs is open and this line is not.
+  const handNow = useRef(hand);
+  handNow.current = hand;
   const send = async () => {
     const words = text.trim();
     if (!words) return;
+    if (uploading) { picture.set({ goesWith: text }); return; }
     setText('');
     await hand(words, typed.current);
   };
@@ -82,11 +90,20 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
     try {
       const said = (await lysicaApi.transcribe(blob)).trim();
       if (!said) return;
-      let words = said;
-      setText((now) => { const all = withSaid(text, now, said); words = all.words; return all.stays; });
-      if (by === null) { await hand(words, begun); return; }
+      // A picture that came since then is none of the owner's writing on, and one still on its way is waited for: what is said is about it.
+      const { up, last } = picture.get(), joins = up && by === null;
+      let words = said, stays = '';
+      setText((now) => {
+        const came = last !== null && now === withPicture(text, last), all = withSaid(text, came ? text : now, said);
+        words = came ? withPicture(all.words, last).trim() : all.words;
+        stays = all.stays;
+        return joins && !stays ? words : stays;
+      });
+      if (by === null && !up) { await hand(words, begun); return; }
       typed.current = begun;
-      putBack(words, micShut(by));
+      if (joins && !stays) { picture.set({ goesWith: words }); return; }
+      putBack(words, by === null ? PICTURE_WAITS : micShut(by));
+      if (by === null) return;
       if (!herLine()) onError(...heardWaits(by)); // no line is drawn while she is not there
     } catch (e) { onError('She did not hear that', errorText(e)); } finally { setTranscribing(false); }
   };
@@ -143,15 +160,18 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
     if (!f) return;
     // What is asked about it is written while it goes up. Under a finger not yet: a keyboard would come up.
     if (box.current && !within() && matchMedia('(pointer: fine)').matches) writeOn(box.current, true);
-    setUploading(true);
+    picture.set({ up: true, goesWith: null });
     try {
       const p = await lysicaApi.upload(f, f.name), field = box.current, writes = within() && !!field?.value, { selectionStart = 0, selectionEnd = 0 } = field ?? {};
-      flushSync(() => setText((t) => `${t ? `${t}\n` : ''}${p.markdown}\n`));
+      let goes = '';
+      flushSync(() => setText((t) => { const all = withPicture(t, p.markdown), sent = t !== '' && picture.get().goesWith === t; goes = sent ? all.trim() : ''; return sent ? '' : all; }));
+      picture.set({ last: p.markdown });
+      if (goes) { void handNow.current(goes, typed.current); return; }
       // Who went on to write elsewhere meanwhile, or to a dialog, goes on there.
       const on = document.activeElement, to = leftIn();
       if (within() || !(takesLetters(on) || ui.get().dialog || (to !== undefined && to !== field))) field?.focus();
       if (writes) field?.setSelectionRange(selectionStart, selectionEnd); // it comes under the words, and they go on where they were
-    } catch (e) { onError('The picture was not added', errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
+    } catch (e) { onError(picture.get().goesWith === null ? 'The picture was not added' : 'The picture was not added, and nothing was sent', errorText(e)); } finally { picture.set({ up: false, goesWith: null }); if (file.current) file.current.value = ''; }
   };
 
   /** The owner is saying it: the button beside the line ends that, as the talk button does. */
@@ -203,8 +223,10 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
         )}
         {busy && !text.trim() && !hearing && !transcribing
           ? <Stop onStop={onStop} />
-          : <button className="btn btn-primary btn-small lys-send" onClick={() => void (saying ? toggleMic() : send())} disabled={!saying && (disabled || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" /></button>}
+          : <button className="btn btn-primary btn-small lys-send" onClick={() => void (saying ? toggleMic() : send())} disabled={!saying && (disabled || waits || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" /></button>}
       </div>
+      {/* An `.error` by its place alone: it has the room that why words are back has, on a low screen too. */}
+      {waits && <div className="error lys-waits" role="status" data-testid="lys-waits">The picture is still on its way: this goes with it.</div>}
       <WhyBack back={back} unknown={`${UNHEARD}. ${noAnswer(true)}`} testId="lys-back" />
     </div>
   );

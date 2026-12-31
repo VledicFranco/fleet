@@ -65,6 +65,8 @@ export const wordsLost = (): boolean => last !== null && goesOn && isGone(last) 
 function leads(pressed: EventTarget | null): boolean {
   const to = pressed as HTMLElement | null, keys = to?.closest?.<HTMLElement>(KEYS_OF), all = to?.closest?.<HTMLElement>(WRITES);
   if (keys && last?.matches(keys.dataset.keysOf!)) { place = keys; goesOn = true; return true; }
+  const tab = to?.closest?.<HTMLElement>(HER_TAB);
+  if (tab) { last = null; place = tab; goesOn = true; return true; } // her line may be drawn only since that press: it is looked for as the letter comes (`leftIn`)
   if (!all) return false;
   if (!last || !all.contains(last)) { const fields = [...all.querySelectorAll<HTMLElement>('input, textarea')].filter(takesLetters); last = fields.length === 1 ? fields[0] : null; }
   place = all;
@@ -89,13 +91,13 @@ let brought: HTMLElement | null = null;
 /**
  * The field the owner is still writing in, for all they know, though the focus is not there: they pressed the button beside it, which may be
  * off or gone by now, or the field itself went off while it works. What they write next is meant for it, and no shortcut. `null`: nothing takes
- * the words. That is so in a form of several fields that nobody wrote in yet; and for a moment where the field itself went in the middle of a sentence: a session
+ * the words. That is so in a form of several fields that nobody wrote in yet, while it stands there; and for a moment where the field itself went in the middle of a sentence: a session
  * ended, Lysica asks something and her line or the tab beside it gives way (then it is the line that came in its place, if one did). A switch takes none, nor leads them on.
  */
 export const leftIn = (): HTMLElement | null | undefined => {
   const on = document.activeElement;
   if (!place || (on !== null && on !== document.body && (!isBeside(on) || (typing(on) && !takesLetters(on))))) return undefined;
-  if (!last) return null;
+  if (!last) return !place.isConnected ? undefined : place.matches(HER_TAB) ? herLine() ?? undefined : null;
   if (!isGone(last)) return last;
   return (last.matches(HERS) ? herLine() : null) ?? (wordsLost() ? null : undefined);
 };
