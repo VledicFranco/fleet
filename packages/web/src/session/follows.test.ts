@@ -158,10 +158,13 @@ test('who saw it begin and went up past its first line has «New» to that line,
 
 test('an answer longer than what is shown while it is written: as all of it comes they stay where they read on, and «New» leads to its end, whether it comes with the end of the turn, a moment after it, or with what says that Claude is at nothing now', async () => {
   // Longer than what an event keeps of an answer, so that the page still shows what it saw being written.
-  const shown = `${'x'.repeat(4100)}\n\n${writing('it begins', 12)}`, whole = `${shown}\n\n${writing('it goes on', 24)}`;
+  const shown = `${'x'.repeat(4100)}\n\n${writing('it begins', 12)}`, all = (rest: number) => `${shown}\n\n${writing('it goes on', rest)}`;
   const done = (text: string, cut: boolean): Turn => ({ kind: 'answer', id: 10.001, at: '', text, cut });
   const busy = { state: 'busy' }, idle = {}, page = (t: Turn, over: object) => of([long(8), steps, t], true, 'loaded', over);
-  for (const then of [[page(done(whole, false), busy)], [page(done(shown, true), busy), page(done(whole, false), busy)], [page(done(shown, true), busy), page(done(whole, false), idle)]]) for (const slow of [false, true]) {
+  /** What is left of it is long, or, whole at once, so little that its end is near where they stand: that is no reason to take them there. */
+  const long24 = all(24), short = all(1), later = (whole: string) => [busy, idle].map((over) => ({ whole, then: [page(done(shown, true), busy), page(done(whole, false), over)] }));
+  const ways = [...[long24, short].map((whole) => ({ whole, then: [page(done(whole, false), busy)] })), ...later(long24)];
+  for (const { whole, then } of ways) for (const slow of [false, true]) {
     const p = await draw(page(says(1), busy));
     await p.lay('chat', scrolls(100));
     await wait(1000);

@@ -140,7 +140,8 @@ test('a hold that is refused, or that nobody answers, was never theirs: who aske
       await takeOver(p);
       assert.notEqual(p.text('view-driving'), null, 'as asked for');
       await p.focus(on === 'view-stage' ? on : 'view-hand-back');
-      if (answers) { await act(async () => { refuse(); }); await answered(); } else await wait(5100);
+      // (As the time for an answer runs out the hub says something else of that session, too.)
+      if (answers) { await act(async () => { refuse(); }); await answered(); } else await act(async () => { await wait(5100); await socket.says({ t: 'session', session: session({ ...BROWSING, lastMessage: 'a word' }) }); });
       assert.equal(p.text('view-driving'), null);
       assert.equal(await goesOn('keydown', { key: 'Tab' }), does, `${on}, ${answers}`);
       assert.deepEqual(titles(), [...(answers ? ['shop keeps its browser'] : []), ...(does ? [] : [NOWHERE])]);
