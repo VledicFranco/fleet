@@ -42,3 +42,13 @@ test('the accounts page says when each account\'s usage was read, and of one out
   assert.doesNotMatch(p.text('account-row-never')!, /read \d|read just/);
   await p.close();
 });
+
+test('AUTO-USAGE: figures read hours ago, for their computer is off, keep their number on the accounts page and lose their colour', async () => {
+  const account = (hours: number) => ({ id: 'a', nodeId: 'n1', name: 'main', status: 'ready', usage: { source: 'probe', observedAt: new Date(-hours * 3_600_000).toISOString(), weekPct: 95, sessionPct: 40 } }) as unknown as AccountInfo;
+  for (const [hours, level, read] of [[0.5, 'high', 'read 30m ago'], [3, 'none', 'read 3h ago']] as const) {
+    newPage();
+    const p = await draw(createElement(AccountsPanel, { nodes: [{ id: 'n1', name: 'mini', online: false }] as unknown as NodeInfo[], accounts: [account(hours)], sessions: [] }));
+    assert.deepEqual([p.text('account-week'), p.props('account-week').className, p.text('account-foot')], ['Week95%', `meter meter-${level}`, read]);
+    await p.close();
+  }
+});

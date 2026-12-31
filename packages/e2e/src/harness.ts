@@ -152,7 +152,7 @@ export class Fleet {
       ...withoutGemini(process.env),
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
       FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300',
-      // Fleet reads no account by itself (ADR-043) but in the spec about it: elsewhere it would undo the figures a test sets.
+      // Fleet reads no account by itself (ADR-047) but in the spec about it: elsewhere it would undo the figures a test sets.
       FLEET_USAGE_CHECK_MS: '0', ...sessionBrowser(), ...this.keeperEnv(), ...(existing?.env ?? {}), ...extraEnv,
     };
     // Fake mode: the nodes get a home of their own, so nothing a test does can reach the owner's real ~/.claude

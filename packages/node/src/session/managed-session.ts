@@ -170,7 +170,7 @@ export class ManagedSession {
       mcpConfigFile,
       appendSystemPrompt: launch.appendSystemPrompt,
       allowedTools: launch.allowedTools,
-      sealed: launch.sealed,
+      sealed: launch.sealed, check: launch.check,
     });
     this.stopping = false;
     this.stopPromise = null;

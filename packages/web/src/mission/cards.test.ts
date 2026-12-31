@@ -3,7 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { HubInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, HubInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { draw, newPage, withoutStylesheets } from '../page.testkit.ts';
 import type { Card } from './scene.ts';
 
@@ -59,4 +59,14 @@ test('Fleet\'s card claims no more than is known: a computer that its owner upda
   assert.match((await says(0, 0))!, /up to date$/);
   assert.match((await says(0, 1))!, /up to date, 1 updated by hand$/);
   assert.match((await says(2, 1))!, /2 behind$/);
+});
+
+test('AUTO-USAGE: the figures of an account\'s card that were read hours ago, for its computer is off, keep their number and lose their level', async () => {
+  for (const [hours, levels] of [[0.5, ['high', 'low']], [3, ['none', 'none']]] as const) {
+    const account = { id: 'a', nodeId: 'n1', name: 'main', status: 'ready', usage: { source: 'probe', observedAt: new Date(Date.now() - hours * 3_600_000).toISOString(), weekPct: 95, sessionPct: 40 } } as unknown as AccountInfo;
+    const p = await draw(createElement(CardView, { card: { id: 'a:a', kind: 'account', rows: 1, tone: 'quiet', account, computer: 'mini', running: 0, login: null } }));
+    const figures = (p.node('account-card-main') as { all(): Array<{ textContent: string; attributes: Record<string, string> }> }).all().filter((n) => 'data-level' in n.attributes);
+    assert.deepEqual(figures.map((n) => [n.textContent, n.attributes['data-level']]), [['Week 95%', levels[0]], ['5 h 40%', levels[1]]]);
+    await p.close();
+  }
 });

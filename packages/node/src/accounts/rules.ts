@@ -33,12 +33,13 @@ export function loginAfterAuth(a: AccountInfo, now: { loggedIn: boolean; email: 
 }
 
 /**
- * A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. `routine`: a probe nobody asked for (ADR-043). It
+ * A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. `routine`: a probe nobody asked for (ADR-047). It
  * recovers only an account whose own figures said it was used up: one that Claude Code's notice stopped below 100% may be at a limit no figure is
  * about (a model's own), and would be sent work, stopped and brought back every quarter of an hour. That one waits for its reset time, or for the owner.
  */
 export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine = false): { account: AccountInfo; event: AccountEvent | null } {
   const usage = mergeUsage(a.usage, u);
+  if (usage === a.usage) return { account: a, event: null }; // older than what is known
   let { status, depletedUntil: until, depletedReason } = a;
   let event: AccountEvent | null = null;
   if (isExhausted(usage)) {
@@ -64,6 +65,12 @@ export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine =
 /** A limit notice from a session on this account: depleted until the reset its usage names (or an hour). */
 export function afterLimit(a: AccountInfo, message: string, now = new Date()): AccountInfo {
   return { ...a, status: 'depleted', depletedUntil: depletedUntil(a.usage, now), depletedReason: message };
+}
+
+/** Whether the hour a depleted account is to be back at is only a guess: its own figures had it used up, and no reset that was told says when that ends. */
+export function guessedEnd(a: AccountInfo): boolean {
+  const told = (resets?: string | null) => Math.abs(Date.parse(resets ?? '') - Date.parse(a.depletedUntil ?? '')) < 60_000; // (a statusline tells it anew, a second apart)
+  return a.status === 'depleted' && (a.depletedReason === SPENT || isExhausted(a.usage)) && !told(a.usage?.weekResetsAt) && !told(a.usage?.sessionResetsAt);
 }
 
 /** A depleted account whose reset time has passed is ready again. */

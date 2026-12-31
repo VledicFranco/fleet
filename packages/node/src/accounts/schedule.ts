@@ -1,4 +1,4 @@
-// When an account's usage is read by itself (ADR-043), as pure rules: every quarter of an hour, whatever its sessions do and also while it is
+// When an account's usage is read by itself (ADR-047), as pure rules: every quarter of an hour, whatever its sessions do and also while it is
 // out of usage; not where nobody is logged in; later and later while the reading fails, but at least once an hour.
 import type { AccountInfo } from '@fleet/protocol';
 

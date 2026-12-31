@@ -75,6 +75,8 @@ export interface ClaudeArgsInput {
   allowedTools?: string[];
   /** Nothing but words in and words out: no tools, no MCP server (the account's own included), no slash commands, whatever else is asked for here. */
   sealed?: boolean;
+  /** Only its own screens are read: none of the MCP servers that the account, a plugin or a folder has configured is started. */
+  check?: boolean;
 }
 
 export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
@@ -85,6 +87,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
   if (i.model) a.push('--model', i.model);
   if (i.permissionMode) a.push('--permission-mode', i.permissionMode);
   if (i.sealed) return [...a, '--tools', '', '--strict-mcp-config', '--disable-slash-commands'];
+  if (i.check) return [...a, '--strict-mcp-config'];
   if (i.mcpConfigFile) a.push('--mcp-config', i.mcpConfigFile);
   if (i.appendSystemPrompt) a.push('--append-system-prompt', i.appendSystemPrompt);
   if (i.allowedTools?.length) a.push('--allowedTools', ...i.allowedTools);

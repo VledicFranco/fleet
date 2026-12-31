@@ -19,6 +19,14 @@ test('rotation picks the ready account on the node with the most headroom', () =
   assert.equal(pickAccount([acc('m'), acc('k', { usage: usage(49) })], 'n1')?.id, 'k', 'unknown usage counts as half used');
 });
 
+test('AUTO-USAGE: rotation goes by no figure that is over: neither a full week that has started again, nor an old one that was read while little was used', () => {
+  const now = Date.parse('2026-06-01T12:00:00Z'), at = (hours: number) => new Date(now + hours * HOUR_MS).toISOString();
+  const read = (weekPct: number, weekResetsAt: string, observedAt = at(-1)) => ({ weekPct, weekResetsAt, observedAt, source: 'statusline' as const });
+  const pick = (...all: AccountInfo[]) => pickAccount(all, 'n1', [], now)?.id;
+  assert.equal(pick(acc('back', { usage: read(99, at(-0.5)) }), acc('used', { usage: read(80, at(40)) })), 'back', 'its week began again half an hour ago');
+  assert.equal(pick(acc('old', { usage: read(3, at(-90), at(-200)) }), acc('used', { usage: read(40, at(40)) })), 'used', 'what was true last week is not known now');
+});
+
 test('session caps per account: running workers and supervisors count, plus starts in flight; no cap, none full', () => {
   const s = (id: string, accountId: string, over: Partial<SessionInfo> = {}) => ({ id, accountId, role: 'worker', state: 'idle', ...over }) as SessionInfo;
   const all = [s('1', 'a'), s('2', 'a', { role: 'supervisor', state: 'busy' }), s('3', 'a', { state: 'exited' }), s('4', 'a', { role: 'login' }), s('5', 'a', { role: 'probe' }), s('6', 'b', { state: 'limited' })];

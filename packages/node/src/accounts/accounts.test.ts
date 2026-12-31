@@ -49,6 +49,13 @@ test('H-14 AC-1: a reading after the reset goes by itself: the full window befor
   assert.deepEqual([fresh.status, fresh.usage?.weekPct, fresh.usage?.sessionPct], ['ready', undefined, 3], 'and so of a week that is over, when only the five hours were read');
 });
 
+test('AUTO-USAGE: an old full figure drawn again calls no account out of usage that is back, nor one that is out of usage ready', () => {
+  const now = new Date('2026-01-01T09:00:00.000Z'), old: Usage = { sessionPct: 100, sessionResetsAt: '2026-01-01T05:00:00.000Z', weekPct: 40, observedAt: now.toISOString(), source: 'statusline' };
+  for (const a of [acc({ usage: { ...old, observedAt: '2026-01-01T04:00:00.000Z' } }), acc({ usage: usage(41, 'probe') }), acc({ status: 'depleted', depletedReason: 'usage at 100%', depletedUntil: '2026-01-01T09:30:00.000Z', usage: usage(100, 'probe') })]) {
+    assert.deepEqual(afterUsage(a, old, now), { account: a, event: null });
+  }
+});
+
 test('a limit notice depletes until the reset; the reset passing recovers it', () => {
   const now = new Date('2026-01-01T00:00:00Z');
   const a = afterLimit(acc({ usage: usage(90) }), 'weekly limit', now);
@@ -77,7 +84,7 @@ test('account dirs: a new one is private and seeded from the template; an adopte
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('ADR-043: an account is read a quarter of an hour after its last check, or at once where there was none or somebody else is logged in; not while nobody is, or it is not known', () => {
+test('ADR-047: an account is read a quarter of an hour after its last check, or at once where there was none or somebody else is logged in; not while nobody is, or it is not known', () => {
   const now = Date.parse('2026-01-01T12:00:00Z'), MIN = 60_000, at = (min: number) => new Date(now + min * MIN).toISOString();
   const next = (a: Partial<AccountInfo>, last?: Partial<Checked>) => { const n = nextCheck(acc(a), last && { at: now, failed: 0, login: null, ...last }, USAGE_CHECK_MS, now); return n === null || n === 0 ? n : (n - now) / MIN; };
   const probed = (min: number) => ({ usage: { ...usage(40, 'probe'), observedAt: at(min) } });
@@ -94,7 +101,7 @@ test('ADR-043: an account is read a quarter of an hour after its last check, or 
   assert.deepEqual(dueForCheck(all, new Map(), USAGE_CHECK_MS, now), ['new', 'later', 'late'], 'who waited longest first');
 });
 
-test('ADR-043: a check nobody asked for brings back only an account whose own figures had it used up; one still used up is not called ready in between', () => {
+test('ADR-047: a check nobody asked for brings back only an account whose own figures had it used up; one still used up is not called ready in between', () => {
   const now = new Date('2026-01-01T12:00:00Z'), hour = new Date(now.getTime() + 3_600_000).toISOString();
   const read = (a: AccountInfo, week: number, routine: boolean) => { const r = afterUsage(a, { weekPct: week, sessionPct: 1, observedAt: now.toISOString(), source: 'probe' }, now, routine); return [r.account.status, r.account.depletedUntil, r.event?.kind ?? null]; };
   const spent = acc({ status: 'depleted', depletedUntil: '2026-01-01T12:05:00.000Z', usage: { weekPct: 100, observedAt: '2026-01-01T11:05:00Z', source: 'probe' } });

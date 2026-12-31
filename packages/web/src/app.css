@@ -220,6 +220,7 @@ section { margin-bottom: 22px; }
 .meter-bar { flex: 1; height: 7px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .meter-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #41c98b, #7be3b4); box-shadow: 0 0 12px rgba(95, 211, 154, .6); transition: width .7s var(--ease); }
 .meter-mid .meter-fill { background: linear-gradient(90deg, #f2b84b, #ffd27d); box-shadow: 0 0 12px rgba(242, 184, 75, .6); }
+.meter-none .meter-fill { background: #8a93ad; box-shadow: none; }
 .meter-high .meter-fill { background: linear-gradient(90deg, #ff6b6b, #ff9d76); box-shadow: 0 0 12px rgba(255, 107, 107, .7); }
 .meter-text { min-width: 50px; padding: 1px 5px; border-radius: var(--r-1); text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* A figure of usage, by its level: calm, a warning (70%), near its limit (90%). Each stands on a ground of its own, at 7:1 or more
@@ -228,7 +229,7 @@ section { margin-bottom: 22px; }
 :is(.meter-mid .meter-text, .use-mid) { color: #ffe0a3; background: rgb(84, 58, 10); }
 :is(.meter-high .meter-text, .use-high) { color: #2b0505; background: rgb(255, 138, 128); }
 :is(.meter-none .meter-text, .use-none) { color: #c3c9da; background: rgb(38, 42, 56); }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 480px) { /* a phone, held upright or on its side */
   .account .meter { min-height: 34px; }
   .account .meter-label { width: 62px; white-space: nowrap; font-size: 13px; }
   .account .meter-bar { height: 10px; }

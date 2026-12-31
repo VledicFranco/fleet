@@ -4,7 +4,7 @@
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
-import { accountTone, Icon, Meter, navigate, outOfUsage, shortPath, ToneBadge, usageNow, usageRead, useTick } from '../kit/index.ts';
+import { accountTone, Icon, Meter, navigate, outOfUsage, shortPath, ToneBadge, usageNow, usageOld, usageRead, useTick } from '../kit/index.ts';
 
 const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'out of usage' };
 
@@ -54,7 +54,7 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
     });
   };
   const needsLogin = a.status === 'needs-login' || a.status === 'unknown';
-  const used = usageNow(a, Date.now());
+  const used = usageNow(a, Date.now()), old = usageOld(a, Date.now());
   const foot = [
     // The badge says that it is out of usage: here, until when, or in Claude Code's words where Fleet only guesses the hour.
     a.status === 'depleted' ? outOfUsage(a).replace(/^out of usage(?: · )?/, '').trim() : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
@@ -94,8 +94,8 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
       </div>
       {!needsLogin && (
         <div className="meters">
-          <Meter label="Week" pct={used.week} testId="account-week" />
-          <Meter label="5 hours" pct={used.fiveHours} testId="account-session" />
+          <Meter label="Week" pct={used.week} old={old} testId="account-week" />
+          <Meter label="5 hours" pct={used.fiveHours} old={old} testId="account-session" />
         </div>
       )}
       {foot && <div className="muted small" data-testid="account-foot">{foot}</div>}

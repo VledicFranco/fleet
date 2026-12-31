@@ -8,11 +8,16 @@ import type { NodeToHub } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
 import type { ManagedSession } from '../session/index.ts';
 import { loadState, saveState } from '../store/index.ts';
+import { sleep } from '../util.ts';
 import { Daemon } from './daemon.ts';
 
 /** Claude Code's ids: a copy it made, a conversation a `/clear` began, and others. */
 export const COPY = 'c0ffee00-0000-4000-8000-0000000000c1', CLEARED = 'c0ffee00-0000-4000-8000-0000000000c2', THIRD = 'c0ffee00-0000-4000-8000-0000000000c3';
 export const BOX = `\x1b[2J\x1b[H${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}\r\n  ? for shortcuts`;
+/** Claude Code's `/usage`: 72% of the week, 41% of the five hours. */
+export const PANEL = '\x1b[2J\x1b[H  Settings  Status   Config   Usage   Stats\r\n  Current session\r\n  ███   41% used\r\n  Resets 3pm (UTC)\r\n  Current week (all models)\r\n  ██████   72% used\r\n  Resets Dec 16 at 10pm (UTC)\r\n  ←/→ to switch · esc to close';
+/** Waits until something is so, a minute at most. */
+export const until = async (what: () => boolean) => { for (let n = 0; n < 3000 && !what(); n++) await sleep(20); if (!what()) throw new Error(`never came: ${what}`); };
 /** `written`: what was typed into it. */
 type Run = { opts: PtyOptions; written: string[]; prints(text: string): void; end(code?: number): void };
 /** What Claude Code prints, and ends with status 1, where the conversation it is to resume runs in the background. */

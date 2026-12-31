@@ -365,7 +365,7 @@ test('project slug matches Claude Code', () => {
 });
 
 test('usage from statusline + merge', () => {
-  const u = usageFromStatusline({ rate_limits: { seven_day: { used_percentage: 15, resets_at: 1797480000 } } })!;
+  const u = usageFromStatusline({ rate_limits: { seven_day: { used_percentage: 15, resets_at: 1797480000 } } }, new Date(1797000000_000))!;
   assert.equal(u.weekPct, 15);
   assert.equal(u.sessionPct, undefined);
   const m = mergeUsage({ observedAt: 'a', source: 'probe', sessionPct: 3, weekPct: 10 }, u);

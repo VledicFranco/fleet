@@ -7,7 +7,7 @@ import type { AccountInfo } from './model.ts';
  * of `/usage` reads only words). Counted from the account's last reading, also where that brought only the other figure: no record
  * says which of the two it brought.
  */
-const WEEK = 7 * 24 * 3_600_000, FIVE_HOURS = 5 * 3_600_000;
+export const USAGE_LASTS = { week: 7 * 24 * 3_600_000, fiveHours: 5 * 3_600_000 } as const;
 
 /** How full the week and the five hours are, in percent; null: not known. */
 export function usageNow(a: AccountInfo, now: number): { week: number | null; fiveHours: number | null } {
@@ -19,5 +19,5 @@ export function usageNow(a: AccountInfo, now: number): { week: number | null; fi
     // A ready account at 100% was read before it came back: one read there is out of usage (the node's accounts/rules.ts).
     return typeof pct !== 'number' || (end <= now && !since) || read + lasts <= now || (a.status === 'ready' && pct >= 100) ? null : pct;
   };
-  return { week: live(u?.weekPct, u?.weekResetsAt, WEEK), fiveHours: live(u?.sessionPct, u?.sessionResetsAt, FIVE_HOURS) };
+  return { week: live(u?.weekPct, u?.weekResetsAt, USAGE_LASTS.week), fiveHours: live(u?.sessionPct, u?.sessionResetsAt, USAGE_LASTS.fiveHours) };
 }

@@ -7,7 +7,7 @@ package builds its command line, environment and per-session settings, and reads
 ## Interface
 `@fleet/claude` (`src/index.ts`):
 - **Launch** (`src/launch.ts`): `buildClaudeArgs` (with `sealed`, a session that can only answer: `--tools ""
-  --strict-mcp-config --disable-slash-commands`), `buildClaudeEnv` (strips `STRIPPED_ENV`, turns off Claude Code's
+  --strict-mcp-config --disable-slash-commands`; with `check`, one whose `/usage` is read: `--strict-mcp-config`), `buildClaudeEnv` (strips `STRIPPED_ENV`, turns off Claude Code's
   question whose account a conversation is, sets or unsets `CLAUDE_CONFIG_DIR`), `resumeRefused(printed)` (why a resume ended, by Claude Code's own line, never by a conversation it drew: that one runs in the background, or none was found), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
   statusline relay and its chaining, no suggested prompts, no project instructions from the folder a browser's server writes into: `BROWSER_FILES`), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
@@ -26,7 +26,7 @@ package builds its command line, environment and per-session settings, and reads
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more (in no dialog «Yes, and switch to auto mode»), or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
   empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives; its reasons are constants a caller may tell apart (`BOX_HAS_WORDS`, `BOX_QUEUED`: empty but for the hint that a message waits in its queue, `BOX_UNSURE`: greyed text that begins as a hint does, which Fleet does not know, or that has no caret before it in a style no hint was seen in, or is broken into lines). `boxPictures(screen, drawn)`: the numbers of the images in that box, where nothing else stands in it (ADR-044).
-- **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage` (what a reading did not bring stays, but not from a window that was over by then), `isExhausted`, `depletedUntil`.
+- **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage` (what a reading did not bring stays, but not from a window that was over by then; a statusline that repeats an older reading changes nothing), `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `conversationId(transcript)` (the plain session id a transcript's file is named by, or null), `projectFolder(configDir, transcript)` (the folder it lies in, where that is one of the account's projects, or null), `copyTranscript` (copied, never parsed).
 

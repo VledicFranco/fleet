@@ -18,6 +18,8 @@ export interface LaunchExtras {
   vault?: VaultGrant;
   /** A reader (ADR-017 §10): it can only answer, and what is said in it stays on this node. */
   sealed?: boolean;
+  /** A check of usage (ADR-047): it reads one panel, so nothing the account has configured is started for it, and it writes nothing down. */
+  check?: boolean;
 }
 
 /** One start's MCP config, prompt, allowed tools and the variables only this session gets. */
@@ -26,6 +28,7 @@ export interface ResolvedLaunch {
   appendSystemPrompt?: string;
   allowedTools?: string[];
   sealed?: boolean;
+  check?: boolean;
   /** It has a browser (ADR-040): how long Claude Code waits for the hook asked before each of its browser tools (s), which the node answers once the owner let go of that browser. */
   holdHookS?: number;
   env: Record<string, string>;

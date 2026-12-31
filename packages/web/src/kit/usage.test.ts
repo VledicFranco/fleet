@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLevel, whenText } from './index.ts';
+import { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLevel, usageOld, usageSaid, whenText } from './index.ts';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const at = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
@@ -15,7 +15,15 @@ test('an account can take a session that is logged in, has usage left and is on 
 });
 
 test('a figure is calm, a warning from 70% and near its limit from 90%; one nobody read is at no level', () => {
-  assert.deepEqual([0, 69.9, 70, 89.9, 90, 100, null, undefined].map(usageLevel), ['low', 'low', 'mid', 'mid', 'high', 'high', 'none', 'none']);
+  assert.deepEqual([0, 69.9, 70, 89.9, 90, 100, null, undefined].map((pct) => usageLevel(pct)), ['low', 'low', 'mid', 'mid', 'high', 'high', 'none', 'none']);
+});
+
+test('AUTO-USAGE: a figure read longer ago than Fleet waits between two readings stands without its level, and is said with its age', () => {
+  const read = (hours: number | null) => account('a', { usage: hours === null ? null : { weekPct: 95, observedAt: at(-hours), source: 'probe' } });
+  assert.deepEqual([read(0.3), read(1.1), read(1.5), read(30), read(null)].map((a) => usageOld(a, NOW)), [false, false, true, true, false]);
+  assert.equal(usageLevel(95, true), 'none');
+  assert.match(usageSaid(read(0.3), NOW), /^Week 95% used, near its limit, read /);
+  assert.match(usageSaid(read(3), NOW), /^Week 95% used, read /);
 });
 
 test('until when: the end of what is used up, of two the later as its computer counts it; Claude Code\'s own words where Fleet has no hour; a guess is never told as known', () => {

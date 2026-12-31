@@ -44,6 +44,9 @@ export class PresenceWatch implements ReadingListener {
     this.tell({ t: 'presence', ...seen, watching: file !== null, programs: [...this.stand.programs.values()].map(({ name, since }) => ({ name, since })), low: file ? this.stand.low : null });
   }
 
+  /** Less memory is free than the owner wants, as was last told: then Fleet starts no claude only to read a figure (ADR-047). */
+  get short(): boolean { return Boolean(this.last?.low); }
+
   /** The hub took this node in: it hears how the computer stands, once a reading was taken. */
   say(): void { if (this.last) this.send(this.last); }
 

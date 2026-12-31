@@ -1,4 +1,4 @@
-// What each account has used, on the main page with nobody asking for it (ADR-043): the node reads `/usage` by itself, and
+// What each account has used, on the main page with nobody asking for it (ADR-047): the node reads `/usage` by itself, and
 // on a phone both figures of every account are large, on their level's colour, with when they were read.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { AccountInfo } from '@fleet/protocol';
@@ -91,6 +91,44 @@ for (const [width, height, scheme] of [[390, 844, 'dark'], [390, 844, 'light'], 
     await page.context().close();
   });
 }
+
+test('AUTO-USAGE: on a phone held on its side the accounts page says both figures as large, and nothing of them is cut', async ({ browser }) => {
+  const page = await phone(browser, 740, 360, 'dark');
+  await page.goto(`${fleet.url}/#/accounts`);
+  await expect(page.getByTestId('accounts-panel')).toBeVisible();
+  const rows = await read(page, '.account .meter-text');
+  expect(rows).toHaveLength(8);
+  for (const f of rows) { expect(f.cut, f.says).toBe(false); expect(f.contrast, f.says).toBeGreaterThanOrEqual(7); expect(f.high, f.says).toBeGreaterThanOrEqual(18); }
+  await page.screenshot({ path: test.info().outputPath('accounts-side.png') });
+  await page.context().close();
+});
+
+test('AUTO-USAGE: figures of hours ago, for their computer was off meanwhile, stand on a phone in no level\'s colour, with when they were read', async ({ browser }) => {
+  const page = await phone(browser, 390, 844, 'dark');
+  const old = <T extends { id: string; usage?: AccountInfo['usage'] }>(a: T): T => ({ ...a, usage: a.usage && { ...a.usage, observedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() } });
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    hub.onMessage((m) => {
+      const said = typeof m === 'string' ? JSON.parse(m) as { t: string; accounts?: AccountInfo[]; account?: AccountInfo } : null;
+      if (said?.t === 'fleet') said.accounts = said.accounts!.map(old);
+      if (said?.t === 'account') said.account = old(said.account!);
+      ws.send(said ? JSON.stringify(said) : m);
+    });
+  });
+  await page.reload();
+  const levels = (name: string) => page.locator(`[data-testid="account-card-${name}"] .use`).evaluateAll((e) => e.map((x) => (x as HTMLElement).dataset.level));
+  await expect.poll(() => levels('near')).toEqual(['none', 'none']);
+  await expect(page.getByTestId('account-card-near').locator('.mc-mid small')).toHaveText('read 3h ago');
+  for (const f of await read(page, '[data-testid="account-card-near"] .use')) { expect(f.contrast, f.says).toBeGreaterThanOrEqual(7); expect(f.cut, f.says).toBe(false); }
+  await page.screenshot({ path: test.info().outputPath('map-old.png') });
+  await page.goto(`${fleet.url}/#/accounts`);
+  await expect(page.getByTestId('account-row-near').getByTestId('account-foot')).toHaveText(/read 3h ago/);
+  const rows = await read(page, '[data-testid="account-row-near"] .meter-text');
+  expect(new Set(rows.map((f) => f.ground)).size, 'no colour says how near its limit it is').toBe(1);
+  for (const f of rows) expect(f.contrast, f.says).toBeGreaterThanOrEqual(7);
+  await page.screenshot({ path: test.info().outputPath('accounts-old.png') });
+  await page.context().close();
+});
 
 test('on a computer the card says from near when its usage was read, and both figures to who hears the page', async ({ page }) => {
   await login(page, fleet);

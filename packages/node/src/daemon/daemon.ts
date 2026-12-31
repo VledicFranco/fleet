@@ -41,7 +41,7 @@ export class Daemon implements RpcTarget {
   readonly sessions = new Map<string, ManagedSession>();
   readonly accounts: AccountBook;
   private readonly extras = new Map<string, LaunchExtras>();
-  private readonly quiet = new WeakSet<ManagedSession>(); // Fleet's own routine checks (ADR-043): what they do is on no timeline
+  private readonly quiet = new WeakSet<ManagedSession>(); // Fleet's own routine checks (ADR-047): what they do is on no timeline
   private readonly lock: DataDirLock;
   private readonly procs: ProcWatch;
   private hooks: HookReceiver | null = null;
@@ -102,7 +102,7 @@ export class Daemon implements RpcTarget {
       emit: (s, kind, data, accountId) => this.emit(s, kind, data, accountId),
       send: (m) => this.send(m),
       persist: () => this.persist(),
-      shuttingDown: () => this.shuttingDown,
+      shuttingDown: () => this.shuttingDown, short: () => this.presence.short,
     }, process.platform, cfg.usageCheckMs);
     this.procs = new ProcWatch(path.join(cfg.dataDir, 'procs.json'), {
       running: () => [...this.sessions.values()].filter((s) => s.pty),

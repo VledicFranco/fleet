@@ -22,11 +22,12 @@ export function StateBadge({ s, suggestions = 0, online, asks = null }: { s: Ses
 }
 
 // ---------------------------------------------------------------- usage meter
-export function Meter({ label, pct, testId }: { label: string; pct: number | null | undefined; testId?: string }) {
+/** A figure of usage as a bar. `old`: read too long ago to say how near the limit it is now (usage.ts), so it stands without its level's colour. */
+export function Meter({ label, pct, old, testId }: { label: string; pct: number | null | undefined; old?: boolean; testId?: string }) {
   const has = typeof pct === 'number';
   const v = has ? Math.max(0, Math.min(100, pct)) : 0;
   return (
-    <span className={`meter meter-${usageLevel(pct)}`} data-testid={testId} title={has ? `${label}: ${Math.round(v)}% used` : `${label}: not measured yet`}>
+    <span className={`meter meter-${usageLevel(pct, old)}`} data-testid={testId} title={has ? `${label}: ${Math.round(v)}% used` : `${label}: not measured yet`}>
       <span className="meter-label">{label}</span>
       <span className="meter-bar"><span className="meter-fill" style={{ width: `${v}%` }} /></span>
       <span className="meter-text">{has ? `${Math.round(v)}%` : '—'}</span>
@@ -34,9 +35,9 @@ export function Meter({ label, pct, testId }: { label: string; pct: number | nul
   );
 }
 
-/** One figure of usage to be read at a glance, on a ground of its level's colour: calm, a warning, near its limit. */
-export function UsageFigure({ label, pct }: { label: string; pct: number | null }) {
-  return <span className={`use use-${usageLevel(pct)}`} data-level={usageLevel(pct)}><span>{label}</span> <b>{pct === null ? '—' : `${Math.round(pct)}%`}</b></span>;
+/** One figure of usage to be read at a glance, on a ground of its level's colour: calm, a warning, near its limit; an `old` one on none's. */
+export function UsageFigure({ label, pct, old }: { label: string; pct: number | null; old: boolean }) {
+  return <span className={`use use-${usageLevel(pct, old)}`} data-level={usageLevel(pct, old)}><span>{label}</span> <b>{pct === null ? '—' : `${Math.round(pct)}%`}</b></span>;
 }
 
 /** A command to run by hand: whole, on lines of its own, with a button that copies it. */

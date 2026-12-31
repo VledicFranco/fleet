@@ -27,10 +27,11 @@ export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): 
 
 /** What a spawn (or a revive or handoff with newer values) saves with the session. */
 export function launchExtras(
-  p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string; browser?: SessionBrowser; vault?: VaultGrant; sealed?: boolean },
+  p: { mcp?: { hubUrl: string; apiToken: string }; appendSystemPrompt?: string; browser?: SessionBrowser; vault?: VaultGrant; sealed?: boolean; role?: SessionInfo['role'] },
   cmd: McpCommand,
 ): LaunchExtras | undefined {
   if (p.sealed) return { sealed: true }; // and nothing else, whatever else was asked
+  if (p.role === 'probe') return { check: true };
   const x: LaunchExtras = {};
   if (p.mcp) {
     x.mcpConfig = { mcpServers: { fleet: fleetServer(cmd, p.mcp.hubUrl, p.mcp.apiToken) } };
@@ -83,6 +84,9 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
   const out: ResolvedLaunch = { env: {} };
   // Claude Code keeps no copy of what a reader is given: no transcript, no pasted text, no history.
   if (x.sealed) return { env: { CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1' }, sealed: true };
+  // A check comes every quarter of an hour for each account: it leaves no transcript, no «/usage» among the prompts the owner finds again there, and begins no
+  // update of Claude Code, which its end, seconds later, would cut each time (https://code.claude.com/docs/en/env-vars, read 2026-12-31).
+  if (x.check) return { env: { CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1', DISABLE_AUTOUPDATER: '1' }, check: true };
   const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
   if (x.browser) {
     try { servers.playwright = browserServer(x.browser); out.holdHookS = HOLD_HOOK_TIMEOUT_S; } catch (e) {

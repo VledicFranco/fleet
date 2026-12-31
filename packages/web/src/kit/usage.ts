@@ -20,8 +20,15 @@ export function usageLine(a: AccountInfo, now: number): string {
 }
 
 export type UsageLevel = 'none' | 'low' | 'mid' | 'high';
-/** How near its limit a figure is: calm, from 70% a warning, from 90% near the limit. The colours are app.css's. */
-export const usageLevel = (pct: number | null | undefined): UsageLevel => (typeof pct !== 'number' ? 'none' : pct >= 90 ? 'high' : pct >= 70 ? 'mid' : 'low');
+/** How near its limit a figure is: calm, from 70% a warning, from 90% near the limit; an `old` one says nothing of now, so it has none. The colours are app.css's. */
+export const usageLevel = (pct: number | null | undefined, old = false): UsageLevel => (typeof pct !== 'number' || old ? 'none' : pct >= 90 ? 'high' : pct >= 70 ? 'mid' : 'low');
+
+/**
+ * Whether its figures were read too long ago to be told as how it stands: Fleet reads them every quarter of an hour, and once an hour where that fails, so nothing
+ * was heard for longer than either: its computer is off, or its `/usage` cannot be read.
+ */
+export const usageOld = (a: AccountInfo, now: number): boolean => now - Date.parse(a.usage?.observedAt ?? '') > OLD_MS;
+const OLD_MS = 75 * 60_000;
 
 /** When its usage was last read, by Fleet's own check or a session's statusline: «read 4m ago»; '' where it never was. */
 export const usageRead = (a: AccountInfo): string => (a.usage && !Number.isNaN(Date.parse(a.usage.observedAt)) ? `read ${relTime(a.usage.observedAt)}` : '');
@@ -29,8 +36,8 @@ export const usageRead = (a: AccountInfo): string => (a.usage && !Number.isNaN(D
 /** Both of its figures in words, for who hears the page: «Week 38% used, 5 h 12% used, read 4m ago»; that it is out of usage goes first. */
 export function usageSaid(a: AccountInfo, now: number): string {
   if (a.status === 'needs-login') return usageLine(a, now);
-  const { week, fiveHours } = usageNow(a, now), out = a.status === 'depleted';
-  const figure = (of: string, pct: number | null) => pct !== null && `${of} ${Math.round(pct)}% used${!out && usageLevel(pct) === 'high' ? ', near its limit' : ''}`;
+  const { week, fiveHours } = usageNow(a, now), out = a.status === 'depleted', old = usageOld(a, now);
+  const figure = (of: string, pct: number | null) => pct !== null && `${of} ${Math.round(pct)}% used${!out && usageLevel(pct, old) === 'high' ? ', near its limit' : ''}`;
   const figures = [figure('Week', week), figure('5 h', fiveHours)].filter(Boolean);
   return [out && 'out of usage', ...figures, !out && !figures.length && 'not measured', usageRead(a)].filter(Boolean).join(', ');
 }

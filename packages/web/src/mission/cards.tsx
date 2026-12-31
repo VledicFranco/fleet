@@ -7,7 +7,7 @@ import { memo, useContext, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageBack, UsageFigure, usageLine, usageNow, usageRead, usageSaid, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageBack, UsageFigure, usageLine, usageNow, usageOld, usageRead, usageSaid, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import { watchBrowser } from '../browser/index.ts';
 import { endedOn, type Card, type OnAccount } from './scene.ts';
@@ -102,13 +102,13 @@ function Account({ c }: { c: Of<'account'> }) {
   const a = c.account;
   const lost = useLost() !== null;
   useTick(30_000);
-  const out = a.status === 'depleted', says = usageSaid(a, Date.now()), used = usageNow(a, Date.now()), read = usageRead(a);
+  const out = a.status === 'depleted', says = usageSaid(a, Date.now()), used = usageNow(a, Date.now()), old = usageOld(a, Date.now()), read = usageRead(a);
   const login = a.status === 'needs-login', gist = login || out || !read ? usageLine(a, Date.now()) : read;
   const where = c.namesake && c.computer ? `on ${c.computer}` : undefined;
   const go = () => navigate('/accounts');
   return (
     <Frame tone={c.tone} name={a.name} says={where ? `${where}, ${says}` : says} gist={!login && where ? `${gist} · ${where}` : gist} where={login ? where : undefined}
-      figures={!login && <span className="mc-uses"><UsageFigure label="Week" pct={used.week} /><UsageFigure label="5 h" pct={used.fiveHours} /></span>} open={go} testId={`account-card-${a.name}`} className="mc-account" icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
+      figures={!login && <span className="mc-uses"><UsageFigure label="Week" pct={used.week} old={old} /><UsageFigure label="5 h" pct={used.fiveHours} old={old} /></span>} open={go} testId={`account-card-${a.name}`} className="mc-account" icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
       <Head tone={c.tone} name={a.name} icon={<Icon name="user" size={14} />}>
         {where && <span className="mc-word mc-where" title={where}>{where}</span>}
         {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{usageBack(a) && a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
@@ -118,7 +118,7 @@ function Account({ c }: { c: Of<'account'> }) {
       </Head>
       {login
         ? <div className="mc-acts"><button className="btn btn-primary btn-small" disabled={c.tone === 'unknown' || (lost && !c.login)} onClick={() => (c.login ? navigate(sessionPath(c.login)) : void logInAccount(a.id))} data-testid={`card-login-${a.name}`}><Icon name="login" size={13} /> {c.login ? 'Continue login' : 'Log in'}</button></div>
-        : <div className="meters"><Meter label="Week" pct={used.week} /><Meter label="5 h" pct={used.fiveHours} /></div>}
+        : <div className="meters"><Meter label="Week" pct={used.week} old={old} /><Meter label="5 h" pct={used.fiveHours} old={old} /></div>}
       {!login && c.computer && !where && <span className="sr">on {c.computer}</span>}
     </Frame>
   );

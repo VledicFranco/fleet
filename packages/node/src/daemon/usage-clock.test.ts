@@ -1,4 +1,4 @@
-// Fleet's own readings of every account's usage (ADR-043): whose turn it is and what a failure does, on a stand-in; then through the real Daemon and a stub PTY, where the
+// Fleet's own readings of every account's usage (ADR-047): whose turn it is and what a failure does, on a stand-in; then through the real Daemon and a stub PTY, where the
 // test plays Claude Code's `/usage`: what the account says after, and that such a check is on no timeline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,26 +6,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { transcriptPath } from '@fleet/claude';
 import type { AccountInfo } from '@fleet/protocol';
-import { sleep } from '../util.ts';
-import { BOX, computer } from './conversation.testkit.ts';
+import { BOX, computer, PANEL, until } from './conversation.testkit.ts';
 import { UsageClock } from './usage-clock.ts';
 
 const EVERY = 900_000, NOW = Date.parse('2026-01-01T12:00:00Z');
 function world(t: { mock: { timers: { enable(o: { apis: ['Date']; now: number }): void; setTime(ms: number): void } } }, ids: string[]) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const accounts = ids.map((id) => ({ id, status: 'ready', email: null, usage: null }) as unknown as AccountInfo);
-  const w = { accounts, read: [] as string[], failures: [] as Array<[string, number]>, occupied: new Set<string>(), broken: new Set<string>(), found: null as string | null, down: false, gate: null as Promise<void> | null };
+  const w = { accounts, read: [] as string[], failures: [] as Array<[string, number]>, occupied: new Set<string>(), broken: new Set<string>(), found: null as string | null, down: false, short: false, gate: null as Promise<void> | null };
   const clock = new UsageClock({
-    accounts: () => w.accounts, occupied: (id) => w.occupied.has(id), shuttingDown: () => w.down,
+    accounts: () => w.accounts, occupied: (id) => w.occupied.has(id), shuttingDown: () => w.down, short: () => w.short,
     check: async (id) => { w.read.push(id); await w.gate; if (w.broken.has(id)) throw new Error('usage panel did not render'); },
     failed: async (id, _, times) => { w.failures.push([id, times]); if (w.found) w.accounts = w.accounts.map((a) => ({ ...a, email: w.found })); },
   }, EVERY);
-  const after = async (min: number) => { t.mock.timers.setTime(NOW + min * 60_000); w.read = []; await clock.look(); return w.read; };
-  return { w, clock, after };
+  const once = async (min: number) => { t.mock.timers.setTime(NOW + min * 60_000); w.read = []; await clock.look(); return w.read; };
+  /** All that are read then, in as many looks as that takes. */
+  const after = async (min: number) => { const all: string[] = []; for (let read = await once(min); read.length; read = await once(min)) all.push(...read); return all; };
+  return { w, clock, once, after };
 }
 
-test('each account is read when its time comes, one after another, and never two looks at once; the owner\'s own check counts', async (t) => {
-  const { w, clock, after } = world(t, ['a', 'b']);
+test('AUTO-USAGE: each account is read when its time comes, one a look, and never two looks at once; the owner\'s own check counts', async (t) => {
+  const { w, clock, once, after } = world(t, ['a', 'b']);
   let go!: () => void;
   w.gate = new Promise((r) => { go = r; });
   const first = clock.look();
@@ -33,7 +34,8 @@ test('each account is read when its time comes, one after another, and never two
   assert.deepEqual(w.read, ['a'], 'the second look does nothing, and b waits for a');
   go();
   await first;
-  assert.deepEqual(w.read, ['a', 'b']);
+  assert.deepEqual(w.read, ['a'], 'the computer has its memory back, and an update its quiet moment, before the next');
+  assert.deepEqual(await once(0), ['b']);
   assert.deepEqual(await after(14), []);
   clock.read('b', null);
   assert.deepEqual(await after(15), ['a']);
@@ -69,8 +71,6 @@ test('a node that goes down begins no other, and what it cut short is no failure
   assert.deepEqual([w.read, w.failures], [['a'], []]);
 });
 
-const PANEL = '\x1b[2J\x1b[H  Settings  Status   Config   Usage   Stats\r\n  Current session\r\n  ███   41% used\r\n  Resets 3pm (UTC)\r\n  Current week (all models)\r\n  ██████   72% used\r\n  Resets Dec 16 at 10pm (UTC)\r\n  ←/→ to switch · esc to close';
-const until = async (what: () => boolean) => { for (let n = 0; n < 3000 && !what(); n++) await sleep(20); assert.ok(what()); };
 
 test('a node reads an account with nobody asking, in a session of its own that types /usage and nothing else and is on no timeline; asked for by the owner it is', { timeout: 160_000 }, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
@@ -89,12 +89,13 @@ test('a node reads an account with nobody asking, in a session of its own that t
   const kept = transcriptPath(d.accounts.must('acc_1').configDir, s.info.cwd, s.id), other = path.join(path.dirname(kept), 'other.jsonl');
   fs.mkdirSync(path.dirname(kept), { recursive: true });
   for (const f of [kept, other]) fs.writeFileSync(f, 'x');
-  const runs = [first, await plays(1)];
   await look;
+  const second = d.accounts.usage.look(), runs = [first, await plays(1)];
+  await second;
   assert.deepEqual([fs.existsSync(kept), fs.existsSync(other)], [false, true], 'it leaves no conversation behind');
   for (const id of ['acc_1', 'acc_2']) { const u = d.accounts.must(id).usage; assert.deepEqual([u?.source, u?.weekPct, u?.sessionPct], ['probe', 72, 41], id); }
   for (const r of runs) assert.deepEqual(r.written.filter((x) => x !== '\x1b' && x !== '\r'), ['/usage'], 'no prompt: nothing that spends a token');
-  assert.deepEqual(c.events.filter((e) => e.sessionId), [], 'no timeline has it');
+  assert.equal(c.events.length, 0, 'no timeline has it');
   await d.accounts.usage.look();
   assert.equal(c.runs.length, 2, 'not again before its time');
   const asked = d.probeAccount('acc_1');
@@ -103,27 +104,32 @@ test('a node reads an account with nobody asking, in a session of its own that t
   assert.ok(c.events.some((e) => e.kind === 'session.started'), 'the owner\'s own check is there as before');
 });
 
-test('a reading that cannot be had is said once, and whether anybody is still logged in there is asked: that is the owner\'s to mend', { timeout: 160_000 }, async (t) => {
-  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+test('AUTO-USAGE: a reading that cannot be had is said in the computer\'s log and on no timeline, and whether anybody is still logged in there is asked: that is the owner\'s to mend', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), logged = t.mock.method(console, 'error', () => undefined);
+  const fails = async (n: number) => { const look = d.accounts.usage.look(); await until(() => c.runs.length > n); c.runs[n].end(1); await look; };
+  d.accounts.authStatus = async () => ({ loggedIn: false, email: null, plan: null, loginExpiresAt: null, error: 'claude: not found' });
+  await fails(0);
+  assert.deepEqual([c.events.length, d.accounts.must('acc_1').status], [0, 'ready'], 'claude cannot run at all: this too would come again with each check');
   d.accounts.authStatus = async () => ({ loggedIn: false, email: null, plan: null, loginExpiresAt: null });
-  const look = d.accounts.usage.look();
-  for (const n of [0, 1]) { await until(() => c.runs.length > n); c.runs[n].end(1); }
-  await look;
-  assert.deepEqual(c.events.filter((e) => e.kind === 'account.usage.unread').length, 2, 'one an account');
+  await fails(1);
+  assert.deepEqual([c.events.length, logged.mock.calls.map((x) => String(x.arguments[0]).replace(/read: .*/, 'read'))], [0, ['acc_1', 'acc_2'].map((a) => `[fleet-node] the usage of ${a} could not be read`)]);
+  await d.accounts.refresh('acc_1');
   assert.deepEqual(d.accounts.list().map((a) => a.status), ['needs-login', 'needs-login']);
   await d.accounts.usage.look();
   assert.equal(c.runs.length, 2, 'and nobody is asked again until somebody logs in');
 });
 
-test('an account removed since the look began is not read', async (t) => {
-  const { w, clock } = world(t, ['a', 'b']);
-  let go!: () => void;
-  w.gate = new Promise((r) => { go = r; });
-  const look = clock.look();
-  w.accounts.pop();
-  go();
-  await look;
-  assert.deepEqual(w.read, ['a']);
+test('AUTO-USAGE: while the computer is short of memory none is read, and a guessed hour is waited for again; else a reading says who is back, until it has failed twice in a row', async (t) => {
+  const { w, clock, after } = world(t, ['a']);
+  assert.equal(clock.decides('a'), true);
+  w.short = true;
+  assert.deepEqual([await after(0), clock.decides('a')], [[], false]);
+  w.short = false;
+  w.broken.add('a');
+  assert.deepEqual([await after(1), clock.decides('a')], [['a'], true], 'a network that is not there yet, as after a sleep');
+  assert.deepEqual([await after(16), clock.decides('a')], [['a'], false]);
+  w.broken.clear();
+  assert.deepEqual([await after(46), clock.decides('a')], [['a'], true]);
 });
 
 test('the owner who asks while Fleet reads by itself gets that reading as theirs: it brings back an account that a notice stopped below 100%', { timeout: 160_000 }, async (t) => {
@@ -135,39 +141,39 @@ test('the owner who asks while Fleet reads by itself gets that reading as theirs
   const asked = d.probeAccount('acc_1');
   c.runs[0].prints(PANEL);
   assert.equal((await asked).status, 'ready');
+  await look;
+  const second = d.accounts.usage.look();
   await plays(1);
   c.runs[1].prints(PANEL);
-  await look;
+  await second;
   assert.deepEqual([d.accounts.must('acc_2').status, c.runs.length], ['depleted', 2], 'the one nobody asked for waits for its reset');
 });
 
 test('an account is removed also while Fleet reads its usage by itself, and nothing is said of the reading that cut short; the owner\'s own check still holds it', { timeout: 160_000 }, async (t) => {
-  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), logged = t.mock.method(console, 'error', () => undefined);
   const look = d.accounts.usage.look();
   await until(() => c.runs.length > 0);
   await d.removeAccount('acc_1');
   assert.deepEqual([d.accounts.has('acc_1'), [...d.sessions.values()].some((s) => s.info.accountId === 'acc_1')], [false, false]);
-  await until(() => c.runs.length > 1);
-  c.runs[1].end(1);
   await look;
-  assert.deepEqual(c.events.filter((e) => e.kind === 'account.usage.unread').map((e) => e.accountId), ['acc_2']);
+  assert.deepEqual([c.events.length, logged.mock.calls.length], [0, 0]);
   const asked = d.probeAccount('acc_2');
-  await until(() => c.runs.length > 2);
+  await until(() => c.runs.length > 1);
   await assert.rejects(d.removeAccount('acc_2'), /running sessions/);
-  c.runs[2].end(1);
+  c.runs[1].end(1);
   await assert.rejects(asked);
 });
 
 test('one that a failed reading found logged in as somebody else is read at the next look, and only that once', async (t) => {
-  const { w, clock, after } = world(t, ['a']);
+  const { w, clock, once } = world(t, ['a']);
   w.broken.add('a');
-  assert.deepEqual(await after(0), ['a']);
+  assert.deepEqual(await once(0), ['a']);
   w.found = 'b@example.com';
-  assert.deepEqual(await after(15), ['a']);
-  assert.deepEqual(await after(16), ['a']);
-  assert.deepEqual(await after(17), []);
+  assert.deepEqual(await once(15), ['a']);
+  assert.deepEqual(await once(16), ['a']);
+  assert.deepEqual(await once(17), []);
   clock.read('a', 'a@example.com');
-  assert.deepEqual(await after(18), ['a'], 'the owner\'s own check too read the login before');
+  assert.deepEqual(await once(18), ['a'], 'the owner\'s own check too read the login before');
 });
 
 /** A routine check of acc_1 that has typed /usage and waits for its panel, with a transcript of it on the disk; `looks`: how often its screen was read. */
@@ -189,17 +195,15 @@ test('a check that waits for its panel is over once its claude is, when the acco
   const before = w.n.looks;
   await d.removeAccount('acc_1');
   assert.ok(w.n.looks - before < 10, `${w.n.looks - before} more looks at a screen that is gone`);
-  await until(() => c.runs.length > 1);
-  c.runs[1].end(1);
   await w.look;
 });
 
-test('a node that goes down while a check waits for its panel leaves no transcript of it', { timeout: 160_000 }, async (t) => {
+test('AUTO-USAGE: a node that goes down while a check waits for its panel leaves neither a transcript of it nor its folder', { timeout: 160_000 }, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), w = await waiting(c, d);
   await d.shutdown();
-  assert.equal(fs.existsSync(w.kept), false);
+  assert.deepEqual([fs.existsSync(w.kept), fs.readdirSync(path.join(c.dir, 'data', 'sessions'))], [false, []]);
   await w.look;
-  assert.deepEqual(c.events.filter((e) => e.kind === 'account.usage.unread'), []);
+  assert.equal(c.events.length, 0);
 });
 
 test('a transcript that cannot be deleted does not undo what was read', { timeout: 160_000 }, async (t) => {
@@ -228,8 +232,6 @@ test('a reader on the account refuses its removal also beside a check of Fleet\'
   c.runs[1].end(1);
   await assert.rejects(answer);
   c.runs[0].end(1);
-  await until(() => c.runs.length > 2);
-  c.runs[2].end(1);
   await look;
 });
 
@@ -243,7 +245,10 @@ test('logged in as somebody else, an account that a notice had stopped is back w
   const other = await d.accounts.refresh('acc_1');
   assert.deepEqual([other.status, other.usage], ['depleted', null]);
   const look = d.accounts.usage.look();
-  for (const n of [0, 1]) { await until(() => c.runs.length > n); c.runs[n].prints(BOX); await until(() => c.runs[n].written.includes('\r')); c.runs[n].prints(PANEL); }
+  await until(() => c.runs.length > 0);
+  c.runs[0].prints(BOX);
+  await until(() => c.runs[0].written.includes('\r'));
+  c.runs[0].prints(PANEL);
   await look;
   assert.deepEqual([d.accounts.must('acc_1').status, d.accounts.must('acc_1').usage?.weekPct], ['ready', 72]);
 });

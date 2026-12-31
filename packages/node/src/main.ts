@@ -23,6 +23,8 @@ if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
 const { maxSessions, memoryLimit, problems } = limitsOf(env);
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
+/** Each reading starts a `claude`: an interval shorter than this is a mistake (15 meant as minutes), never what the owner wants of it. */
+const USAGE_CHECK_LEAST_MS = 3000;
 /** A setting in ms; undefined where it is unset, or is none, which is said in the log: its default holds. */
 const ms = (key: string, min: number) => numberEnv(env, key, { min, max: 3_600_000, whole: true, unit: 'ms' }, (what) => console.error(`[fleet-node] ${what}: using the default`));
 const cfg = {
@@ -37,7 +39,7 @@ const cfg = {
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
   heartbeatMs: ms('FLEET_HEARTBEAT_MS', 100) ?? 15_000,
   firstPromptMs: ms('FLEET_FIRST_PROMPT_MS', 1000),
-  usageCheckMs: ms('FLEET_USAGE_CHECK_MS', 0) ?? USAGE_CHECK_MS,
+  usageCheckMs: (env.FLEET_USAGE_CHECK_MS?.trim() === '0' ? 0 : ms('FLEET_USAGE_CHECK_MS', USAGE_CHECK_LEAST_MS)) ?? USAGE_CHECK_MS,
   browser: env.FLEET_BROWSER?.trim() || null,
   noSessionBrowser: env.FLEET_SESSION_BROWSER?.trim().toLowerCase() === 'off',
   version: '0.1.0',

@@ -84,7 +84,7 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
 3. **Needs you.** Permission requests, folder-trust questions, usage limits and what your plugins found waiting are
    cards over the canvas, each with a one-click answer (**Approve / Deny**, **Trust folder**, **Switch account**);
    a session's own are on its page too.
-4. **Rotation.** Usage meters come from the statusline and from **Check usage** (`/usage`, no tokens).
+4. **Rotation.** Usage meters come from the statusline and from `/usage` (no tokens), which each computer reads by itself every quarter of an hour, and at once with **Check usage**.
    When an account hits its limit, a session with auto-rotate (on by default) moves to the account with
    the most headroom: same session id, transcript copied, `claude --resume`, then `continue`. **Hand
    off** does the same by hand.
