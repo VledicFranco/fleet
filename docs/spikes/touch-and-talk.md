@@ -8,8 +8,8 @@ number is never given to another rule.
 - **A press shows within 100 ms of the finger going down, and Fleet's own share of that is 50.** Today most controls show nothing.
 - **A decision is felt within 50 ms of the click that takes it,** on Android in Chrome or a browser built on it. On an iPhone a page has no such pulse.
 - **Her first sound comes within 2 s,** or one sentence by then says what she is doing. A touch makes no sound (our own choice).
-- **What moves by itself and tells nothing rests after 5 s;** what runs once ends within 400 ms, but for
-  sparks, which are gone within 1.5 s.
+- **What moves by itself and tells nothing rests after 5 s;** what runs once ends within 400 ms, what comes in
+  within 300, and only sparks take up to 1.5 s (ours).
 - **AC-2 is open: no phone was tried.** What one does under a finger is read here, not felt. V-16 can be built from this page, and H-18 but
   for its AC-4, which leans on numbers nobody has felt (rules 18 and 19). `try.mjs` asks the phone in a minute.
 
@@ -27,8 +27,8 @@ number is never given to another rule.
 | 7 | felt | Only a decision on a card and its refusal are felt: no switch, scroll, letter, page or toast | a decision | its pulse | 1 for each | [Android](https://developer.android.com/develop/ui/views/haptics/haptics-principles) (read: «less is more»; «given the choice of buzzy haptics or no haptics … choose no haptics»), [Apple](https://developer.apple.com/design/human-interface-guidelines/playing-haptics) (read: fine now and then, «tiresome when it plays frequently») | the spy is silent through a journey but for its decisions | H-18 AC-4 |
 | 8 | heard | A sound that answers a touch, if there ever is one, comes in time | the finger touches the glass | the sound | 70 ms | [Kaaresoja 2014](https://doi.org/10.1145/2611387) (abstract: advises 20 to 70 ms; quality falls between 70 and 100) | its audio node starts in the handler of `pointerdown`; as in rule 1, the page does not know the phone's share | no task yet |
 | 9 | heard | What sounds longer than this can be stopped where it is heard | the sound starts | a control that ends it stands | 3 s | [WCAG 1.4.2](https://www.w3.org/WAI/WCAG22/Understanding/audio-control.html) (read; it speaks of sound that starts by itself) | «Hush» stands while she speaks, as it does today (`lysica/LysicaView.tsx:180`, `:195`) | no task yet |
-| 10 | motion | What runs once is short | its start | its end | a press let go: 100 to 150 ms; what opens: 150 to 300 ms; what closes: no longer; nothing over 400 ms but sparks, gone within 1.5 s. A scroll glides over 500 of the screen's dots at most (500 px divided by `devicePixelRatio`) and jumps to what lies further | [NN/g](https://www.nngroup.com/articles/animation-duration/) (read: feedback about 100, a modal 200 to 300, leaving shorter than coming, 400 very slow, 500 «a real drag»). The 150s are Fleet's own today; the 1.5 s and the jump are ours, reasons [below](#over-400-ms-and-run-once) | the computed durations of transitions, and of animations with a finite count, times that count. Two things have none and are timed by what is drawn. Sparks are on a canvas: with the background at rest (rule 11), the picture 1.5 s after the burst is the one before it, on a clock the test sets (Playwright's `page.clock`): frames slower than 48 ms make them live longer. A scroll: what lies further than it may glide is in its place by the 2nd frame | no task yet: H-18 has motion in its title only |
-| 11 | motion | What moves by itself and tells no state comes to rest, and a touch does not start it again | the page is opened or shown again | nothing moves | 5 s | [WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html) (read: longer needs a way to stop it), [Primer](https://primer.style/accessibility/design-guidance/motion-and-animation/) (read: stop after five seconds and hold still). To rest and not to offer a button is ours | after 6 s two pictures of the background 1 s apart are the same (the particle field is a canvas: `getAnimations()` does not see it), and no endless animation runs but one that tells a state | no task yet |
+| 10 | motion | What runs once is short | its start | its end | a press let go: 100 to 150 ms; what opens or comes in: 150 to 300 ms; what closes or goes: no longer; nothing over 400 ms but sparks, gone within 1.5 s. What moves by itself has the 5 s of rule 11 instead. A scroll glides over 500 of the screen's dots at most (500 px divided by `devicePixelRatio`) and jumps to what lies further | [NN/g](https://www.nngroup.com/articles/animation-duration/) (read: feedback about 100, a modal 200 to 300, leaving shorter than coming, 400 very slow, 500 «a real drag»). The 150s are Fleet's own today; the 1.5 s and the jump are ours, reasons [below](#over-400-ms-and-run-once) | the computed durations of transitions, and of animations with a finite count, times that count; those of rule 11 are left out by name and held to its 5 s (`orbit`, `drift`, `lys-breathe`, `lys-halo`, `lys-twinkle`, `lys-spark`, `lys-heart`, `lys-z`). Two things have no such duration and are timed by what is drawn. Sparks are on a canvas: with the background at rest (rule 11), the picture 1.5 s after the burst is the one before it, on a clock the test sets (Playwright's `page.clock`): frames slower than 48 ms make them live longer. A scroll: what lies further than it may glide is in its place by the 2nd frame | no task yet: H-18 has motion in its title only |
+| 11 | motion | What moves by itself and tells no state comes to rest, and a touch does not start it again | the page is opened or shown again, or what moves comes in | nothing moves | 5 s | [WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html) (read: longer needs a way to stop it), [Primer](https://primer.style/accessibility/design-guidance/motion-and-animation/) (read: stop after five seconds and hold still). To rest and not to offer a button is ours | after 6 s five pictures 0.3 s apart are the same, of the background and of her conversation with a moving sticker in it (`getAnimations()` sees neither a canvas nor a moving picture, and two pictures can hit the same frame: a sticker's turn takes about 2 s), and no endless animation runs but one that tells a state | no task yet |
 | 12 | motion | Who asks for less motion gets every answer all the same, as a change of fill | the press | the look | nothing moves | [WCAG 2.3.3](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html) (read; level AAA) | rule 2 again with reduced motion, and `transform` is the same as at rest | H-18 AC-3 |
 | 13 | talk | Her first sound | the recorder is stopped (its button, Space let go, «Send»), or Enter for typed words | the first audio source starts | 1 s aimed at, 2 s | [Shiwa 2008](https://doi.org/10.1145/1349822.1349843) (abstract: liked best at 1 s, liking levels off at 2) | slow stand-ins for the voice and for Claude; the start of the first sound | V-16 AC-1 |
 | 14 | talk | When rule 13 cannot be kept, one sentence says what she is doing: one in a wait. It does not wait for her turn, which is what is slow | as rule 13 | that sentence's first sound | 2 s | Shiwa (abstract: a filler softened a long wait), [Maslych 2025](https://arxiv.org/html/2507.22352v1) (read: 54 people in virtual reality, waits of 1.5, 4 and 6.5 s; a spoken filler with a gesture helped, an icon with a sound did not) | the stand-in answers after 6 s: one sentence by 2 s, and one only | V-16 AC-1 |
@@ -65,7 +65,7 @@ Something has to be built first, so here is a number for it; the section on thin
 - **So H-18 AC-4 («where the device can vibrate») means Chrome on Android, and browsers built on it.** An iPhone gives at most the tick of a real switch; Fleet's are plain
   check boxes with `appearance: none` (`kit/controls.css:107`), without that attribute.
 - **The minute on the phone:** `node docs/spikes/touch-and-talk/try.mjs --host <the computer's address in the VPN>`, that address on the phone, in Chrome on
-  Android and in Safari on an iPhone (any other is written down as `other`): four buttons on Android, three on an iPhone. The version is typed from the phone's settings, for a browser no longer tells it: Chrome always says
+  Android and in Safari on an iPhone (a browser that names itself beside one of them is written down as `other`): four buttons on Android, three on an iPhone. The version is typed from the phone's settings, for a browser no longer tells it: Chrome always says
   [Android 10](https://privacysandbox.google.com/blog/user-agent-reduction-android-model-and-version), Safari [iPhone OS 18_6](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/).
 
 ## How Fleet does today
@@ -86,27 +86,28 @@ hovered. Paths are in `packages/web/src/`.
    speech. The sentence of rule 14 cannot come that way. No setting for «busy» or «asleep», which V-16 AC-2 speaks of, was found: V-16 makes one.
 6. **On an iPhone with the ringer off she may not be heard,** and the page does not say so: Web Audio [follows the ringer](https://bugs.webkit.org/show_bug.cgi?id=237322) unless a page asks for
    `playback` (read), and Fleet's does not. For S-13, which needs the same phones.
-7. **Thirteen things run once for longer than rule 10 allows.** The next section has them all, each with what becomes of it.
+7. **Fifteen things run once for longer than rule 10 allows,** two of them for under 400 ms. The next section has them all, each with what becomes of it.
 
 ## Over 400 ms, and run once
 Every sheet of the page, the libraries' too, and whatever its scripts move, draw or scroll was looked through for it; what the map moves by script takes 320 at most
-(`mission/Canvas.tsx:163`, `:177`). With reduced motion there are no sparks, no glide and no fade. **Whoever pastes the words on motion into `UX.md` first makes each «shorter» true.**
+(`mission/Canvas.tsx:163`, `:177`). With reduced motion there are no sparks, no glide and no fade. **Whoever pastes the words on motion into `UX.md` first makes each «shorter» true,**
+and brings two more to 300 ms, for what comes in counts as what opens: an account's row (350, `app.css:216`) and each line of her conversation (340, `lysica/lysica.css:160`).
 
 | What | Today | Where | By rule 10 |
 |---|---|---|---|
 | Sparks | 520 to 1420 ms (read in the code) | `kit/particles.tsx:113` | exception: 1.5 s (ours). They are rare by the words below, lie behind everything and take no tap (`app.css:45`), so nobody waits for them |
 | The glide of her conversation | the browser chooses. Chromium: 417 ms over 600 px, 918 over 3000; where the screen has three dots to a px, as many phones have, 667 and 1466. WebKit: about 200 over any way | `lysica/reading.tsx:120` | shorter: over 500 of the screen's dots (384 ms, or 333 with three to a px) it goes there with `instant`, as it does already with reduced motion |
 | Her hop, twice | 1800 ms | `lysica/lysica.css:90` | shorter: once, and that within 400 ms |
-| The green flash of a browser that opens | 1100 ms | `browser/browser.css:78` | shorter |
-| The sheen of a button pointed at | 800 ms | `kit/controls.css:25` | shorter |
-| The terminal's scroll bar as it goes | 800 ms | `@xterm/xterm/css/xterm.css:252` | shorter, by a line in `session/terminal.css`: that sheet is the library's |
-| A meter that fills | 700 ms | `app.css:221` | shorter |
-| The background's fade | 600 ms | `app.css:45` | shorter |
-| Her halo | 600 ms | `lysica/lysica.css:78` | shorter |
-| A sticker | 550 ms | `lysica/lysica.css:192` | shorter |
-| The mark that pops up beside her | 500 ms | `lysica/lysica.css:136` | shorter |
-| A card that comes | 420 ms | `app.css:68` | shorter |
-| A change of her face | 420 ms | `lysica/lysica.css:92` | shorter, and with it the timer that takes the old face away (`lysica/Avatar.tsx:38`) |
+| The green flash of a browser that opens | 1100 ms | `browser/browser.css:78` | shorter: 400 ms |
+| The sheen of a button pointed at | 800 ms | `kit/controls.css:25` | shorter: 400 ms |
+| The terminal's scroll bar as it goes | 800 ms | `@xterm/xterm/css/xterm.css:252` | shorter: 300 ms, by a line in `session/terminal.css`: that sheet is the library's |
+| A meter that fills | 700 ms | `app.css:221` | shorter: 400 ms |
+| The background's fade | 600 ms | `app.css:45` | shorter: 400 ms |
+| Her halo | 600 ms | `lysica/lysica.css:78` | shorter: 400 ms |
+| A sticker | 550 ms | `lysica/lysica.css:192` | shorter: 300 ms |
+| The mark that pops up beside her | 500 ms | `lysica/lysica.css:136` | shorter: 300 ms |
+| A card that comes | 420 ms | `app.css:68` | shorter: 300 ms |
+| A change of her face | 420 ms | `lysica/lysica.css:92` | shorter: 400 ms, and with it the timer that takes the old face away (`lysica/Avatar.tsx:38`) |
 
 ## Held against UX.md
 `packages/web/UX.md` at `9cde270b`: the eight points of «Motion and effects», the two of «Sizes», and the wait in its rule 1. It is not changed here: it says how Fleet
@@ -116,11 +117,11 @@ Every sheet of the page, the libraries' too, and whatever its scripts move, draw
 |---|---|---|
 | «On the canvas one thing moves by itself: the arc of «working»» … «the mark in the top bar turns slowly» | changed | the arc, the tie and her dot tell a state and stay. The mark tells none: «Over the canvas, the mark in the top bar turns for 5 s after the page is opened or shown again (our own choice).» |
 | «No blur on the canvas's cards» | kept | about speed, not touch |
-| «UI transitions run 150–300 ms … nothing that reports feedback takes longer than about half a second» | changed | «What is pressed looks pressed by the second frame, with no transition, and lets go in 100 to 150 ms. What opens takes 150 to 300 ms, what closes no longer, and nothing that runs once takes more than 400 but sparks, gone within 1.5 s. Her conversation glides over 500 of the screen's dots at most (500 px divided by `devicePixelRatio`), and to what lies further it jumps (our own choice). Not every state change animates.» |
+| «UI transitions run 150–300 ms … nothing that reports feedback takes longer than about half a second» | changed | «What is pressed looks pressed by the second frame, with no transition, and lets go in 100 to 150 ms. What opens or comes in takes 150 to 300 ms, what closes or goes no longer, and nothing that runs once takes more than 400 but sparks, gone within 1.5 s (our own choice). What moves by itself is not meant: it tells a state, or rests after 5 s. Her conversation glides over 500 of the screen's dots at most (500 px divided by `devicePixelRatio`), and to what lies further it jumps (our own choice). Not every state change animates.» |
 | «Sparks mark a completed action (session started, account ready, accounts switched, secret saved, Lysica woken or done)» | changed | «Sparks mark what is rare: an account ready, a secret saved. What happens daily gets none (our own choice).» After [NN/g](https://www.nngroup.com/articles/animation-usability/) (read: «nice the first time, but now it's getting annoying») |
 | «Ambient effects (aurora, particle field) are slow, faint and behind everything» | changed | adds «They move for 5 s after the page is opened or shown again, then stand still, and a touch does not start them (our own choice).» |
 | «`prefers-reduced-motion: reduce` stops it» | changed | adds «What is pressed still looks pressed: a change of fill, never of size (our own choice).» |
-| «In Lysica's panel her avatar breathes, blinks and moves its mouth with her voice level» | changed | «She breathes and blinks, and the sky behind her glimmers, for 5 s after her panel is opened, and while she works, listens or speaks; then she rests. The runes, the rings and her mouth tell a state and go on (that she rests is our own choice).» |
+| «In Lysica's panel her avatar breathes, blinks and moves its mouth with her voice level» | changed | «She breathes and blinks, and her halo and the sky behind her glimmer, for 5 s after her panel is opened, and while she works, listens or speaks; then she rests. The sparkles, the hearts and the `z` around her are gone 5 s after they come; a moving picture of hers plays as long, then its still twin stands there (that all this rests is our own choice). The runes, the rings and her mouth tell a state and go on.» Today her eight moving stickers play without end, under a reply (`lysica/Thread.tsx:151`) and in her sticker book; `lysica/still.ts` finds the twin of each |
 | «The particle field is one canvas and one `requestAnimationFrame` loop» | kept | at rest the loop stops, as it does today while the tab is hidden. A burst has to start it again, for its sparks alone and as long as they live: today it only adds them (`kit/particles.tsx:108`) |
 | «On a touch screen everything the owner presses offers 44 by 44 px, and with a mouse 24 by 24» | kept | |
 | «On a touch screen the letters in a field are 16 px» | kept | |

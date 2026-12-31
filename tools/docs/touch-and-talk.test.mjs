@@ -19,7 +19,7 @@ const TODAY = [
 /** What runs too long today and no style sheet tells of: a list made from the sheets alone lacks these. */
 const BY_SCRIPT = ['kit/particles.tsx', 'lysica/reading.tsx'];
 /** What the page calls ours, as the words for UX.md say it: each stands there with «our own choice», in the same sentence. */
-const OURS = ['never of size', 'a touch makes no sound', 'The pulse starts in the click that decides', 'it jumps', 'at most 3 times a day'];
+const OURS = ['never of size', 'a touch makes no sound', 'The pulse starts in the click that decides', 'gone within 1.5 s', 'it jumps', 'at most 3 times a day'];
 const LINK = /\]\(https:\/\/[^)\s]+\)/, TIME = /\d\s?(ms|s)\b/;
 const none = (cell) => !cell || /^[-–—.?]+$/.test(cell);
 
@@ -76,14 +76,18 @@ function faults(page) {
   const held = table(page, UX), long = table(page, LONG), short = all.find((r) => r.rule === 'What runs once is short'), pasted = held.find(([now]) => now.includes('UI transitions run'))?.[2] ?? '';
   const most = /nothing over (\d+) ms/.exec(short?.limit ?? '')?.[1];
   if (!most || !new RegExp(`nothing that runs once takes more than ${most}\\b`).test(pasted)) say('long', `the rule says «nothing over ${most} ms», and the words for UX.md do not`);
+  const comes = /what opens or comes in: (\d+ to \d+ ms)/.exec(short?.limit ?? '')?.[1];
+  if (!comes || !pasted.includes(`What opens or comes in takes ${comes}`)) say('long', `the rule gives what comes in ${comes}, and the words for UX.md do not`);
+  for (const [where, said] of [['the rule', short?.limit ?? ''], ['the words for UX.md', pasted]]) if (!/What moves by itself/.test(said)) say('long', `${where} does not set apart what moves by itself`);
   for (const file of BY_SCRIPT) if (!long.some(([, , where]) => new RegExp(`\`${file}:\\d+\``).test(where ?? ''))) say('long', `nothing of ${file}, which no style sheet tells of`);
   for (const [what, today, , then] of long) {
     if (!(Math.max(...(today ?? '').match(/\d+/g) ?? [0]) > Number(most))) say('long', `«${what}» does not run for longer than the rule allows: ${today}`);
     const own = /^exception: (\d[\d.]* m?s)\b/.exec(then ?? '')?.[1];
-    if (!own && !/^shorter\b/.test(then ?? '')) say('long', `«${what}» is neither to be made shorter nor an exception with a limit of its own`);
+    if (!own && !(Number(/^shorter\b.*?\b(\d+) ms\b/.exec(then ?? '')?.[1]) <= Number(most))) say('long', `«${what}» is neither to be made shorter, to a number the rule allows, nor an exception with a limit of its own`);
     if (own) for (const [where, said] of [['the rule', short?.limit ?? ''], ['the words for UX.md', pasted]]) if (!new RegExp(`\\b${what}\\b[^.;»]*${own.replace('.', '\\.')}`, 'i').test(said)) say('long', `${where} does not name «${what}» as an exception of ${own}`);
   }
   if (!/canvas/.test(short?.seenBy ?? '') || !/scroll/.test(short?.seenBy ?? '')) say('long', 'the rule does not say how a test sees what no computed duration tells of: a canvas, a scroll');
+  if (!/sticker/.test(all.find((r) => r.rule.startsWith('What moves by itself'))?.seenBy ?? '')) say('long', 'the rule on rest does not say how a test sees a moving picture');
 
   for (const begins of TODAY) if (!held.some(([now]) => now.includes(begins))) say('AC-5', `no row for «${begins}»`);
   for (const [now, verdict, words] of held) {
@@ -156,15 +160,20 @@ test('S-19: what runs once for too long today is listed, also what a script move
   broken('long', recell(LONG, '| Sparks |', 3, 'as it is'), /«Sparks» is neither/);
   broken('long', recell(LONG, '| Sparks |', 3, 'exception: 2 s'), /the rule does not name «Sparks» as an exception of 2 s/);
   broken('long', recell(LONG, '| A card that comes |', 3, 'exception: 420 ms'), /the words for UX\.md does not name «A card that comes»/);
+  broken('long', recell(LONG, '| A card that comes |', 3, 'shorter'), /«A card that comes» is neither/);
   broken('long', recell(LONG, '| A card that comes |', 1, '300 ms'), /«A card that comes» does not run for longer/);
   broken('long', recell(RULES, '| 10 |', 5, 'nothing over 400 ms'), /the rule does not name «Sparks»/);
   broken('long', recell(RULES, '| 10 |', 5, 'nothing over 500 ms but sparks: 1.5 s'), /«nothing over 500 ms», and the words for UX\.md do not/);
+  broken('long', recell(RULES, '| 10 |', 5, 'what opens or comes in: 150 to 350 ms'), /gives what comes in 150 to 350 ms, and the words for UX\.md do not/);
+  broken('long', recell(RULES, '| 10 |', 5, 'nothing over 400 ms but sparks: 1.5 s'), /the rule does not set apart what moves by itself/);
+  broken('long', recell(RULES, '| 11 |', 7, 'the background stands still'), /how a test sees a moving picture/);
   broken('long', recell(RULES, '| 10 |', 7, 'the computed durations'), /a canvas, a scroll/);
   broken('long', recell(UX, '| «UI transitions', 2, '«Nothing that lasts, and nothing that runs once takes more than 400.»'), /the words for UX\.md does not name «Sparks»/);
 });
 
-// The version it was tried on goes into a public page: a browser built on another says that one's name too, and is not it.
-test('S-19: the page for the phone takes no other browser for Chrome or Safari', () => {
+// The version it was tried on goes into a public page: a browser built on another says that one's name too, and is not it. One that says that name
+// alone cannot be told from it.
+test('S-19: the page for the phone takes no browser that names itself beside Chrome or Safari for one of the two', () => {
   const page = fs.readFileSync(new URL('../../docs/spikes/touch-and-talk/try.html', import.meta.url), 'utf8'), [code] = /function browserOf\(agent\) \{.*?\n {2}\}/s.exec(page) ?? [];
   assert.ok(code, 'the page names its browser in `browserOf`');
   const phone = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)', apple = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
