@@ -369,15 +369,20 @@ test('who taps into the prompt box of a session right as the page moved it write
   await page.clock.install();
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
+  /** The browser has told the page of all that was laid elsewhere until now: it tells whoever asks later later, and what the page draws for that is drawn. */
+  const told = () => page.evaluate(() => new Promise<void>((done) => { new ResizeObserver((_, it) => { it.disconnect(); const { port1, port2 } = new MessageChannel(); port1.onmessage = () => done(); port2.postMessage(0); }).observe(document.body); }));
   /** On the page's own clock, which stands still from before it moves: on a busy computer this test comes later than a hand that was on its way. */
   const writesOn = async (how: string, on: 'composer' | 'composer-send', words: string, moves: () => Promise<void>) => {
     await box.fill(words);
     await expect(async () => {
       await page.clock.resume();
+      // Answered, it stands there for a moment yet, and moves the box as it folds: with the clock stopped by then, the box would take no press for good.
+      await expect(page.locator('.permission'), 'what it asked before has folded').toHaveCount(0);
+      await told();
       await expect(page.locator('.arriving')).toHaveCount(0);
       await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
-      await page.waitForTimeout(200);
-      expect(await page.locator('.arriving').count(), 'what it asked before has folded').toBe(0);
+      await told();
+      expect(await page.locator('.arriving').count(), 'nothing that was due by then moved it').toBe(0);
     }).toPass();
     await moves();
     await expect(page.locator('.composer.arriving'), `${how}: the page moved it`).toHaveCount(1);
