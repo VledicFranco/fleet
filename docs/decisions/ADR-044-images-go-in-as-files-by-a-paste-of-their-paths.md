@@ -1,6 +1,7 @@
 # ADR-044 · An image for a session is a file on its computer, and goes in as a paste of its path before the words
 
-- **Status:** Proposed. The owner asked to be able to send a session images; how it is done was chosen by the agent that built it, and nobody has accepted that yet.
+- **Status:** Accepted 2026-12-31 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. The owner asked to be able to send a session images; how it is done was chosen by the
+  agent that built it, and was accepted after two independent reviews, once what those found was mended.
 - **Date:** 2026-12-29
 - **Decided by:** an agent, on the owner's wish to give a session a picture from the page, as in Claude Code's own terminal
 

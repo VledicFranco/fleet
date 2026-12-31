@@ -11,7 +11,7 @@ import { DAY, desk, NOON, TODAY } from './observe.testkit.ts';
 const MIN = 60_000, HOUR = 60 * MIN;
 const computer = (nodeId: string, drops: number, awaySec = 0, toComputer: KeysTook | null = null): ComputerDay => ({ nodeId, drops, awaySec, toComputer });
 
-test('O-19 AC-1 AC-3: what the end of a link and a computer that is back count, and what is noted of it', () => {
+test('O-19 AC-1: what the end of a link and a computer that is back count, and what is noted of it', () => {
   const at = 1000, now = 5000;
   const rows: Array<[kind: string, data: Record<string, unknown>, gone: Parameters<typeof linkSaid>[1], LinkSaid | null]> = [
     ['node.disconnected', { name: 'a' }, null, { gone: { at: now }, drops: 1 }],
