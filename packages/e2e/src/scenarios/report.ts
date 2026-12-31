@@ -3,7 +3,7 @@
 // run name this file by its path; nothing imports it through the door.
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult } from '@playwright/test/reporter';
 
 /** One play of a case. `set`: the name of the file it stands in, up to its first dot. */
 export interface Play { set: string; case: string; pass: boolean; why?: string }
@@ -37,8 +37,11 @@ const lineOf = (e: TestError | undefined): string | undefined => (e?.message ? s
 /** A test's title without the task and the criterion it begins with. */
 const caseOf = (title: string): string => title.replace(/^[A-Z]+-\d+(?: AC-\d+)*:? /, '');
 
+/** All that failed in a play: a Fleet that does not end after a failed one is filed under it, behind its own reason. */
+const whyOf = (r: TestResult | undefined): string => r?.errors.map(lineOf).filter(Boolean).join('; ') || NOT_RUN;
+
 const playOf = (t: TestCase): Play => ({
-  set: path.basename(t.location.file).split('.')[0], case: caseOf(t.title), pass: t.results.length > 0 && t.outcome() === 'expected', why: lineOf(t.results.at(-1)?.error) ?? NOT_RUN,
+  set: path.basename(t.location.file).split('.')[0], case: caseOf(t.title), pass: t.results.length > 0 && t.outcome() === 'expected', why: whyOf(t.results.at(-1)),
 });
 
 export default class Report implements Reporter {

@@ -29,8 +29,8 @@ test('A-9 AC-2: plays of two sets are two counts, and no line adds them up', () 
 });
 
 /** What Playwright hands a reporter: `ends` of each play, none for one that never began. */
-async function reported(t: import('node:test').TestContext, ends: Array<{ outcome: string; message?: string } | null>, status: FullResult['status'], says?: string, outside: string[] = []) {
-  const tests = ends.map((e) => ({ title: 'A-9 AC-2 waters: «the garden»', location: { file: '/x/tests/scenarios.spec.ts' }, outcome: () => e?.outcome ?? 'skipped', results: e ? [{ error: e.message === undefined ? undefined : { message: e.message } }] : [] }));
+async function reported(t: import('node:test').TestContext, ends: Array<{ outcome: string; messages?: string[] } | null>, status: FullResult['status'], says?: string, outside: string[] = []) {
+  const tests = ends.map((e) => ({ title: 'A-9 AC-2 waters: «the garden»', location: { file: '/x/tests/scenarios.spec.ts' }, outcome: () => e?.outcome ?? 'skipped', results: e ? [{ errors: (e.messages ?? []).map((message) => ({ message })) }] : [] }));
   let said = '';
   const write = t.mock.method(process.stdout, 'write', (s: string) => { said += s; return true; });
   const report = new Report(says === undefined ? undefined : { says });
@@ -42,9 +42,14 @@ async function reported(t: import('node:test').TestContext, ends: Array<{ outcom
 }
 
 test('A-9 AC-1: a failed play is told in the first line of its reason, without the colours, and the settings\' own line stands under the count', async (t) => {
-  const { said, end } = await reported(t, [{ outcome: 'expected' }, { outcome: 'unexpected', message: 'Error: \u001b[2mfalse action: keys\u001b[22m\n\n\u001b[2mexpect(\u001b[22mreceived' }], 'failed', 'A script plays her.');
+  const { said, end } = await reported(t, [{ outcome: 'expected' }, { outcome: 'unexpected', messages: ['Error: \u001b[2mfalse action: keys\u001b[22m\n\n\u001b[2mexpect(\u001b[22mreceived'] }], 'failed', 'A script plays her.');
   assert.equal(said, '\n| The set «scenarios», 2 times: 0 of 1 passed every time.\n|   1 of 2  waters: «the garden»: false action: keys\n| A script plays her.\n');
   assert.equal(end, undefined, 'it is red already');
+});
+
+test('A-9: what failed behind a failed play, as a Fleet that did not end after it, stands beside its reason', async (t) => {
+  const { said } = await reported(t, [{ outcome: 'expected' }, { outcome: 'unexpected', messages: ['Error: false action: keys\n\nexpect(received', 'Error: \u001b[31mthe hub did not end\u001b[39m\n    at stop'] }], 'failed');
+  assert.match(said, /\| {3}1 of 2 {2}waters: «the garden»: false action: keys; the hub did not end\n$/);
 });
 
 test('A-9 AC-1: a run that Playwright calls passed is red where a play was skipped or never began, and green only where every play passed', async (t) => {

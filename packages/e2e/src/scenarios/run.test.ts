@@ -28,11 +28,12 @@ const marked = (out: string) => out.split('\n').filter((l) => l.startsWith('| ')
 test('A-9 AC-1: a set run three times ends with how many of its cases passed all three, and no process plays it twice', async (t) => {
   const { code, out } = await luck(t);
   assert.deepEqual(marked(out), [
-    '| The set «luck», 3 times: 2 of 4 passed every time.',
+    '| The set «luck», 3 times: 2 of 5 passed every time.',
     '|   3 of 3  always: «it passes»',
     '|   2 of 3  unlucky: «it fails once»: out of luck',
     '|   2 of 3  skipped: «it is left out once»: not run',
     '|   3 of 3  unended: «it passes, and its ground does not end»',
+    '|   2 of 3  broken: «it fails once, and its ground does not end»: out of luck; it did not end',
     '| Outside the plays the run failed: it did not end',
     '| Luck says nothing of a Fleet.',
   ], out);

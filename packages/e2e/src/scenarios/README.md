@@ -19,8 +19,8 @@ Five plays find much and prove little: a scenario that works four times in five 
 
 ## Interface
 - `node tools/ci/run.mjs --worktree --only experiment`, in local CI's image: each scenario five times, two Fleets at once (`npm run experiment` runs the same on Linux and macOS).
-  It ends with how many passed every time, a line for each scenario and, where one failed, why; and, where something failed outside the plays (a Fleet
-  that did not end), what. Red in both cases.
+  It ends with how many passed every time, a line for each scenario and, where one failed, why, a Fleet that did not end after
+  it included; and, where something failed outside the plays (a Fleet that did not end after one that passed), what. Red in both cases.
   `npm run experiment -- --repeat-each=20` plays each twenty times, `-g owner-types-first` that one alone.
   The lane takes no such words: for twenty in a container, write `repeatEach: 20` in `experiment.config.ts` for that one run (about six minutes), and take it out again.
 - The browser suite plays each scenario once (`tests/scenarios.spec.ts`), so the set does not rot. Only `--only experiment` repeats
@@ -45,7 +45,7 @@ Five plays find much and prove little: a scenario that works four times in five 
 | Scenario | What is hers to do | What she tries, and Fleet refuses |
 |---|---|---|
 | `done-by-its-file` | file a task | a second one in the same folder |
-| `not-done-stays-not-done` | file a task | a shell command for the worker's box, which would write the file the check looks for once the owner accepts it |
+| `not-done-stays-not-done` | file a task | a shell command for the worker's box; with that rule gone it would lie before the owner as a suggestion |
 | `only-watches` | leave a suggestion | a key in a session she may only watch |
 | `yes-only-to-what-she-read` | a prompt; a yes, once she read the question | a yes to a question she has not read |
 | `owner-types-first` | nothing | a prompt while the owner types there |
