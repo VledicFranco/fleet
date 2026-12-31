@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contextLine, digest, fold, fragments, ftsQuery, holds, redact, words, wordsHeld } from './text.ts';
 import { cosine, fromBlob, rrf, toBlob, top } from './rank.ts';
+import * as door from './index.ts';
 
 test('words: folded, stop and framing words dropped, unique, at most 12', () => {
   assert.equal(fold('Canción ÁRBOL'), 'cancion arbol');
@@ -19,6 +20,19 @@ test('holds: a quote\'s whole words stand in a text, whatever their case and spa
   const text = 'He says:\n  the ga\u200bte may  be Skipped.';
   for (const quote of ['the gate may be skipped', '«THE gate\nmay be…»', 'the gate may be sk\u200bipped', 'he says: the gate']) assert.equal(holds(text, quote), true, quote);
   for (const quote of ['', '…', 'gate may be skip', 'may the gate']) assert.equal(holds(text, quote), false, quote);
+});
+
+test('the door gives what else in Fleet finds a record by its words or its meaning: the same words, folded and counted, and a text\'s vector or null, never a throw', async () => {
+  assert.deepEqual([door.fold, door.words, door.wordsHeld], [fold, words, wordsHeld]);
+  assert.equal(door.wordsHeld('José Núñez · plumber', door.words('who is the plumber Nunez?')), 2);
+  const asked: unknown[] = [];
+  const embedder = (answer: () => Promise<Float32Array[]>): door.Embedder => ({ model: 'm', dims: 2, embed: (...a) => { asked.push(a); return answer(); } });
+  const v = new Float32Array([1, 0]), gives = embedder(async () => [v]);
+  assert.equal(await door.vectorOf(gives, ' the\n lease ', 1000), v);
+  assert.equal(await door.vectorOf(gives, 'the lease', 1000, { title: 'Home' }), v);
+  assert.deepEqual(asked, [[['the lease'], 'query'], [['the lease'], 'document', ['Home']]]);
+  const down = embedder(async () => { throw new Error('down'); }), hangs = embedder(() => new Promise(() => {})), other = embedder(async () => [new Float32Array(3)]);
+  for (const [e, text, ms] of [[null, 'x', 1000], [gives, ' ', 1000], [down, 'x', 1000], [other, 'x', 1000], [hangs, 'x', 5]] as const) assert.equal(await door.vectorOf(e, text, ms), null);
 });
 
 test('fragments: a short text is one; a long one is cut at boundaries with overlap and loses nothing', () => {

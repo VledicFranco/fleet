@@ -1,5 +1,5 @@
 // The page has words of its own for whatever the hub or a computer puts in the log (packages/web/src/kit/events.ts), and for each of Lysica's
-// tools (packages/web/src/lysica/chat.ts): one without them stands there by its bare name. Read as text, for no package looks into another's files.
+// tools (packages/web/src/lysica/acts.ts): one without them stands there by its bare name. Read as text, for no package looks into another's files.
 // Seen is a kind that stands whole in quotes where it is logged, or in a constant that is logged. Not seen, for they are put together from parts:
 // `hook.*`, `release.*`, how a task ended, and of the audits `workstream.*`, most of `plugin.*` and what became of a suggestion that was not sent.
 import assert from 'node:assert/strict';
@@ -61,7 +61,7 @@ test('whatever the hub or a computer puts in the log has a sentence of its own o
 });
 
 test('each of Lysica\'s tools has words of its own in her conversation', () => {
-  const tools = all(code('mcp'), /\btool\(\s*'(\w+)'/g), words = read('web/src/lysica/chat.ts');
+  const tools = all(code('mcp'), /\btool\(\s*'(\w+)'/g), words = read('web/src/lysica/acts.ts');
   assert.ok(tools.length > 40, `it finds them: ${tools.length}`);
   assert.deepEqual(tools.filter((tool) => !words.includes(`  ${tool}: [`) && !words.includes(`, ${tool}: [`)), []);
 });

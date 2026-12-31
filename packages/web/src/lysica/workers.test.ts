@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import type { WorkersPage } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
 import { brought, calls, draw, hub, hubSocket, newPage, refusal, scrolls, wait } from '../page.testkit.ts';
-import { actOf } from './chat.ts';
+import { actOf } from './acts.ts';
 import { useWorkerWishes, WorkerWishes } from './Workers.tsx';
 
 beforeEach(newPage);

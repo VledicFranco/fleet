@@ -2,10 +2,10 @@
 // workstream may hold another, when one may end, and how long and how many everything may be. Each refusal is an
 // HttpError the routes pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that
 // count as acting only (supervisor-gate.ts).
-import { redact } from '@fleet/memory';
-import { ADDED_KINDS, WAIT_KINDS, visible, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
+import { ADDED_KINDS, WAIT_KINDS, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
 import { isDay } from '../days.ts';
 import { HttpError } from '../errors.ts';
+import { textOf } from '../given.ts';
 
 export const WORKSTREAM_LIMITS = {
   objective: 300,
@@ -27,18 +27,6 @@ export const WORKSTREAM_LIMITS = {
 
 /** Whose words these are, from who is calling. */
 export const sourceOf = (actor: Actor): WorkstreamSource => (actor === 'human' ? 'owner' : actor === 'supervisor' ? 'lysica' : 'fleet');
-
-/**
- * A required text within its length, without the characters that print as nothing (one inside a secret would hide it); a
- * secret belongs in the vault. Both as for memory's facts.
- */
-export function textOf(v: unknown, name: string, max: number): string {
-  const t = typeof v === 'string' ? visible(v).trim() : '';
-  if (!t) throw new HttpError(400, `${name} is required`);
-  if (t.length > max) throw new HttpError(400, `${name} is longer than ${max} characters`);
-  if (redact(t).redacted) throw new HttpError(400, `${name} looks like it holds a password or a token: that goes in the vault`);
-  return t;
-}
 
 /**
  * Refuses the `outside` mark on the record itself: every list returns the record, so it holds nobody else's words, and a

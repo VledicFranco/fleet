@@ -4,7 +4,8 @@
 // Lysica's pass the provenance gate.
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { idOf, Workstreams } from '../workstreams/index.ts';
+import { idOf } from '../given.ts';
+import { Workstreams } from '../workstreams/index.ts';
 import { limitParam, shadowGate, supervisorsWords } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 

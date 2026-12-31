@@ -27,6 +27,8 @@ Three layers, kept apart:
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
 - Types and words: `Embedder` (the port), `Episode`, `Fact` (each with its integrity, `untrusted < model < principal <
   record`, the lattice of `@fleet/harness`), `FACT_KINDS`, `MemoryRefused` with its `reason`, `redact`, `holds` (whether a text holds a quote's words), `rrf`, `cosine`.
+- For whoever finds records of its own by their words or meaning, by the rules `search` goes by: `fold(text)` (no case, no accents), `words(query)` (what of it is looked for),
+  `wordsHeld(text, words)` (how many a text holds) and `vectorOf(embedder | null, text, ms, document?)` (its vector, or null where none came in time; never throws).
 
 ## Boundary
 Reads and writes one SQLite file the caller names (the hub: `<hub data>/memory.db`). Never reads `~/.claude`, a
@@ -81,7 +83,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
 at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` is the step if it ever is not.
 
 ## Verification
-`npm --workspace @fleet/memory test`: `text.test.ts` (folding, words, fragments that lose nothing, the secret filter,
+`npm --workspace @fleet/memory test`: `text.test.ts` (folding, words, the door's helpers for finding other records, fragments that lose nothing, the secret filter,
 also on text made to be slow (the hub gives it what strangers wrote, ADR-020), RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
 forgotten under the integrity rule and the caps, the indexer filling vectors and backing off, hybrid search finding by
 meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap); `knowledge.test.ts` (A-18: sources and quotes, what a hit says of them, the nearest facts, the domain in

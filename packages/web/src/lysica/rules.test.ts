@@ -6,7 +6,8 @@ import type { FleetEvent, SessionInfo, StandingRule } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, sentTwice, wait } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
-import { actOf, threadFrom } from './chat.ts';
+import { actOf } from './acts.ts';
+import { threadFrom } from './chat.ts';
 import { ruleState } from './Rules.tsx';
 import { rows, Thread } from './Thread.tsx';
 

@@ -4,9 +4,10 @@
 // this one writing it back after a rollback.
 import { Workstream, WorkstreamEntry, type Actor, type TaskInfo, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
+import { idOf, textOf } from '../given.ts';
 import { FINAL, trustOfWords } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
-import { checkClose, checkParent, kindOf, lessonOf, ownWords, planText, sourceOf, textOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
+import { checkClose, checkParent, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
 /** What a request gave, unchecked. */
 export type Input = Record<string, unknown>;
@@ -211,11 +212,4 @@ export class Workstreams {
 /** Refuses one more open workstream when there are as many as there can be. */
 function checkRoom(all: ReadonlyMap<number, Workstream>): void {
   if ([...all.values()].filter((w) => !w.closed).length >= MAX.open) throw new HttpError(409, `${MAX.open} workstreams are open already, the most there can be: close one first`);
-}
-
-/** An id as a request gives it: a whole number from 1. */
-export function idOf(v: unknown, name: string): number {
-  const n = typeof v === 'number' || (typeof v === 'string' && v !== '') ? Number(v) : NaN;
-  if (!Number.isSafeInteger(n) || n < 1) throw new HttpError(400, `${name} is an id: a whole number from 1`);
-  return n;
 }

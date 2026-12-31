@@ -1,13 +1,14 @@
 // Lysica's conversation, from her session's events: what the owner said and what Fleet told her (UserPromptSubmit, by the
 // hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop), and a message
 // of the owner's that was refused with nothing typed (the hub's audit of it), as the page that sent it may have been gone by then.
-// What came of a question of hers only the hub knows (asked.ts).
+// What came of a question of hers only the hub knows (asked.ts); a tool in words is acts.ts's.
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread and her voice
 // need: safe markdown blocks, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, spelledOut, TASKS_NOTE } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, TASKS_NOTE } from '@fleet/protocol/browser';
 import { inline, type Inline } from '../kit/index.ts';
-import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
+import { actOf, bareTool } from './acts.ts';
+import { ASKS, questions, type Act } from './asked.ts';
 import { parseElement, type El } from './elements/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
@@ -26,61 +27,6 @@ export type ThreadItem =
   /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
   | { kind: 'unsigned'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'error'; id: number; at: string; text: string };
-
-const ACTS: Record<string, [string, ActIcon]> = {
-  fleet_status: ['Looked over the fleet', 'fleet'],
-  fleet_list_sessions: ['Checked the sessions', 'fleet'],
-  fleet_spawn: ['Started a worker', 'spawn'],
-  fleet_send_prompt: ['Gave orders', 'order'],
-  fleet_wait: ['Waited on a worker', 'wait'],
-  fleet_read_screen: ['Read a screen', 'read'],
-  fleet_last_message: ['Read a report', 'read'],
-  fleet_browser_look: ['Read a page in a browser', 'read'],
-  fleet_answer_permission: ['Answered a permission', 'order'],
-  fleet_interrupt: ['Interrupted a worker', 'stop'],
-  fleet_keys: ['Pressed keys', 'order'],
-  fleet_handoff: ['Moved to another account', 'swap'],
-  fleet_probe_usage: ['Checked usage', 'fleet'],
-  fleet_kill: ['Stopped a worker', 'stop'],
-  fleet_release: ['Released Fleet', 'fleet'],
-  fleet_events: ['Looked at what came from outside', 'read'], fleet_event_triage: ['Settled something from outside', 'order'],
-  fleet_card_ask: ['Went to ask you', 'order'], fleet_card: ['Read a decision card', 'read'],
-  fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
-  fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
-  fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
-  fleet_health: ['Checked the computers', 'read'],
-  fleet_counts: ['Checked what fails', 'read'], fleet_digest: ['Read where things stand', 'read'], fleet_connections: ['Looked at your accounts', 'read'],
-  fleet_rules: ['Looked at your rules', 'read'], fleet_rule_take_back: ['Took back a rule of yours', 'order'],
-  fleet_idle: ['Looked at who stands still', 'fleet'], fleet_idle_leave: ['Left a worker as it is', 'wait'],
-  fleet_tasks: ['Checked the tasks', 'fleet'], fleet_task: ['Checked a task', 'read'], fleet_task_brief: ['Read what a task asks for', 'read'],
-  fleet_task_start: ['Started a task', 'spawn'], fleet_task_cancel: ['Canceled a task', 'stop'],
-  memory_search: ['Searched the memory', 'search'], memory_facts: ['Read what is remembered', 'read'],
-  memory_remember: ['Remembered something', 'order'], memory_forget: ['Forgot something', 'order'],
-  vault_list: ['Looked for a secret', 'read'], vault_read: ['Read a secret', 'read'],
-  board_pin: ['Pinned a card', 'order'], board_unpin: ['Took a card down', 'order'],
-  gemini_design_image: ['Painted a picture', 'paint'],
-  gemini_edit_image: ['Retouched a picture', 'paint'],
-  gemini_look: ['Looked closely', 'look'],
-  gemini_search: ['Searched the web', 'search'],
-  gemini_gallery: ['Opened the gallery', 'look'],
-  Bash: ['Ran a command', 'tool'], Read: ['Read a file', 'read'], Write: ['Wrote a file', 'tool'], Edit: ['Edited a file', 'tool'],
-  WebSearch: ['Searched the web', 'search'], WebFetch: ['Read a web page', 'search'], Task: ['Sent a helper', 'spawn'], Agent: ['Sent a helper', 'spawn'],
-  AskUserQuestion: ['Asked you to choose', 'tool'], Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
-};
-
-/** A tool of Fleet's own server without that prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). Any other name stays whole: a repository names its servers and their tools as it likes. */
-export const bareTool = (tool: string): string => tool.replace(/^mcp__fleet__(?=[a-z])/, '');
-/** A tool of an MCP server in its server's own words, or null for a tool of Claude Code's. */
-export function serverTool(tool: string): string | null {
-  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
-  return name === undefined ? null : spelledOut(`${server}: ${name}`.replace(/_/g, ' '));
-}
-
-export function actOf(tool: string): { label: string; icon: ActIcon } {
-  const name = bareTool(tool);
-  const [label, icon] = Object.hasOwn(ACTS, name) ? ACTS[name] : [serverTool(name) ?? name.replace(/_/g, ' '), 'tool' as ActIcon];
-  return { label, icon };
-}
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 

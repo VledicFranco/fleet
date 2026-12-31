@@ -6,7 +6,8 @@ import { createElement } from 'react';
 import { quotedInNote, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import { actOf, PROMPT_CAP, threadFrom, type Pending, type ThreadItem } from './chat.ts';
+import { actOf } from './acts.ts';
+import { PROMPT_CAP, threadFrom, type Pending, type ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
 import { rows, Thread } from './Thread.tsx';
 
