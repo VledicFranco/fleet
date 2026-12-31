@@ -65,9 +65,9 @@ test('O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub\'s, 
     '--kubeconfig-update-default', '--no-lb', '--port', '--registry-use', '--servers', '--timeout', '--volume', '--wait']);
   // And k3d is started with these arguments, or to read the kubeconfig, and with nothing else.
   const source = fs.readFileSync(path.join(ROOT, 'tools/k8s/cluster.mjs'), 'utf8');
-  const calls = [...source.matchAll(/\brun\('k3d', (\w+|\[[^\]]*\])/g)].map((m) => m[1]);
-  assert.deepEqual(calls.sort(), ['REGISTRY_ARGS', "['kubeconfig', 'get', CLUSTER]", 'clusterArgs']);
-  assert.equal(source.split(/['"`]k3d['"`]/).length - 1, calls.length);
+  const calls = ["run('k3d', REGISTRY_ARGS, { show: true });", "run('k3d', clusterArgs({ prodPort, volumes, folder }), { show: true });", "run('k3d', ['kubeconfig', 'get', CLUSTER])"];
+  for (const call of calls) assert.equal(source.split(call).length - 1, 1, `once, to the end of its arguments: ${call}`);
+  assert.equal(source.split(/['"`]k3d['"`]/).length - 1, calls.length, 'no other call');
 });
 
 test('names, times and ports', () => {

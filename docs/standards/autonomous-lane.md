@@ -33,10 +33,11 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   own worktree: the six rebuildable names and the verdict; N-7, ADR-025) and `workdirs/repo-settings.ts` (which
   settings a repository may bring for that git to work in it); the e2e harness, its Playwright config and
   the live suite.
-- **Held tests:** the tests that hold the rules (`hygiene`, `platform` and `supervisor` e2e specs, the auth, rules,
-  routes, launch and classifier unit tests, and the node's `daemon/reader.test.ts`, which holds the reader's lockdown
-  that `daemon/launch.ts` and `daemon/rpc.ts` keep in the lane) may gain a new sibling, never change; no test file is
-  deleted.
+- **Held tests** (the list is `HELD_TESTS` in `tools/ops/autonomy.mjs`): the tests that hold the rules (among them the
+  `hygiene`, `platform` and `supervisor` e2e specs, the auth, rules, routes, launch and classifier unit tests, the hub's
+  `main.test.ts`, which holds where the hub listens, and the node's `daemon/reader.test.ts`, which holds the reader's
+  lockdown that `daemon/launch.ts` and `daemon/rpc.ts` keep in the lane) may gain a new sibling, never change; no test
+  file is deleted.
 - **Readable:** git is read with `-z`, unquoted, uncoloured, without replace refs, external diff, textconv or hidden
   submodules; a binary change (one no diff can count) goes to the owner.
 - **Also owner-only:** the doors that re-export the code above (`claude`'s and `terminal`'s `src/index.ts`, the node's
