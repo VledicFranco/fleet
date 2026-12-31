@@ -126,6 +126,32 @@ test('A-13: a card that asks more than whether a to-do is done stands: one for a
   assert.equal(b.state(own), 'open', 'not hers');
 });
 
+test('A-13: a card of hers to which no event is settled, or none any more, is another question: it stands at each look, also as the card of a to-do beside it ends', (t) => {
+  const b = bench(t);
+  const other = b.says('May I write to the landlord?', []);
+  assert.equal(b.state(other), 'open');
+  const { id, card } = told(b), loose = told(b);
+  b.desk.triage(b.desk.list({ state: 'carded' }).events.find((e) => e.key.startsWith(`${loose.id}:`))!.id, { outcome: 'attached', ref: `workstream:${loose.id}` }, 'supervisor');
+  b.close(id);
+  b.close(loose.id);
+  assert.deepEqual([b.state(card), b.cards.stateOf(other), b.cards.stateOf(loose.card)], ['withdrawn', 'open', 'open']);
+});
+
+test('A-13: taken back to the day its card ended for, a to-do is not brought again; a card asked anew, with the event of that day settled to it as her tool says, stands and ends with it', (t) => {
+  const b = bench(t);
+  const { id, card } = told(b);
+  b.plan(id, b.day(TOMORROW));
+  assert.equal(b.state(card), 'withdrawn');
+  b.plan(id, b.day(TODAY));
+  b.look();
+  assert.equal(b.desk.list().waiting, 0, 'that day came once');
+  const anew = b.says('Is the dentist called today after all?', []);
+  b.desk.triage(b.desk.list({ state: 'carded', source: 'workstream.due' }).events[0].id, { outcome: 'carded', ref: `card:${anew}` }, 'supervisor');
+  assert.equal(b.state(anew), 'open');
+  b.close(id);
+  assert.equal(b.state(anew), 'withdrawn');
+});
+
 test('A-13: only what came after the card was asked ends it: one asked for a to-do closed by mistake, or given another day before, stands until that is closed, or moved, again', (t) => {
   const b = bench(t);
   const { id, card } = told(b);

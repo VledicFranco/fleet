@@ -271,7 +271,7 @@ test('V-10 AC-1: the hub\'s start and its own answers name the commander the per
   }
 });
 
-test('A-13 AC-3: a to-do the owner tells her is done takes its card with it in that very request: after five of them in three weeks her next question is asked, and none waits for a tap', async (t) => {
+test('A-13 AC-3: a to-do the owner tells her is done, or is for another day, takes its card with it in that very request, also where she settles its event last: after five of them in three weeks her next question is asked, and none waits for a tap', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-01T12:00:00Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
@@ -296,11 +296,16 @@ test('A-13 AC-3: a to-do the owner tells her is done takes its card with it in t
       desk.standby();
       desk.serve(); // it looks as it starts
       const { id } = await ask(`Did you call them (${day})?`, new Date(Date.now() + 28 * 86_400_000).toISOString());
-      await hers('POST /api/events/:id/triage', { outcome: 'carded', ref: `card:${id}` }, String(desk.list().events[0].id));
-      assert.equal(cards.stateOf(id), 'open');
+      const settle = () => hers('POST /api/events/:id/triage', { outcome: 'carded', ref: `card:${id}` }, String(desk.list().events[0].id));
+      const close = () => hers('POST /api/workstreams/:id/close', { lesson: 'The owner called them today.' }, String(i + 1));
+      const move = () => hers('POST /api/workstreams/:id', { waits: { kind: 'date', what: '2030-03-01' } }, String(i + 1));
+      // Each of the three requests that may be the last one ends the card by itself: nothing looks in between.
+      const [first, last] = i === 1 ? [settle, move] : i === 2 ? [close, settle] : [settle, close];
+      await first();
+      assert.equal(cards.stateOf(id), 'open', day);
       t.mock.timers.setTime(Date.parse(`${day}T18:00:00Z`));
-      await hers('POST /api/workstreams/:id/close', { lesson: 'The owner called them today.' }, String(i + 1));
-      assert.equal(cards.stateOf(id), 'withdrawn');
+      await last();
+      assert.equal(cards.stateOf(id), 'withdrawn', day);
     }
     t.mock.timers.setTime(Date.parse('2030-01-23T09:00:00Z'));
     assert.equal((await ask('May I write to the landlord?')).state, 'open');

@@ -1118,8 +1118,9 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   - **That card ends with its to-do,** so what the owner told her by voice needs no tap and leaves no question behind: once every to-do whose day's event is settled to it was closed, or is the owner's and
     was given another day, since the card was asked, the hub takes it back («Decision cards»; `withdrawn.why`: «each to-do it was for is closed or has another day»). It does so in the request that changed the
     last of them, and looks again every 30 s and as it starts to serve. The card stands on where the to-do only gets another step, waits for a person or for no day, or is handed to Lysica (then until it is
-    closed); and where any other event is settled to it too, or the day of a workstream that is no to-do. One closed by mistake and taken up again has no card any more: she asks again. A card to
-    which she settled no event ends as any other, by an answer or at its end.
+    closed); and where any other event is settled to it too, or the day of a workstream that is no to-do. One closed by mistake and taken up again has no card any more: she asks again. Nor has one of the
+    owner's put back to the day it was moved from, which is not brought twice: her tool says to ask on a card again and to settle that day's event to it. A card to which no event is settled, or none any more
+    (her tools say to leave a to-do's as it is), ends as any other, by an answer or at its end.
   - **Known limit:** a reminder is one of the five cards that may wait from her, so five that nobody answers, by a tap or by voice, hold back every other question of hers (429) until one of them ends, four weeks
     at most. A to-do whose card is refused for that she says in one sentence in her next answer to the owner, and settles its event to the to-do.
   - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it. A person or a document it waits for goes with the step, as a workstream's does.

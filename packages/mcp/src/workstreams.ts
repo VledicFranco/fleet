@@ -72,11 +72,11 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. A to-do keeps its day when only its next step changes. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none; its timeline says which one it was in before. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. A to-do keeps its day when only its next step changes. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. So where the owner takes a to-do of theirs back to a day that has come, after its card ended as it moved, ask on a card again and settle that day\'s event (fleet_events, state carded) as carded to it. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none; its timeline says which one it was in before. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: WAITS.nullable().optional().describe(DAY),
-    todo: DOER.nullable().optional().describe('hands a to-do over (owner, lysica). When its day has come already, that day is not brought again: give a new one, or, if it is the owner\'s now, ask on a card at once and settle the event of that day as carded to it. null makes it a workstream'),
+    todo: DOER.nullable().optional().describe('hands a to-do over (owner, lysica). When its day has come already, that day is not brought again: give a new one, or, if it is the owner\'s now, ask on a card at once and settle the event of that day as carded to it. Once it is yours, a card that said its day stands until you close it, also with a new day. null makes it a workstream'),
     parent: id.nullable().optional(),
     domain: z.string().nullable().optional().describe(DOMAIN),
     outside,
@@ -88,7 +88,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { ...state(w), ...(domain !== undefined && asked !== w.domain ? { domain: 'unchanged: this hub does not take one yet' } : {}) };
   });
 
-  tool('fleet_workstream_close', 'Close a workstream that is finished or given up, with what was learned in a sentence or more. It stays readable and takes nothing more; fleet_workstream_reopen undoes it. Refused while one under it is open. ' + OWN_WORDS, {
+  tool('fleet_workstream_close', 'Close a workstream that is finished or given up, with what was learned in a sentence or more. It stays readable and takes nothing more; fleet_workstream_reopen undoes it. Refused while one under it is open. Of a to-do whose day\'s event is carded to its card, leave that event so: the card then ends by itself. ' + OWN_WORDS, {
     id,
     lesson: z.string().describe('at most 1000 characters; of a to-do, how it ended, in four words or more'),
     outside,

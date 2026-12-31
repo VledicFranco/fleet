@@ -33,7 +33,7 @@ export function registerEventTools(server: McpServer, c: FleetClient): void {
     return `${JSON.stringify({ waiting, sources: sources.map(({ id, domain, waiting: n, problem }) => ({ id, domain, waiting: n, problem })), events: events.map(ours) }, null, 2)}${apart(events.map((e) => JSON.stringify(theirs(e))))}`;
   });
 
-  tool('fleet_event_triage', `Record what became of an outside event: ignored (worth nothing), noted (worth knowing), attached (to an open workstream), started (work began on it, by a task or a session) or carded (the owner is asked). ${CARDED_WHERE} It only records: start the work or pin the card first, then say where it went. You can change a decision of yours, never the owner's (409).`, {
+  tool('fleet_event_triage', `Record what became of an outside event: ignored (worth nothing), noted (worth knowing), attached (to an open workstream), started (work began on it, by a task or a session) or carded (the owner is asked). ${CARDED_WHERE} It starts nothing and asks nobody: start the work or pin the card first, then say where it went. The card that says the day of a to-do ends with that to-do only while the event of that day is carded to it: leave it so. You can change a decision of yours, never the owner's (409).`, {
     id: z.number().int().min(1),
     outcome: z.enum(EVENT_OUTCOMES),
     ref: EventRef.optional().describe('where it went, needed for attached, started and carded: workstream:3, task:12, session:<id>, card:<id>, board:<id>'),

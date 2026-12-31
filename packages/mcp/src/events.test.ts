@@ -67,6 +67,12 @@ test('her tool says how an event whose card asks the owner is written, in the ch
   for (const kind of CARDED_WHERE.match(/\b[a-z]+:<id>/g)!) assert.ok(ref.includes(kind), `${kind} in: ${ref}`);
 });
 
+test('A-13: her tool says that it starts nothing and asks nobody, and the one thing that goes by what it records: the card of a to-do ends with it while that day\'s event is carded to it', () => {
+  const says = tools({}).says.get('fleet_event_triage')!;
+  assert.match(says, / It starts nothing and asks nobody: start the work or pin the card first, then say where it went\. The card that says the day of a to-do ends with that to-do only while the event of that day is carded to it: leave it so\. /);
+  assert.doesNotMatch(says, /only records/);
+});
+
 test('a decision answers with ids and states alone, whatever the hub sends back', async () => {
   const t = tools({ ...event, state: 'started', decided: { by: 'supervisor', at: 'now', ref: 'task:12' }, payload: { text: PLANTED } });
   assert.deepEqual(JSON.parse(await t.text('fleet_event_triage', { id: 7, outcome: 'started', ref: 'task:12' })), { id: 7, source: 'webhook.ci', state: 'started', decided: { by: 'supervisor', at: 'now', ref: 'task:12' } });

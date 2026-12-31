@@ -140,7 +140,8 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
  * event carded to a decision card names one the card desk keeps, and that waits for the owner. The clock and the weather
  * bring nothing, and the weather asks nothing, until the owner writes their file, `timePlace` (E-3); what a computer is used for,
- * until they write one on that computer (E-11). `zone`: whose day it is as a workstream comes back (V-13); with `cards` it also ends the card that said the day of a to-do (A-13).
+ * until they write one on that computer (E-11). `zone`: whose day it is as a workstream comes back (V-13); with `cards` it also
+ * ends the card that said the day of a to-do (A-13).
  */
 function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk, notes: HerNotes, on: { timePlace: TimePlaceFile; zone: () => string }): EventDeps {
   const webhooks = new WebhookSource(vault);
