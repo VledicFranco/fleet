@@ -128,7 +128,7 @@ test('they went up in what Claude writes, and it is done before their browser to
   await p.show(of([asked, says(12)], true));
   await scrolled(p);
   assert.equal(p.props('chat-new')['aria-label'], 'Go to what is new', 'its first line went by above, at the foot of it');
-  await p.fire('chat', 'onKeyDown'); // «Home»
+  await p.fire('chat', 'onKeyDown', { key: 'Home', target: { closest: () => null } }); // «Home»
   await p.lay('chat', { scrollTop: 0 } as never, false);
   await p.show(of([asked, { kind: 'answer', id: 10.001, at: '', text: writing('it begins', 24), cut: false }], true));
   await scrolled(p);
@@ -270,7 +270,7 @@ test('they are back up at the first line of what «New» led to, and an answer c
   await wait(1000);
   await p.show(of([asked, says], true));
   await scrolled(p);
-  await p.fire('chat', 'onKeyDown');
+  await p.fire('chat', 'onKeyDown', { key: 'Home', target: { closest: () => null } });
   await p.lay('chat', { scrollTop: 0 } as never, false);
   await p.show(of([asked, says, long(20)], true));
   await scrolled(p);

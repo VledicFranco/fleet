@@ -218,7 +218,7 @@ export function Thread({ items, pending, session, history, whole = history === '
   return (
     <Before on={reading.key} tell={reading.before}>
     <div className="lys-reading">
-    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={() => { reading.scrolled(); look(); }} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
+    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={() => { reading.scrolled(); look(); }} onWheel={reading.wheeled} onTouchMove={reading.drags} onPointerDown={reading.hold} onKeyDown={reading.keyed} onClick={reading.pressed}>
     <div ref={reading.lines} className="lys-lines">
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">

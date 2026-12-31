@@ -163,6 +163,42 @@ const rests = (page: Page) => page.getByTestId('lys-thread').evaluate((e) => new
   look();
 }));
 
+test('PageUp at the end of her conversation, and an answer comes as the browser begins to scroll: the reader goes up all the same, «New» says that it came, and the next answer moves them no more', async ({ browser }) => {
+  const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words); };
+  type Held = typeof window & { from?: string | null; held?: (() => void)[] };
+  for (const keys of ['on the conversation', 'on nothing, after a click in it']) {
+    await answers(`before, ${keys}`);
+    const page = await phone(browser, { width: 1280, height: 800 }, async (p) => void await p.addInitScript(() => {
+      // What the hub says waits from the words `from` on, until the test lets it go: not before, for a page that hears nothing for long takes its hub for gone.
+      const on = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!;
+      Object.defineProperty(WebSocket.prototype, 'onmessage', { ...on, set(f: (e: MessageEvent) => void) { on.set!.call(this, (e: MessageEvent) => { const w = window as Held; if (w.from && (w.held || String(e.data).includes(w.from))) (w.held ??= []).push(() => f.call(this, e)); else f.call(this, e); }); } });
+    }), undefined, 'no-preference'), thread = page.getByTestId('lys-thread');
+    await expect(thread).toContainText(`Echo: before, ${keys}`);
+    await rests(page);
+    if (keys === 'on the conversation') await thread.focus(); else await page.getByTestId('lys-her').last().click();
+    expect(await page.evaluate(() => document.activeElement!.getAttribute('data-testid'))).toBe(keys === 'on the conversation' ? 'lys-thread' : null);
+    await page.evaluate((from) => { (window as Held).from = from; }, `Echo: as they go, ${keys}`);
+    await answers(`as they go, ${keys}`);
+    await page.waitForFunction(() => (window as Held).held);
+    await rests(page);
+    expect((await stands(page)).left, 'it went along to its end').toBeLessThan(3);
+    await expect(thread).not.toContainText(`Echo: as they go, ${keys}`);
+    await page.evaluate(() => addEventListener('keydown', () => requestAnimationFrame(() => { const w = window as Held, held = w.held!; w.from = null; for (const f of held) f(); }), { once: true }));
+    const from = (await stands(page)).top;
+    await page.keyboard.press('PageUp');
+    await expect(thread).toContainText(`Echo: as they go, ${keys}`);
+    await rests(page);
+    const { top } = await stands(page);
+    expect(from - top, `px that PageUp went up, the keys ${keys}`).toBeGreaterThan(200);
+    await expect(page.getByTestId('lys-new')).toBeVisible();
+    await answers(`later, ${keys}`);
+    await expect(thread).toContainText(`Echo: later, ${keys}`);
+    await rests(page);
+    expect((await stands(page)).top, `after the next answer, the keys ${keys}`).toBe(top);
+    await page.context().close();
+  }
+});
+
 test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {
   const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words); };
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();

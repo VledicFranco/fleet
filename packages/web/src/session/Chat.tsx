@@ -185,7 +185,7 @@ export function Chat({ s, online, talk: { turns, load, more, again, behind = fal
     <Before on={reading.key} tell={reading.before}>
       <div className="chat">
         <div ref={reading.box} className="chat-lines" tabIndex={0} role="log" aria-live={heard ? undefined : 'off'} aria-label="The conversation" data-testid="chat" data-history={load}
-          onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
+          onScroll={reading.scrolled} onWheel={reading.wheeled} onTouchMove={reading.drags} onPointerDown={reading.hold} onKeyDown={reading.keyed} onClick={reading.pressed}>
           <div ref={reading.lines} className="chat-column">
             {load === 'failed' && <div className="chat-note" data-testid="chat-failed">The conversation {turns.length ? 'before this ' : ''}did not load. <button className="btn btn-small" onClick={again} data-testid="chat-retry">Try again</button></div>}
             {more && turns.length > 0 && <div className="chat-note" data-testid="chat-more">What came before this is not shown here.</div>}

@@ -295,7 +295,7 @@ test('on its way to an answer of hers the page goes on there, whatever comes aft
   await says(110);
   assert.deepEqual([went.at(-1), isNew()], [line(75), true], 'on the way up');
   // A key is the reader's hand too: from then on nothing takes them away.
-  await p.fire('lys-thread', 'onKeyDown');
+  await p.fire('lys-thread', 'onKeyDown', { key: 'Home', target: { closest: () => null } });
   went.length = 0;
   await wait(10_000);
   await says(120);

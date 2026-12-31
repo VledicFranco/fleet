@@ -22,6 +22,17 @@ const GLIDE_MS = 800;
  * browsers a move that was running stood for up to 2.1 s, and for 3 frames at the most. */
 const DROPPED_FRAMES = 30;
 
+/** Drawn frames in a row in which it stands still before a scroll of the reader's is over: frames for the same reason, and one that sets out slowly stands for one or two. */
+const RESTS_FRAMES = 10;
+
+/** Which way a key scrolls the conversation it is pressed in, or null. On a button in there Space is the button's, and the others scroll all the same; in a field each is the field's. With Ctrl, Alt or Cmd only the arrows, and Ctrl with Home and End, as one system or the other has them. */
+type Pressed = Pick<globalThis.KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | 'defaultPrevented'> & { target: EventTarget | null };
+function scrolls(e: Pressed): 'up' | 'down' | null {
+  const way = /^(PageUp|Home|ArrowUp)$/.test(e.key) || (e.key === ' ' && e.shiftKey) ? 'up' : /^(PageDown|End|ArrowDown| )$/.test(e.key) ? 'down' : null;
+  const free = !(e.ctrlKey || e.altKey || e.metaKey) || /^Arrow/.test(e.key) || (e.ctrlKey && /^(Home|End)$/.test(e.key));
+  return way && free && !e.defaultPrevented && !(e.target as Element).closest(`input, textarea, select${e.key === ' ' ? ', button, summary' : ''}`) ? way : null;
+}
+
 /** Calls `tell` when another `on` is about to be drawn, while all still stands where it did: no hook can read that. */
 export class Before extends Component<{ on: string; tell: () => void; children: ReactNode }> {
   getSnapshotBeforeUpdate(was: { on: string }) { if (was.on !== this.props.on) this.props.tell(); return null; }
@@ -74,8 +85,11 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const known = useRef<{ to: number | null; all: readonly number[] }>({ to: null, all: [] });
   /** Whether what it is to open at was not. */
   const isNew = () => { const { to } = live.current.unread; return to !== null && to !== known.current.to && !known.current.all.includes(to); };
-  const live = useRef({ answer, unread, drawn, there, empty: false });
-  live.current = { answer, unread, drawn, there, empty: items.length === 0 && mine === 0 };
+  /** The reader's own hand scrolls it up from its end, and that has yet to come to rest. `left`: how far from the end they are by that alone, whatever came meanwhile; `moved`: it scrolled at all. The rest: how it stood as it was last drawn (`line`: what they went by), and for how many frames it stands.
+   *  Known limit: a page cannot tell another scroll from the browser's own (it holds what is in view as a picture comes above), so who is scrolled by something else (a screen reader, find in page) is followed as at the end until 80 px from it. */
+  const leaves = useRef<{ frame: number; left: number; moved: boolean; top: number; line: Stands | null; still: number } | null>(null);
+  const live = useRef({ answer, unread, drawn, there, items, fresh, empty: false });
+  live.current = { answer, unread, drawn, there, items, fresh, empty: items.length === 0 && mine === 0 };
   /** It opened, and what it opens at may still come (hers alone): the hub says what is unread after her history, or before it. Over at the reader's hand, once they stand elsewhere than the page put them or sent something, once something new
    * came, where they pressed what led there, once the reply it opened at counts as seen (they are at it), or where it opened so with all that was there. Known limit: who has read on in sight for as long, and touched nothing, is
    * taken there. `owed`: the unread reply it opened at; null: at her newest answer. */
@@ -96,6 +110,32 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   /** They stand elsewhere than the page put them: it opens nowhere any more. Asked as the browser tells of a scroll, and before anything opens: it tells that as it draws next, and what comes until then is drawn first.
    *  While nothing of hers is there the page put them nowhere yet. */
   const strayed = () => { if (opening.current && stood.current && !moving() && !put(box.current!.scrollTop)) opening.current = false; };
+  /** Whether they are at its end, with so much of it under the view. A browser scrolls over many frames and begins one or more after a key, so what comes meanwhile finds who leaves still near it: to follow it there would take the scroll from them. */
+  const near = (left: number) => !leaves.current && left <= NEAR_PX;
+  /** They leave no more. */
+  const settles = () => { cancelAnimationFrame(leaves.current?.frame ?? 0); leaves.current = null; };
+  /** Whether who leaves is still at its end as things stand: any scroll that ends near it takes hold of it, and with none it is as it was (they may stand where a long answer stopped, and follow nothing). */
+  const stay = ({ left, moved }: { left: number; moved: boolean }) => left <= NEAR_PX && (moved || stood.current !== null);
+  /** The first line that begins in view, or the last one above it: what grows under where it begins moves it nowhere. */
+  const topmost = (): Stands | null => {
+    const b = box.current!, all = [...at.current.values()].map((e) => ({ e, y: e.offsetTop - b.offsetTop })), inView = all.filter(({ y }) => y >= b.scrollTop);
+    return inView.length ? inView.reduce((a, z) => (z.y < a.y ? z : a)) : all.reduce<Stands | null>((a, z) => (a && a.y >= z.y ? a : z), null);
+  };
+  /** (While they are gone from it nothing is followed: what comes is for when they are back.) */
+  const leaving = () => {
+    if (leaves.current) leaves.current.still = 0;
+    else if (!away.current && under() <= NEAR_PX) leaves.current = { frame: requestAnimationFrame(rests), left: under(), moved: false, top: box.current!.scrollTop, line: topmost(), still: 0 };
+  };
+  /** Once that is at rest: within reach of its end they follow it as ever, so they are taken to what came under them meanwhile. How far they went is how far the line they go by did in their view: what grows above it while the browser keeps it in place, or under it, is not theirs.
+   *  Known limits: a picture that loads in the answer they are in, which begins above the view. In sight it counts as their way up; above it the browser scrolls for it, that counts as their way down, and they are taken to the end. */
+  const rests = () => {
+    const l = leaves.current!, top = box.current!.scrollTop, left = Math.min(under(), Math.max(0, l.left + l.top - top + movedBy([l.line]))), moved = l.moved || top !== l.top, still = top === l.top ? l.still + 1 : 0;
+    if (still <= RESTS_FRAMES) { leaves.current = { left, moved, top, line: topmost(), still, frame: requestAnimationFrame(rests) }; return; }
+    leaves.current = null;
+    const { fresh, items } = live.current, to = fresh?.above ? undefined : items.find((i) => i.id === fresh?.to && i.kind === 'her');
+    if (stay({ left, moved }) && under() > left + 2) go(to?.id ?? null, !fresh || fresh.above);
+    else if (moved) scrolled();
+  };
   /** Whether they are back up at what came in above; null: that is not what `f` says. */
   const reached = (f: Fresh, from: number): boolean | null => { const up = f.above ? at.current.get(f.to!) : undefined; return up ? up.offsetTop - box.current!.offsetTop >= from : null; };
   /** A line whose `id` is another now is the line it was: what is known of it goes on for it, and it is not one that came. */
@@ -114,6 +154,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const b = box.current!, top = place(id), smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS, there: Math.abs(b.scrollTop - top) <= 2 } : null;
     stood.current = { to: id, top };
+    settles();
     stand.current = { top, end: place(null) - top <= NEAR_PX };
     // What lies above where it goes, or under it, is still to be read; at the end all of it is.
     setFresh((f) => (f && f.to !== id && (f.above || (id !== null && (f.to ?? Infinity) > id)) ? f : null));
@@ -139,11 +180,12 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     if (moving() && !glide.current!.there) box.current!.scrollTo({ top: stood.current!.top, behavior: 'instant' });
     glide.current = stood.current = null;
     cancelAnimationFrame(frame.current);
+    settles();
   };
   /** Whether it is not drawn just now, or nobody looks: a move of the page's own ends there. */
   const gone = (): boolean => {
     if (live.current.drawn && live.current.there) return false;
-    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, had: was.current?.lines ?? new Map(), height: was.current?.height ?? 0, covered: !live.current.drawn, hand: false }; glide.current = null; cancelAnimationFrame(frame.current); }
+    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { top: stand.current.top, end: leaves.current ? stay(leaves.current) : stand.current.end, news: false, sent: false, late: false, at, given, lines, had: was.current?.lines ?? new Map(), height: was.current?.height ?? 0, covered: !live.current.drawn, hand: leaves.current !== null }; glide.current = null; cancelAnimationFrame(frame.current); settles(); }
     return true;
   };
   const back = () => {
@@ -219,6 +261,34 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   };
   /** Not there, they went elsewhere in it, or opened a row, which put the lines under it further down: they come back to how it stood just now. (Whether that is its end is told as they scroll or press.) */
   const theirs = ({ top, given, lines }: { top: number; given: Stands | null; lines: Stands[] }) => { const left = away.current!; if (left.hand && !left.covered) Object.assign(left, { top, given, lines }); };
+  /** The reader's own hand ends a move that is under way. `up`: it may scroll up. */
+  const hold = (up: boolean) => { glide.current = null; opening.current = false; if (away.current) away.current.hand = true; if (up) leaving(); };
+  const keyed = (e: Pressed) => { const way = scrolls(e); if (way && (way === 'up' ? box.current!.scrollTop : under()) > 1) hold(way === 'up'); };
+  const keys = useRef(keyed);
+  keys.current = keyed;
+  // Who pressed something in it that takes no keys has them on nothing, and a browser scrolls what they pressed in all the same.
+  useEffect(() => {
+    let here = false;
+    const pressed = (e: PointerEvent) => { here = box.current!.contains(e.target as Node); }, key = (e: globalThis.KeyboardEvent) => { if (here && e.target === document.body) keys.current(e); };
+    document.addEventListener('pointerdown', pressed, true);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', pressed, true); document.removeEventListener('keydown', key); };
+  }, []);
+  const scrolled = () => {
+    const b = box.current!, end = near(under());
+    if (!live.current.drawn || (away.current && !away.current.hand)) return;
+    // One that leaves them at the line they were at takes nobody from the end: the page put the scroll back, and is told of it a frame later, with what came already under the view.
+    if (away.current && (end || Math.abs(b.scrollTop - away.current.top - movedBy(away.current.lines)) > 1)) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
+    if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
+    strayed();
+    // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
+    const from = moving() ? stood.current!.top : b.scrollTop, { fresh } = live.current;
+    if (fresh && (reached(fresh, from) ?? end)) setFresh(null);
+    if (end) stood.current ??= { to: null, top: b.scrollTop };
+    const on = moving();
+    // (A last answer shorter than the view is at its end too. Hers is held at the reply itself, `at`.)
+    stand.current = on ? { top: stood.current!.top, end: on.to === null || (!hers && place(null) - stood.current!.top <= NEAR_PX) } : { top: b.scrollTop, end };
+  };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
     const b = box.current!, then = was.current;
@@ -236,12 +306,12 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     if (beyond(more, then.lines) && (moving() ?? stood.current)?.to === null) stops();
     const held = stood.current;
     was.current = { ...then, lines: drawnNow(), height: b.scrollHeight, view: b.clientHeight };
-    if (!held) { /* they read what they opened, or on from where it stopped short */ }
+    if (!held || leaves.current) { /* they read what they opened, or on from where it stopped short; or are on their way up */ }
     else if (moving()) go(glide.current!.to);
     // Where it was, or at the first line it went to, where that is now: for a picture above it the browser goes along by itself.
     else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
-    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
-    if (!hers && !moving()) stand.current = { top: b.scrollTop, end: under() <= NEAR_PX };
+    else if (near(then.height - b.scrollTop - then.view)) go(null, true);
+    if (!hers && !moving()) stand.current = { top: b.scrollTop, end: near(under()) };
     // Nothing is under the view any more, as where a row was closed again: they stand at its end and follow it, and what was new there is in sight.
     if (!hers && !moving() && under() <= 2) { stood.current ??= { to: null, top: b.scrollTop }; setFresh((f) => (f?.above ? f : null)); }
     // More of what is written, and they do not go along with it: what is under the view is new.
@@ -252,17 +322,17 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const watch = new ResizeObserver(() => grew.current());
     watch.observe(box.current!);
     watch.observe(lines.current!);
-    return () => { watch.disconnect(); cancelAnimationFrame(frame.current); };
+    return () => { watch.disconnect(); cancelAnimationFrame(frame.current); settles(); };
   }, []);
   const before = () => {
     strayed();
     const b = box.current!, top = b.scrollTop, all = [...at.current].map(([id, e]) => ({ id, e, y: e.offsetTop - b.offsetTop })).sort((x, y) => x.y - y.y);
     const last = (down: number) => Math.max(0, all.findLastIndex(({ y }) => y <= top + down));
-    const end = was.current !== null && was.current.height - top - was.current.view <= NEAR_PX, read = last(end ? b.clientHeight : b.clientHeight / 3);
+    const end = was.current !== null && near(was.current.height - top - was.current.view), read = last(end ? b.clientHeight : b.clientHeight / 3);
     const given = all.find(({ id, e, y }) => was.current?.lines.get(id)?.given && y + e.getBoundingClientRect().height / 2 >= top && y < top + b.clientHeight) ?? null;
     // Where it is left if this folds it: the browser may not have told. Of a worker's only where they scrolled: who stands where a long answer stopped is not at its end, however near that is.
     if (!moving() && b.clientHeight && (hers || Math.abs(top - stand.current.top) > 1)) stand.current = { top, end };
-    seen.current = { top, end, at: hers && put(top) ? stood.current?.to ?? null : null, given, lines: [...all.slice(read, last(b.clientHeight) + 1), ...all.slice(last(0), read).reverse()] };
+    seen.current = { top, end, at: hers && !leaves.current && put(top) ? stood.current?.to ?? null : null, given, lines: [...all.slice(read, last(b.clientHeight) + 1), ...all.slice(last(0), read).reverse()] };
   };
   // Before what follows moves anybody for the next that is unread. What stood over the line whole counts as seen before the conversation opens at it.
   useLayoutEffect(() => { if (drawn && !away.current && owed.current !== null && unread.all && !unread.all.includes(owed.current)) opening.current = false; });
@@ -290,7 +360,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       else if (drawn && !left.covered && !left.news) { const top = left.top + movedBy(left.lines); if (Math.abs(b.scrollTop - top) > 1) b.scrollTo({ top, behavior: 'instant' }); }
       return;
     }
-    if (then && beyond(more, then.lines) && !sends && (moving() ? moving()!.to === null : from.end)) { stops(); from.end = false; }
+    if (then && beyond(more, then.lines) && !sends && (leaves.current || (moving() ? moving()!.to === null : from.end))) { stops(); from.end = false; }
     const move = moving(), rests = !move && !sends, held = rests && late && from.at !== null && at.current.has(from.at) ? from.at : null, given = rests ? givenTo({ ...from, late }) : null;
     // At the end, with nothing that came, a line is only at another place: they go on to where the end is by now.
     holds(from.top, !hers && rests && from.end && !late && !came.length ? 0 : movedBy([given, ...from.lines]));
@@ -337,25 +407,11 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     box, lines, fresh, key: `${key} ${drawn} ${there}`, before, go: (to = fresh?.to ?? null) => { opening.current = false; if (away.current) away.current.hand = true; go(to); },
     /** The line of a reply; and whether what is in sight now is only passed by: the page is on its way to where it goes, or has just come into sight. */
     line: (id: number) => at.current.get(id), passes: () => (glide.current !== null && !glide.current.there) || (!was.current?.view && box.current!.clientHeight > 0),
-    /** The reader's own hand ends a move that is under way. */
-    hold: () => { glide.current = null; opening.current = false; if (away.current) away.current.hand = true; },
+    /** A finger that rests on it, one that drags it, the wheel (with Ctrl it zooms), and a key: any may move them (Tab goes on to what it reaches), so any ends a move of the page's own but a modifier alone. */
+    hold: () => hold(false), drags: () => hold(true), wheeled: (e: { deltaX: number; deltaY: number; ctrlKey: boolean }) => hold(-e.deltaY > Math.abs(e.deltaX) && !e.ctrlKey), keyed: (e: Pressed) => { if (away.current) away.current.hand = true; if (!scrolls(e) && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) glide.current = null; keyed(e); },
     /** A note or a row the reader opens grows under their finger: they read it from its beginning. A tap on anything else lets go of nothing. */
-    pressed: (e: { target: EventTarget }) => { glide.current = null; opening.current = false; if ((e.target as Element).closest('summary, button')) { stood.current = null; if (away.current) Object.assign(away.current, { end: false, hand: true }); } },
-    scrolled: () => {
-      const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
-      if (!live.current.drawn || (away.current && !away.current.hand)) return;
-      // One that leaves them at the line they were at takes nobody from the end: the page put the scroll back, and is told of it a frame later, with what came already under the view.
-      if (away.current && (end || Math.abs(b.scrollTop - away.current.top - movedBy(away.current.lines)) > 1)) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
-      if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
-      strayed();
-      // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
-      const from = moving() ? stood.current!.top : b.scrollTop;
-      if (fresh && (reached(fresh, from) ?? end)) setFresh(null);
-      if (end) stood.current ??= { to: null, top: b.scrollTop };
-      const on = moving();
-      // (A last answer shorter than the view is at its end too. Hers is held at the reply itself, `at`.)
-      stand.current = on ? { top: stood.current!.top, end: on.to === null || (!hers && place(null) - stood.current!.top <= NEAR_PX) } : { top: b.scrollTop, end };
-    },
+    pressed: (e: { target: EventTarget }) => { glide.current = null; opening.current = false; if ((e.target as Element).closest('summary, button')) { stood.current = null; settles(); if (away.current) Object.assign(away.current, { end: false, hand: true }); } },
+    scrolled,
     row: useCallback((id: number, e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); }, []),
   };
 }

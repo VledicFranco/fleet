@@ -1,4 +1,4 @@
-// A worker's conversation drawn by itself, whose place is measured: each line of it is as high as what is in it. For session/covered.test.ts, away.test.ts, follows.test.ts and written.test.ts.
+// A worker's conversation drawn by itself, whose place is measured: each line of it is as high as what is in it. For session/covered.test.ts, away.test.ts, follows.test.ts, leaves.test.ts and written.test.ts.
 import { createElement } from 'react';
 import type { FleetEvent, Words } from '@fleet/protocol';
 import type { Drawn } from '../page.testkit.ts';
