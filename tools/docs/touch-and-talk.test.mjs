@@ -5,16 +5,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { sections } from '../roadmap/model.mjs';
 
 const real = fs.readFileSync(new URL('../../docs/spikes/touch-and-talk.md', import.meta.url), 'utf8');
-const RULES = 'The rules', START = 'Numbers to start from, no rule', PHONES = 'What a page can make a phone do', UX = 'Held against UX.md', NOT = 'Not to build', THIN = 'Where the evidence is thin';
+const RULES = 'The rules', START = 'Numbers to start from, no rule', PHONES = 'What a page can make a phone do', UX = 'Held against UX.md', NOT = 'Not to build', THIN = 'Where the evidence is thin', LONG = 'Over 400 ms, and run once';
 const KINDS = ['seen', 'felt', 'heard', 'motion', 'talk'];
 /** How each point of UX.md on touch and motion begins, at the commit the page names: «Motion and effects», «Sizes» and the wait of rule 1. */
 const TODAY = [
   'On the canvas one thing moves by itself', 'No blur on the canvas\'s cards', 'UI transitions run 150–300 ms', 'Sparks mark a completed action', 'Ambient effects (aurora, particle field)', '`prefers-reduced-motion: reduce` stops it',
   'In Lysica\'s panel her avatar breathes', 'The particle field is one canvas', 'On a touch screen everything the owner presses offers 44 by 44 px', 'On a touch screen the letters in a field are 16 px', 'what just opened takes no tap for 450 ms',
 ];
+/** What runs too long today and no style sheet tells of: a list made from the sheets alone lacks these. */
+const BY_SCRIPT = ['kit/particles.tsx', 'lysica/reading.tsx'];
+/** What the page calls ours, as the words for UX.md say it: each stands there with «our own choice», in the same sentence. */
+const OURS = ['never of size', 'a touch makes no sound', 'The pulse starts in the click that decides', 'it jumps', 'at most 3 times a day'];
 const LINK = /\]\(https:\/\/[^)\s]+\)/, TIME = /\d\s?(ms|s)\b/;
 const none = (cell) => !cell || /^[-–—.?]+$/.test(cell);
 
@@ -29,7 +34,7 @@ const rules = (page, heading) => table(page, heading).map(([n, kind, rule, from,
 
 /** What the page gets wrong, by criterion. `phones` is not AC-2, which asks for a phone somebody held: that test comes with the rows. */
 function faults(page) {
-  const out = { 'AC-1': [], 'AC-3': [], 'AC-4': [], 'AC-5': [], phones: [] };
+  const out = { 'AC-1': [], 'AC-3': [], 'AC-4': [], 'AC-5': [], phones: [], long: [] };
   const say = (ac, ...what) => out[ac].push(what.join(' '));
   const firm = rules(page, RULES), thin = rules(page, START), all = [...firm, ...thin], text = sections(page);
 
@@ -62,7 +67,24 @@ function faults(page) {
   const named = new Set([...(text[THIN] ?? '').matchAll(/\*\*Rule (\d+)[:.,]/g)].map((m) => Number(m[1])));
   for (const r of thin) if (!named.has(r.n)) say('AC-4', `rule ${r.n} is only a number to start from, and «${THIN}» does not say why`);
 
-  const held = table(page, UX);
+  const chosen = /Ours inside the rules.*?(?=\n- |$)/s.exec(text[THIN] ?? '')?.[0] ?? '';
+  for (const r of firm) if (/\bours\b/.test(Object.values(r).join(' ')) && !new RegExp(`\\bRule ${r.n},`).test(chosen)) say('AC-4', `rule ${r.n} holds something of ours, and «${THIN}» does not say what would show it wrong`);
+  const words = table(page, UX).map(([, , said]) => said ?? '').join('\n');
+  for (const what of OURS) if (!new RegExp(`${what}[^.»]*our own choice`).test(words)) say('AC-4', `the words for UX.md give «${what}» as if somebody had found it`);
+
+  // The rule, the words for UX.md and the list of what is too long say one thing: the same limit, the same exceptions with theirs.
+  const held = table(page, UX), long = table(page, LONG), short = all.find((r) => r.rule === 'What runs once is short'), pasted = held.find(([now]) => now.includes('UI transitions run'))?.[2] ?? '';
+  const most = /nothing over (\d+) ms/.exec(short?.limit ?? '')?.[1];
+  if (!most || !new RegExp(`nothing that runs once takes more than ${most}\\b`).test(pasted)) say('long', `the rule says «nothing over ${most} ms», and the words for UX.md do not`);
+  for (const file of BY_SCRIPT) if (!long.some(([, , where]) => new RegExp(`\`${file}:\\d+\``).test(where ?? ''))) say('long', `nothing of ${file}, which no style sheet tells of`);
+  for (const [what, today, , then] of long) {
+    if (!(Math.max(...(today ?? '').match(/\d+/g) ?? [0]) > Number(most))) say('long', `«${what}» does not run for longer than the rule allows: ${today}`);
+    const own = /^exception: (\d[\d.]* m?s)\b/.exec(then ?? '')?.[1];
+    if (!own && !/^shorter\b/.test(then ?? '')) say('long', `«${what}» is neither to be made shorter nor an exception with a limit of its own`);
+    if (own) for (const [where, said] of [['the rule', short?.limit ?? ''], ['the words for UX.md', pasted]]) if (!new RegExp(`\\b${what}\\b[^.;»]*${own.replace('.', '\\.')}`, 'i').test(said)) say('long', `${where} does not name «${what}» as an exception of ${own}`);
+  }
+  if (!/canvas/.test(short?.seenBy ?? '') || !/scroll/.test(short?.seenBy ?? '')) say('long', 'the rule does not say how a test sees what no computed duration tells of: a canvas, a scroll');
+
   for (const begins of TODAY) if (!held.some(([now]) => now.includes(begins))) say('AC-5', `no row for «${begins}»`);
   for (const [now, verdict, words] of held) {
     if (!['kept', 'changed', 'missing'].includes(verdict)) say('AC-5', `${now}: neither kept, changed nor missing`);
@@ -117,6 +139,8 @@ test('S-19 AC-4: where the evidence is thin the page gives no rule but a number 
   broken('AC-4', recell(RULES, '| 2 |', 6, '[A page](https://example.org/), second hand'), /rule 2 is given as a rule/);
   broken('AC-4', real.replace(`**Rule ${first.n}:`, '**That one:'), new RegExp(`rule ${first.n} is only a number to start from`));
   broken('AC-4', without(THIN), new RegExp(`rule ${first.n} is only a number to start from`));
+  broken('AC-4', recell(RULES, '| 8 |', 2, 'A touch makes no sound (ours)'), /rule 8 holds something of ours/);
+  for (const what of OURS) broken('AC-4', real.replaceAll(/ \([^()]*our own choice\)/g, ''), new RegExp(`give «${what}» as if somebody had found it`));
 });
 
 test('S-19 AC-5: each point of UX.md on touch and motion is kept or changed, a changed one with its new words', () => {
@@ -124,4 +148,29 @@ test('S-19 AC-5: each point of UX.md on touch and motion is kept or changed, a c
   for (const begins of TODAY) broken('AC-5', real.replaceAll(begins, 'Something else'), /no row for «/);
   broken('AC-5', recell(UX, '| «Sparks mark', 1, 'perhaps'), /neither kept, changed nor missing/);
   broken('AC-5', recell(UX, '| «Sparks mark', 2, 'fewer of them'), /changed, without the new words/);
+});
+
+test('S-19: what runs once for too long today is listed, also what a script moves, and the rule and the words for UX.md name the same exceptions', () => {
+  assert.deepEqual(faults(real).long, []);
+  for (const file of BY_SCRIPT) broken('long', real.replaceAll(`${file}:`, 'app.css:'), new RegExp(`nothing of ${file}`));
+  broken('long', recell(LONG, '| Sparks |', 3, 'as it is'), /«Sparks» is neither/);
+  broken('long', recell(LONG, '| Sparks |', 3, 'exception: 2 s'), /the rule does not name «Sparks» as an exception of 2 s/);
+  broken('long', recell(LONG, '| A card that comes |', 3, 'exception: 420 ms'), /the words for UX\.md does not name «A card that comes»/);
+  broken('long', recell(LONG, '| A card that comes |', 1, '300 ms'), /«A card that comes» does not run for longer/);
+  broken('long', recell(RULES, '| 10 |', 5, 'nothing over 400 ms'), /the rule does not name «Sparks»/);
+  broken('long', recell(RULES, '| 10 |', 5, 'nothing over 500 ms but sparks: 1.5 s'), /«nothing over 500 ms», and the words for UX\.md do not/);
+  broken('long', recell(RULES, '| 10 |', 7, 'the computed durations'), /a canvas, a scroll/);
+  broken('long', recell(UX, '| «UI transitions', 2, '«Nothing that lasts, and nothing that runs once takes more than 400.»'), /the words for UX\.md does not name «Sparks»/);
+});
+
+// The version it was tried on goes into a public page: a browser built on another says that one's name too, and is not it.
+test('S-19: the page for the phone takes no other browser for Chrome or Safari', () => {
+  const page = fs.readFileSync(new URL('../../docs/spikes/touch-and-talk/try.html', import.meta.url), 'utf8'), [code] = /function browserOf\(agent\) \{.*?\n {2}\}/s.exec(page) ?? [];
+  assert.ok(code, 'the page names its browser in `browserOf`');
+  const phone = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)', apple = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  for (const [agent, name, version] of [
+    [`${phone} Chrome/142.0.0.0 Mobile Safari/537.36`, 'Chrome', '142.0'], [`${apple} CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1`, 'Chrome', '142.0'], [`${apple} Version/26.0 Mobile/15E148 Safari/604.1`, 'Safari', '26.0'],
+    ['Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0', 'Firefox', '144.0'], [`${phone} SamsungBrowser/28.0 Chrome/136.0.0.0 Mobile Safari/537.36`, 'other', '28.0'], [`${phone} Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/141.0.0.0`, 'other', '141.0'],
+    [`${phone} Chrome/142.0.0.0 Mobile Safari/537.36 OPR/93.1.0.0`, 'other', '93.1'], [`${apple} Version/26.0 EdgiOS/142.0.3595.66 Mobile/15E148 Safari/605.1.15`, 'other', '142.0'], [`${phone} Version/4.0 Chrome/142.0.0.0 Mobile Safari/537.36`, 'other', '4.0'], [`${phone} Chrome/142.0.0.0 Mobile Safari/537.36 New/20260101`, 'other', '0'], ['', 'other', '0'],
+  ]) assert.deepEqual([...vm.runInNewContext(`${code}; browserOf(agent)`, { agent })], [name, version], agent);
 });

@@ -29,7 +29,7 @@
 </head>
 <body>
 <h1>What this phone can do</h1>
-<p>Hold it as you always do. Press each one, twice if you like, and say what your hand felt. If nothing at all is felt, see that the phone's own vibration is on, then try again.</p>
+<p>Open this page in Chrome on an Android phone, and in Safari on an iPhone. Hold it as you always do. Press each one, twice if you like, and say what your hand felt. If nothing at all is felt, see that the phone's own vibration is on, then try again.</p>
 <label>This phone <select id="system"><option>iPhone</option><option>Android</option></select></label>
 <label>Its system's version, as its settings say <input id="version" inputmode="decimal" autocomplete="off" placeholder="for example 1.2"></label>
 <main id="steps"></main>
@@ -61,7 +61,12 @@
     }));
   }
   // The browser's own version is in its name. The system's is not: Chrome always says Android 10, and Safari has said iPhone OS 18_6 since iOS 26.
-  const browser = () => { for (const [name, re] of [['Firefox', /(?:Firefox|FxiOS)\/(\d+)/], ['Chrome', /(?:Chrome|CriOS)\/(\d+)/], ['Safari', /Version\/(\d+(?:\.\d+)?)/]]) { const m = re.exec(agent); if (m) return [name, m[1]]; } return ['other', '0']; };
+  // One built on another carries that one's name beside its own (Samsung Internet says Chrome too): who names anything more is `other`.
+  function browserOf(agent) {
+    const parts = [...agent.matchAll(/(\w+)\/(\d[\d.]*)/g)].filter(([, name]) => !['Mozilla', 'AppleWebKit', 'Gecko', 'Mobile', 'Safari'].includes(name));
+    const known = { Chrome: 'Chrome', CriOS: 'Chrome', Firefox: 'Firefox', FxiOS: 'Firefox', Version: 'Safari' }, own = parts.find(([, name]) => !Object.hasOwn(known, name)) ?? parts[0];
+    return [parts.length === 1 && known[own[1]] || 'other', /^\d{1,3}(\.\d{1,3})?(?=\.|$)/.exec(own?.[2])?.[0] ?? '0'];
+  }
   $('system').value = /iPhone/.test(agent) ? 'iPhone' : 'Android';
   $('system').addEventListener('change', draw);
   draw();
@@ -69,7 +74,7 @@
     const steps = Object.keys(STEPS[$('system').value]), version = $('version').value.trim().replace(/,/g, '.');
     if (!/^\d{1,3}(\.\d{1,3}){0,2}$/.test(version)) { $('said').textContent = 'Its system\'s version is missing: digits and points only.'; $('version').focus(); return; }
     if (steps.some((s) => !felt[s])) { $('said').textContent = 'One of them has no answer yet.'; return; }
-    const [name, browserVersion] = browser();
+    const [name, browserVersion] = browserOf(agent);
     try {
       const r = await fetch('/tried', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system: $('system').value, version, browser: name, browserVersion, hasVibrate: 'vibrate' in navigator, felt }) });
       $('said').textContent = r.ok ? 'Kept. Thank you, that was all.' : `Not kept: ${await r.text()}`;
