@@ -3,11 +3,12 @@
 // the owner answers one. Anyone with a credential reads one back, the supervisor with whether it is hers (`forYou`). A card of hers does
 // not pass the provenance gate: what the gate would do is ask the owner, which is what a card does. One that says which act it asks leave
 // for (`act`, H-10) may not be asked at all: where a standing rule of the owner's covers it, the act is done, and that passes the gate.
-import { CardAct, type AskedCard, type DoneUnderRule, type NewDecisionCard } from '@fleet/protocol';
+import { CARD_LIMITS, CardAct, type AskedCard, type DoneUnderRule, type NewDecisionCard } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { readProposal, ruled, type RuleDesk } from '../standing-rules/index.ts';
+import { Workstreams } from '../workstreams/index.ts';
 import { guard, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 import { held, rulesOf } from './rules.ts';
@@ -26,6 +27,17 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     const s = hub.sessions.get(w.session);
     if (s?.role !== 'worker' || s.state === 'exited') throw new HttpError(404, '"worker.session" names no worker that runs');
     if (a?.kind === 'session.stop' && (a.session !== w.session || w.step !== 'end' || a.option !== w.option)) throw new HttpError(400, TWO);
+  };
+
+  /**
+   * Each workstream a card is written as about is there and open (V-17): of one that is over nothing is left to decide, and a number nobody has yet would hold back the first card about the one that gets it. Asked
+   * where they would be written alone (`places`): a card she asks already is given back, also once its workstream is closed. All that is wrong is said at once.
+   */
+  const aboutOpen = (ids: unknown): void => {
+    if (!Array.isArray(ids) || ids.length > CARD_LIMITS.workstreams || !ids.every((n) => Number.isSafeInteger(n) && n > 0)) return; // the card's own check says what is wrong
+    const { closed, missing } = new Workstreams(hub.db).notOpen([...new Set(ids as number[])]);
+    const said = [...missing.map((n) => `there is no workstream ${n}`), ...closed.map((n) => `workstream ${n} is closed`)];
+    if (said.length) throw new HttpError(missing.length ? 404 : 409, said.join('; '));
   };
 
   /**
@@ -71,10 +83,13 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
       const card = named(asked, act);
       // One she asks already stands as it is, also where its worker ended since: so she gets its answer (two workers named beside it: askOrAct). What she said of the worker herself is
       // checked here; what the hub took from the act, by the rule desk.
-      if (!desk().lookUp(card).asked) aboutOne(asked.worker, act);
+      const { asked: already, places } = desk().lookUp(card);
+      if (!already) aboutOne(asked.worker, act);
+      if (places) aboutOpen(asked.workstreams);
       return act === undefined && rule === undefined ? desk().askAsLysica(card) : askOrAct(c, card, act, rule);
     }
     if (act !== undefined || rule !== undefined) throw new HttpError(400, 'only a card of Lysica\'s names an act or drafts a rule');
+    aboutOpen(asked.workstreams);
     return desk().ask(asked, c.actor, sessionId === undefined ? undefined : str(sessionId, 'sessionId'));
   });
   r.route('GET', '/api/cards', () => ({ cards: desk().list() }));

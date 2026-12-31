@@ -176,6 +176,33 @@ test('H-10 AC-2: a no she has heard holds when she asks the very same question a
   } finally { await f.done(); }
 });
 
+test('V-17: the workstreams a card names change nothing about whose answer counts: a no to the very question holds a rule back though it is asked about another one, or about none', async () => {
+  const f = await fleet();
+  try {
+    for (let i = 0; i < 3; i++) await f.her('POST', '/api/workstreams', { objective: 'The party', done: 'it was held' });
+    await f.heard({ ...asks('End w and s2?', 's-n1'), workstreams: [1] }, 'keep');
+    await f.me('POST', `/api/cards/${await f.heard(asks('End one?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    for (const more of [{ workstreams: [2] }, { workstreams: [1] }, {}]) {
+      const { state, uncovered } = (await f.her<AskedCard>('POST', '/api/cards', { ...asks('End w and s2?', 's2'), ...more })).body;
+      assert.deepEqual([state, uncovered, f.ended()], ['open', 'asked', []], JSON.stringify(more));
+      f.late.ms += 8 * 24 * HOUR;
+    }
+  } finally { await f.done(); }
+});
+
+test('V-17 AC-2: an act that a rule covers is done while a card about its workstream waits, for nothing is asked; one that no rule covers is refused as any second card about it', async () => {
+  const f = await fleet();
+  try {
+    await f.her('POST', '/api/workstreams', { objective: 'The party', done: 'it was held' });
+    const waiting = (await f.her<AskedCard>('POST', '/api/cards', { ...bare('Book the hall?'), workstreams: [1] })).body.id;
+    const before = await f.her('POST', '/api/cards', { ...asks('End s2?', 's2'), workstreams: [1] });
+    assert.deepEqual([before.status, before.body.error?.includes(`card ${waiting} is about 1.`), f.ended()], [409, true, []]);
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const done = await f.her<DoneUnderRule>('POST', '/api/cards', { ...asks('End s2?', 's2'), workstreams: [1] });
+    assert.deepEqual([done.body.done, f.ended(), f.w.cards!.open().map((c) => c.id)], [true, ['s2'], [waiting]]);
+  } finally { await f.done(); }
+});
+
 test('H-10 AC-2: a worker whose work a restart cut, and that the owner said to leave there, is asked about: it is not idle for having nothing to do', async () => {
   const f = await fleet();
   try {

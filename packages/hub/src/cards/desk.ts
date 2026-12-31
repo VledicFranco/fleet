@@ -9,7 +9,7 @@ import { HttpError } from '../errors.ts';
 import { noteRefusal, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { answeredLast, askedAlready, CARD_RULES, endedAt, forgotten, fullRefusal, isHers, readCard } from './rules.ts';
+import { answeredLast, askedAlready, CARD_RULES, endedAt, forgotten, fullRefusal, isHers, readCard, waitingAbout } from './rules.ts';
 import { endNote } from './words.ts';
 
 const CARDS = 'cards';
@@ -36,6 +36,8 @@ const retryMs = (failed: number) => Math.min(60_000 * 2 ** (failed - 1), 3_600_0
 /** A note the session's computer refused, with nothing typed, is offered again this soon: what stood in the way may be gone. */
 const REFUSED_MS = 10_000;
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** One that waits and says of no workstream that it is about it: it may still be told (V-17). */
+const nameless = (c: DecisionCard): boolean => c.state === 'open' && !c.workstreams;
 
 export class CardDesk {
   private readonly state: FeatureState<Kept>;
@@ -84,43 +86,49 @@ export class CardDesk {
    * A card of Lysica's own (V-8), by the supervisor's credential: its answer goes to whichever session is hers by then. The
    * question she asks already is not asked twice (`already`, `differs`: askedAlready): she gets that card as it stands. Nothing is
    * written, but that one whose answer was given up on (`lost`) is told by this: once, and asked again later it is a new question.
-   * `guarded`: what it asks leave for no rule may cover, and that is kept also where she says so only as she asks it again.
+   * `guarded`: what it asks leave for no rule may cover, and that is kept also where she says so only as she asks it again. So are the workstreams of an open one that named none (V-17); where another card waits about one of them it stays as it is, and `differs` says so.
    */
   askAsLysica(input: unknown, guarded = false): AskedCard {
     this.mustServe();
     const her = this.lysica();
     if (!her) throw new HttpError(409, `no session of ${this.hub.commander()}'s runs: nobody would hear the answer`);
     const all = this.all().map((k) => this.settle(k));
-    const same = askedAlready(all.map((k) => k.card), readCard(input, this.now()), this.now());
+    const asks = readCard(input, this.now()), same = askedAlready(all.map((k) => k.card), asks, this.now());
     if (same) {
       const k = all.find((x) => x.card.id === same.card.id)!;
       if (k.card.told === 'lost') this.heardOf(k, { ...k.card.asker, sessionId: her.id, nodeId: her.nodeId });
       if (guarded && !k.card.guarded) this.save(k, { guarded });
-      return { ...k.card, already: true, differs: same.differs };
+      const names = asks.workstreams !== undefined && nameless(k.card), taken = names && waitingAbout(all.map((x) => x.card).filter((c) => c.state === 'open'), asks).length > 0;
+      if (names && !taken) this.save(k, { workstreams: asks.workstreams });
+      return { ...k.card, already: true, differs: taken ? [...same.differs, 'workstreams'] : same.differs };
     }
     return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId }, guarded);
   }
 
   /**
    * What a request of Lysica's is, before any rule is looked at (H-10): its options, whether she asks this already (`askAsLysica`: then the
-   * answer is the owner's, and no rule's) and whether that card names a worker (`names`, ADR-042), and the last card with this very question that they answered.
+   * answer is the owner's, and no rule's) and whether that card names a worker (`names`, ADR-042), whether the workstreams she names would be written on a card (`places`, V-17: a new one, or hers that waits and
+   * names none), and the last card with this very question that they answered.
    */
-  lookUp(input: unknown): { options: DecisionOption[]; asked: boolean; names: boolean; answered?: DecisionCard } {
+  lookUp(input: unknown): { options: DecisionOption[]; asked: boolean; names: boolean; places: boolean; answered?: DecisionCard } {
     const card = readCard(input, this.now()), all = this.all().map((k) => this.settle(k).card), same = askedAlready(all, card, this.now());
-    return { options: card.options, asked: same !== undefined, names: same?.card.worker !== undefined, answered: answeredLast(all, card) };
+    return { options: card.options, asked: same !== undefined, names: same?.card.worker !== undefined, places: !same || nameless(same.card), answered: answeredLast(all, card) };
   }
 
   private create(input: unknown, by: Actor, asker: CardAsker, guarded = false): DecisionCard {
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
     const open = this.all().map((k) => this.settle(k).card).filter((c) => c.state === 'open');
+    // One question at a time about one matter (V-17), whoever asks. Said before that there is no place for one more: a place would not help.
+    const waits = waitingAbout(open, asked);
+    if (waits.length) throw new HttpError(409, `one card at a time waits for the owner about a workstream: ${waits.map((c) => `card ${c.card} is about ${c.workstreams.join(', ')}`).join('; ')}. Leave those out, or ask again once that card is answered or over`);
     // Told by the name the owner calls her now (V-10); the card and the audit keep her session's.
     const hers = asker.sessionId !== undefined && asker.sessionId === this.lysica()?.id;
     const full = fullRefusal(open, hers ? { ...asker, name: this.hub.commander() } : asker);
     if (full) throw new HttpError(429, full);
     const card: DecisionCard = { id: crypto.randomUUID(), ...asked, ...(by === 'supervisor' ? { guarded } : {}), asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
     this.state.set(card.id, { card, typed: 0 });
-    this.hub.audit(by, 'card.create', refs(card), { card: card.id, what: card.what, asker: asker.name });
+    this.hub.audit(by, 'card.create', refs(card), { card: card.id, what: card.what, asker: asker.name, ...(card.workstreams ? { workstreams: card.workstreams } : {}) });
     this.pages({ t: 'card', card });
     return card;
   }

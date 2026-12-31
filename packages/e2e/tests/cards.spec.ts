@@ -243,13 +243,13 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
   const mcp = await herTools();
   try {
     const question = { ...asked, what: 'Send the invoice tonight?' };
-    const ask = async (card: object) => JSON.parse((await mcp.call('fleet_card_ask', { ...card })).content[0].text) as { id: string; state: string; already: boolean };
+    const ask = async (card: object) => JSON.parse((await mcp.call('fleet_card_ask', { workstreams: [], ...card })).content[0].text) as { id: string; state: string; already: boolean };
     const first = await ask(question);
     expect(first).toMatchObject({ state: 'open', already: false });
     expect(await ask({ ...question, what: 'Send the  invoice tonight' })).toMatchObject({ id: first.id, already: true, differs: [] });
     expect(await ask({ ...question, undo: 'It cannot be.' })).toMatchObject({ id: first.id, already: true, differs: ['undo'] });
     expect(await card(first.id)).toMatchObject({ by: 'supervisor', asker: { name: 'Lysica', sessionId: lysica.id } });
-    expect((await mcp.call('fleet_card_ask', { ...question, what: 'Pay it now?', money: true })).content[0].text).toMatch(/^403: /);
+    expect((await mcp.call('fleet_card_ask', { ...question, workstreams: [], what: 'Pay it now?', money: true })).content[0].text).toMatch(/^403: /);
     expect((await fleet.api('POST', `/api/cards/${first.id}/answer`, { option: 'now' }, 'supervisor')).status, 'not hers to answer').toBe(403);
 
     await login(page, fleet);

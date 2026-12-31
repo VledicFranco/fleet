@@ -42,6 +42,12 @@ export class Workstreams {
     return w;
   }
 
+  /** Which of these take nothing more: those that are closed, and those that are not there. */
+  notOpen(ids: readonly number[]): { closed: number[]; missing: number[] } {
+    const all = this.all();
+    return { closed: ids.filter((id) => all.get(id)?.closed), missing: ids.filter((id) => !all.has(id)) };
+  }
+
   /** The latest entries of a timeline, oldest first; `total` counts them all. */
   timeline(id: number, limit: number = MAX.timeline.default): { entries: WorkstreamEntry[]; total: number } {
     this.get(id);

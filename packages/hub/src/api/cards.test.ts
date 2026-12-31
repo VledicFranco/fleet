@@ -219,6 +219,36 @@ test('H-9 AC-4: while a card waits, the pages are told the session that asked, a
   } finally { await w.done(); }
 });
 
+test('V-17 AC-2: over the API a card about a workstream is refused while another about it waits; one that is not there or is closed is refused with all that is wrong, asked by her or by the owner, and the page gets the ids', async () => {
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {} });
+  try {
+    const n1 = await w.node('idle');
+    n1.session('idle', { id: 'her', name: 'Lysica', role: 'supervisor' });
+    await n1.heard();
+    const { call, supervisor, page } = await sides(w);
+    const p = await page();
+    for (let i = 0; i < 3; i++) await supervisor('POST', '/api/workstreams', { objective: 'The party', done: 'it was held' });
+    assert.equal((await supervisor('POST', '/api/workstreams/3/close', { lesson: 'Nobody came to the party.' })).status, 200);
+    const ask = async (who: typeof call, what: string, workstreams?: unknown) => { const r = await who<AskedCard>('POST', '/api/cards', { ...asked, what, workstreams }); return [r.status, r.body.error ?? r.body.state]; };
+    const first = (await supervisor<AskedCard>('POST', '/api/cards', { ...asked, workstreams: [1] })).body;
+    await until('the page to have it', () => p.cards().at(-1)?.workstreams?.[0] === 1);
+    for (const who of [supervisor, call]) {
+      assert.deepEqual(await ask(who, 'Pay now?', [2, 1]), [409, `one card at a time waits for the owner about a workstream: card ${first.id} is about 1. Leave those out, or ask again once that card is answered or over`]);
+      assert.deepEqual([await ask(who, 'Pay now?', [3, 9, 9, 8]), await ask(who, 'Pay now?', [2, 3])], [[404, 'there is no workstream 9; there is no workstream 8; workstream 3 is closed'], [409, 'workstream 3 is closed']]);
+      for (const wrong of [[], [0], [1.5], ['2'], '2', null, Array(21).fill(2)]) assert.deepEqual(await ask(who, 'Pay now?', wrong), [400, 'not a decision card: "workstreams" lists 1 to 20 of them, each by its number: leave it out when the card is about none'], JSON.stringify(wrong));
+    }
+    assert.deepEqual((await call<{ cards: DecisionCard[] }>('GET', '/api/cards')).body.cards.map((c) => c.id), [first.id]);
+    // Its workstream over, the question she asks already is given back as it stands.
+    assert.equal((await supervisor('POST', '/api/workstreams/1/close', { lesson: 'It was held in the hall.' })).status, 200);
+    assert.deepEqual([(await supervisor<AskedCard>('POST', '/api/cards', { ...asked, workstreams: [1] })).body.id, await ask(supervisor, 'Tidy up?', [2])], [first.id, [200, 'open']]);
+    // One that names none would be given them: those are looked at first.
+    await ask(supervisor, 'Who sweeps?');
+    assert.deepEqual([await ask(supervisor, 'Who sweeps?', [1]), await ask(supervisor, 'Who sweeps?', [7])], [[409, 'workstream 1 is closed'], [404, 'there is no workstream 7']]);
+    p.close();
+    n1.close();
+  } finally { await w.done(); }
+});
+
 test('H-9 AC-5: a question of Claude Code\'s own is asked and answered as before, beside an open card of the same session', async () => {
   const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {} });
   try {

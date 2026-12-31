@@ -3,15 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 import type { ReadCard } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registerCardTools } from './cards.ts';
 
 function tools(answer: (path: string) => unknown) {
-  const about = new Map<string, string>();
+  const about = new Map<string, string>(), shapes = new Map<string, z.ZodRawShape>();
   const run = new Map<string, (a: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>>();
   const calls: unknown[][] = [];
-  const server = { tool: (name: string, d: string, _s: unknown, fn: never) => { about.set(name, d); run.set(name, fn); } } as unknown as McpServer;
+  const server = { tool: (name: string, d: string, s: z.ZodRawShape, fn: never) => { about.set(name, d); shapes.set(name, s); run.set(name, fn); } } as unknown as McpServer;
   const call = async (...a: unknown[]) => {
     calls.push(a);
     const data = answer(String(a[1]));
@@ -19,7 +20,7 @@ function tools(answer: (path: string) => unknown) {
     return { status: 200, data };
   };
   registerCardTools(server, { call } as unknown as FleetClient);
-  return { names: [...run.keys()], calls, about: (name: string) => about.get(name)!, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a), ask: (a: Record<string, unknown>) => run.get('fleet_card_ask')!(a) };
+  return { names: [...run.keys()], calls, shapes, about: (name: string) => about.get(name)!, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a), ask: (a: Record<string, unknown>) => run.get('fleet_card_ask')!(a) };
 }
 
 /** The answer in its two parts: Fleet's own JSON, and the fenced words, a line each. Anything else is no answer of this tool. */
@@ -56,7 +57,7 @@ test('H-9: fleet_card reads one card from the hub, by its id or as card:<id>, an
 
 test('V-8 AC-1 AC-3: fleet_card_ask hands the hub the card as she wrote it and answers with its id and state alone, and whether she asked it already', async () => {
   const { what, why, options, recommend, undo, outside } = card;
-  const mine = { what, why, options, recommend, undo, outside, money: true };
+  const mine = { what, why, options, recommend, undo, outside, money: true, workstreams: [4, 6] };
   const open = { ...card, state: 'open', answer: undefined };
   const t = tools(() => open);
   const said = async (r: Promise<{ content: Array<{ text: string }> }>) => JSON.parse((await r).content[0].text) as unknown;
@@ -67,6 +68,22 @@ test('V-8 AC-1 AC-3: fleet_card_ask hands the hub the card as she wrote it and a
   assert.match(t.about('fleet_card_ask'), /answer covers only that card as first asked: differs names the fields/);
   const no = await tools(() => new Error('400: not a decision card: "undo" (how it is undone) is missing')).ask(mine);
   assert.deepEqual([no.isError, no.content[0].text], [true, '400: not a decision card: "undo" (how it is undone) is missing']);
+});
+
+test('V-17 AC-2: fleet_card_ask says every time which workstreams the card is about, [] for none, which no hub is sent; what to do with a second card about one is said, and with a hub that takes none', async () => {
+  const { what, why, options, recommend, undo } = card;
+  const mine = { what, why, options, recommend, undo };
+  const t = tools(() => ({ ...card, state: 'open' })), shape = z.object(t.shapes.get('fleet_card_ask')!);
+  const wrong = (a: object) => shape.safeParse({ ...mine, ...a }).error?.issues.map((i) => i.path.join('.'));
+  assert.deepEqual([wrong({}), wrong({ workstreams: [] }), wrong({ workstreams: [4, 6] }), wrong({ workstreams: [0] }), wrong({ workstreams: Array(21).fill(4) })], [['workstreams'], undefined, undefined, ['workstreams.0'], ['workstreams']], 'left out, she is asked for it');
+  for (const workstreams of [[], [4, 6]]) await t.ask({ ...mine, workstreams });
+  assert.deepEqual(t.calls.map((c) => c[2]), [mine, { ...mine, workstreams: [4, 6] }]);
+  const says = shape.shape.workstreams.description!;
+  assert.match(says, /^the open workstreams and to-dos this card is about, by id; \[\] when it is about none\. /);
+  assert.match(says, / refused \(409\), and the refusal names every such card and what it is about\. Then ask about the rest alone, or settle the event that made you ask as carded to that card and tell the owner in the conversation what is new\. /);
+  assert.match(says, / A hub that refuses workstreams \(400\) is older: ask with \[\]$/);
+  assert.match(t.about('fleet_card_ask'), / nothing of this call is kept, but for the workstreams of one that named none\. /);
+  assert.ok(Buffer.byteLength(t.about('fleet_card_ask')) <= 2048, 'Claude Code keeps 2,048 characters of it');
 });
 
 test('H-9: a card the hub says was asked for another session reads forYou false, whatever name it was asked for; so does one from a hub that does not say', async () => {

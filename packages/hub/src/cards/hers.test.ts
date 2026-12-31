@@ -329,6 +329,79 @@ test('V-8 AC-3: an answer given up on and given back after she was replaced was 
   } finally { w.done(); }
 });
 
+/** One of hers about these workstreams. */
+const about = (what: string, ...workstreams: number[]) => other({ what, ...(workstreams.length ? { workstreams } : {}) });
+/** What a refusal says of which card waits about what. */
+const waits = (...of: Array<[string, string]>) => [409, `one card at a time waits for the owner about a workstream: ${of.map(([id, ids]) => `card ${id} is about ${ids}`).join('; ')}. Leave those out, or ask again once that card is answered or over`];
+
+test('V-17 AC-2: while a card about a workstream waits, another about it is refused, whoever asks, and the refusal names every such card with the workstreams it is about; one about others, or about none, is taken', () => {
+  const w = hers();
+  try {
+    const first = w.cards.askAsLysica(about('Book the hall?', 7, 5, 6, 5));
+    assert.deepEqual([first.workstreams, w.db.auditEvents()[0].data.workstreams], [[5, 6, 7], [5, 6, 7]], 'once each, in order');
+    assert.deepEqual(refused(() => w.cards.askAsLysica(about('Pay the deposit?', 6, 8))), waits([first.id, '6']));
+    w.clock.t += MIN;
+    const second = w.cards.askAsLysica(about('Pay the deposit?', 8));
+    assert.equal(second.already, undefined, 'nothing holds back 8');
+    const both = waits([first.id, '5, 7'], [second.id, '8']);
+    assert.deepEqual(refused(() => w.cards.askAsLysica(about('Call it off?', 7, 8, 5, 9))), both, 'all of them at once');
+    assert.deepEqual([refused(() => w.cards.ask(about('Call it off?', 5, 7, 8), 'human')), refused(() => w.cards.ask(about('Call it off?', 5, 7, 8), 'human', 's1'))], [both, both], 'the owner\'s credential too');
+    assert.equal(w.cards.ask(about('Call it off?'), 'human').workstreams, undefined);
+    assert.equal(w.cards.askAsLysica(about('Something else?')).state, 'open', 'one about none is held back by none');
+    assert.equal(w.cards.list().length, 4);
+  } finally { w.done(); }
+});
+
+test('V-17 AC-2: a workstream may be asked about again as soon as its card is answered, over or taken back, also after a restart; and it is said before that all her places are taken', async () => {
+  let w = hers();
+  try {
+    const ask = (what: string) => w.cards.askAsLysica(about(what, 5));
+    const first = ask('Book the hall?');
+    w = w.restart();
+    w.session(her);
+    assert.deepEqual(refused(() => ask('Pay the deposit?')), waits([first.id, '5']), 'a hub that starts again knows it');
+    w.cards.answer(first.id, 'now', 'human');
+    const second = w.cards.askAsLysica(other({ what: 'Pay the deposit?', workstreams: [5], until: '2027-01-01T13:00:00Z' }));
+    w.clock.t += 60 * MIN; // nothing looks in between
+    const third = ask('Call it off?');
+    assert.equal(w.cards.get(second.id).state, 'expired');
+    w.cards.takeBack(third.id, 'it is over');
+    const fourth = ask('And the food?');
+    for (let i = w.cards.open().length; i < CARD_RULES.openPerAsker; i++) w.cards.askAsLysica(about(`Question ${i}?`));
+    assert.deepEqual([refused(() => ask('And the music?')), refused(() => w.cards.askAsLysica(about('And the music?', 6)))[0]], [waits([fourth.id, '5']), 429]);
+  } finally { w.done(); }
+});
+
+test('V-17 AC-2: the same question gets its own card back, whatever workstreams she names now: others are said to differ, none is no difference, and answered they make it a new card', () => {
+  const w = hers({ state: 'busy' });
+  try {
+    const ask = (...ids: number[]) => w.cards.askAsLysica(about('Book the hall?', ...ids));
+    const first = ask(5, 6);
+    for (const [ids, differs] of [[[6, 5, 5], []], [[], []], [[5], ['workstreams']], [[7], ['workstreams']]] as const) assert.deepEqual(ask(...ids), { ...first, already: true, differs }, JSON.stringify(ids));
+    assert.deepEqual(w.audits(), ['card.create']);
+    w.cards.answer(first.id, 'now', 'human');
+    assert.deepEqual([ask(6, 5), ask()].map((c) => [c.id, c.state]), [[first.id, 'answered'], [first.id, 'answered']]);
+    const next = ask(7);
+    assert.deepEqual([next.id === first.id, next.state, next.workstreams], [false, 'open', [7]], 'their yes was about another matter');
+  } finally { w.done(); }
+});
+
+test('V-17 AC-2: her open card that names no workstream takes those she names as she asks it again, and holds them from then on; where another card waits about one it stays as it is, and she is told', () => {
+  const w = hers();
+  try {
+    const first = w.cards.askAsLysica(about('Book the hall?'));
+    w.clock.t += MIN;
+    const other = w.cards.askAsLysica(about('Pay the deposit?', 8));
+    const again = w.cards.askAsLysica(about('Book the hall?', 5, 8));
+    assert.deepEqual([again.id, again.workstreams, again.differs, w.cards.get(first.id).workstreams], [first.id, undefined, ['workstreams'], undefined]);
+    assert.deepEqual(w.cards.askAsLysica(about('Book the hall?', 6, 5)), { ...first, workstreams: [5, 6], already: true, differs: [] });
+    assert.deepEqual([w.cards.get(first.id).workstreams, w.told().at(-1)?.workstreams], [[5, 6], [5, 6]], 'kept, and every open page is told');
+    assert.deepEqual(refused(() => w.cards.askAsLysica(about('Call it off?', 5, 8))), waits([first.id, '5'], [other.id, '8']));
+    const owners = w.cards.ask(about('Is it raining?'), 'human', her.id);
+    assert.deepEqual([w.cards.askAsLysica(about('Is it raining?', 9)).already, w.cards.get(owners.id).workstreams], [undefined, undefined], 'one the owner asked her is not hers to change');
+  } finally { w.done(); }
+});
+
 test('H-10 AC-2: before a rule is looked at, her request gets the last answer of the owner\'s to its very question, heard or not: a card nobody answered since hides none, and no other card counts', async () => {
   const w = hers();
   try {

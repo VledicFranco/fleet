@@ -46,7 +46,7 @@ async function hers<T>(name: string, args: Record<string, unknown>): Promise<T> 
 const asks = (worker: string) => hers<Record<string, unknown>>('fleet_card_ask', {
   what: `End the worker ${worker}?`, why: 'It has done nothing since yesterday.', recommend: 'end', undo: 'Start it again from its page.',
   options: [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'its memory' }],
-  act: { kind: 'session.stop', option: 'end', session: worker }, rule: { idleHours: 12, perDay: 5, days: 30 },
+  act: { kind: 'session.stop', option: 'end', session: worker }, rule: { idleHours: 12, perDay: 5, days: 30 }, workstreams: [],
 });
 const stateOf = async (name: string) => (await fleet.state()).sessions.find((s) => s.id === workers.get(name)!.id)?.state;
 /**

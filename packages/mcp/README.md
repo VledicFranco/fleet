@@ -20,7 +20,7 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
   vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two
   event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020); `registerCardTools(server, client)` registers
-  `fleet_card_ask`, which asks the owner by a decision card of Lysica's own and answers with its id and state alone and, for a question asked already, the names of what differs, on `POST /api/cards` (V-8), and
+  `fleet_card_ask`, which asks the owner by a decision card of Lysica's own and answers with its id and state alone and, for a question asked already, the names of what differs, on `POST /api/cards` (V-8), and takes no card without the workstreams it is about, or an empty list for none (V-17), and
   `fleet_card`, one decision card as the hub records it, its question and labels fenced (A-3), with the hub's word on whether it is hers (`forYou`), on
   `GET /api/cards/:id` (H-9); with `act` a card names what it asks leave for, and where a standing rule of the owner's covers that it is done and there is no card, and with `rule`
   she drafts one (H-10); `registerIdleTools(server, client)` registers `fleet_idle` (which workers stand still, what she may do there, and how the owner wants them managed) and `fleet_idle_leave` (ADR-038);

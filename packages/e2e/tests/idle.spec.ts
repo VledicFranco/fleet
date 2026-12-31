@@ -92,7 +92,7 @@ test('ADR-038: a worker that stops has Fleet tell Lysica within two minutes, onc
     await hers('fleet_card_ask', {
       what: 'End «oven»? Its last turn said that it is done, and nothing of it still runs.', why: 'It takes memory on a computer that has little left, and two others wait for room there.',
       options: [{ id: 'end', label: 'End it now, its work is in the branch', cost: 'its conversation stays' }, { id: 'stay', label: 'Leave it as it is', cost: 'its memory' }], recommend: 'end',
-      undo: 'Start it again from its page: it goes on where it was.', worker: { session: 'oven', step: 'end', option: 'end' },
+      undo: 'Start it again from its page: it goes on where it was.', worker: { session: 'oven', step: 'end', option: 'end' }, workstreams: [],
     });
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto(`${f.url}/#/`);

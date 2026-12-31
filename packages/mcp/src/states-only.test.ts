@@ -242,7 +242,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   fleet_workstream_open: { objective: 'o', done: 'd' }, fleet_workstream_add: { id: 3, kind: 'note', text: 'x' }, fleet_workstream_next: { id: 3, next: 'n' },
   fleet_workstream_close: { id: 3, lesson: 'l' }, fleet_workstream_reopen: { id: 3 },
   fleet_event_triage: { id: 3, outcome: 'noted' },
-  fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u' },
+  fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u', workstreams: [3] },
   fleet_connections: {},
   fleet_rules: {}, fleet_rule_take_back: { rule: 'c1' },
   fleet_idle_leave: { session: 's1', hours: 2, reason: 'still-running' },

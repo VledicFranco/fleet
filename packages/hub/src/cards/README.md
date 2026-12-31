@@ -43,6 +43,9 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 - **A card never changes.** The owner answers what they read; another question is another card.
 - **The first answer counts.** The same one again (a tap whose reply was lost) changes nothing; another is refused (409),
   since the asker may have acted already. So is any answer to a card that ended.
+- **One question at a time about one matter** (V-17, `waitingAbout`): a card may name the workstreams it is about, and while it waits no other about one of them is taken, from whoever asks: the refusal names every such card and
+  what it is about, so an asker mends it in one go, and comes before the one for want of a place, since a place would not help. It counts by the ids a card names, never by its words. Whether they are there and open the route says (`api/cards.ts`), and
+  only where they would be written. The ids say nothing of whose answer counts: a no to the very question holds a rule back whichever it is asked about (`answeredLast`).
 - **Silence is never a yes.** A card ends after a week, or at its `until` (thirty days at most); its asker is told that
   nobody answered.
 - **At most 5 open cards per asker, 20 in all.** The next is refused (429) and none is dropped: a card the owner never saw

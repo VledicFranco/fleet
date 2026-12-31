@@ -9,6 +9,9 @@ import { fakeServer, session, state, stubClient, type Calls } from './stub.testk
 const LIMIT = { idleHours: 24, perDay: 5, days: 30 };
 const card = { what: 'End it?', why: 'Idle for two days.', options: [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'memory' }], recommend: 'end', undo: 'Start it again.' };
 
+/** The same as she asks it: she says each time which workstreams it is about (V-17). */
+const asked = { ...card, workstreams: [] };
+
 /** The tools over a hub that answers `data`. */
 function tools(data: unknown) {
   const { tools: all, shapes, server } = fakeServer();
@@ -21,7 +24,7 @@ function tools(data: unknown) {
 
 test('H-10 AC-2: a card of hers names its act by the worker\'s id, and one done under a rule comes back as done, with no card', async () => {
   const t = tools({ done: true, rule: 'c0', session: 's1', used: 2, perDay: 5, words: 'PLANTED' });
-  assert.deepEqual(await t.call('fleet_card_ask', { ...card, act: { kind: 'session.stop', option: 'end', session: 'builder' }, rule: LIMIT }), { state: 'done', underRule: 'c0', session: 's1', used: 2, perDay: 5 });
+  assert.deepEqual(await t.call('fleet_card_ask', { ...asked, act: { kind: 'session.stop', option: 'end', session: 'builder' }, rule: LIMIT }), { state: 'done', underRule: 'c0', session: 's1', used: 2, perDay: 5 });
   assert.deepEqual(t.calls, [['POST', '/api/cards', { ...card, act: { kind: 'session.stop', option: 'end', session: 's1' }, rule: LIMIT }]]);
 });
 
@@ -29,7 +32,7 @@ test('H-10 AC-1 AC-4: she hears what became of the rule she drafted, and why one
   const open = { id: 'c1', state: 'open', until: 'u' };
   const act = { kind: 'message', option: 'end' };
   for (const [says, hears] of [[{ rule: 'offered' }, { rule: 'offered' }], [{ rule: 'refused' }, { rule: 'refused' }], [{ rule: 'standing', uncovered: 'used-up' }, { rule: 'standing', uncovered: 'used-up' }], [{ rule: 'not-allowed', uncovered: 'not-allowed' }, { rule: 'not-allowed', uncovered: 'not-allowed' }], [{ rule: 'PLANTED', uncovered: 'PLANTED' }, {}]]) {
-    assert.deepEqual(await tools({ ...open, ...says }).call('fleet_card_ask', { ...card, act }), { ...open, already: false, ...hears });
+    assert.deepEqual(await tools({ ...open, ...says }).call('fleet_card_ask', { ...asked, act }), { ...open, already: false, ...hears });
   }
   const { fleet_card_ask: asks, ...shape } = Object.fromEntries(tools({}).shapes);
   assert.match((asks as Record<string, z.ZodType>).rule.description ?? '', /Never ask them for a rule yourself, and never look for a worker to end because a rule would cover it$/);
@@ -38,7 +41,7 @@ test('H-10 AC-1 AC-4: she hears what became of the rule she drafted, and why one
 
 test('H-10 AC-5: the tool\'s own schema takes no rule without its whole limit, and no act Fleet does not know', () => {
   const ask = z.object(tools({}).shapes.get('fleet_card_ask')!);
-  const with_ = (more: object) => ask.safeParse({ ...card, ...more }).success;
+  const with_ = (more: object) => ask.safeParse({ ...asked, ...more }).success;
   assert.deepEqual([with_({ rule: LIMIT }), with_({ rule: { idleHours: 24, days: 30 } }), with_({ rule: {} }), with_({ act: { kind: 'session.start', option: 'end' } })], [true, false, false, false]);
 });
 

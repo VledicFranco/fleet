@@ -267,9 +267,10 @@ GET    /api/cards                       -> {cards: DecisionCard[]}  (every card 
                                             whether their asker heard; see «Decision cards»)
 GET    /api/cards/:id                   -> DecisionCard  (404 none; Lysica's `fleet_card`; to the supervisor's token with `forYou`: whether it
                                             is a card of hers, or was asked for the session that is Lysica now, by its id)
-POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} -> DecisionCard  (asks the owner; the owner's credential with
+POST   /api/cards {what, why, options, recommend, undo, until?, outside?, workstreams?, sessionId?} -> DecisionCard  (asks the owner; the owner's credential with
                                             `sessionId` for that worker or supervisor, which is told the answer (404 no such session, 400 a login
-                                            or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
+                                            or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; of `workstreams`, 404 one is not there, 409 one is closed, and 409 a card
+                                            about one waits already, each such card named with what it is about; 429
                                             five wait from that asker, or twenty in all; 503 on standby; audited `card.create`.
                                             The supervisor's token (Lysica's `fleet_card_ask`) makes a card of her own, and gets it with `already: true`
                                             where she asks that question already, and `differs`, the names of the fields that are not as in this request; 403 with a `sessionId`; 409 no session of hers runs.
@@ -1547,6 +1548,9 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **About a worker** (ADR-038): `worker {session, step, option}`, optional: which one, the step its asker would take there (`go-on`, `answer`, `handoff`, `end`, `leave`) and which option is the yes to it. The owner reads it on
   the card in Fleet's words («End it» is your yes to ending oven), on a line of its own above the undo line. On each card of hers the hub writes `guarded`: whether its `act` is one no rule may cover. Of Lysica's cards it has to be a worker that runs (404), and the same as her `act` says (400). Where she asks that card already neither is asked again (its worker may have ended since), but an `act` that ends another session than her `worker` names is refused all the same (400). While a card of hers waits no standing rule ends that worker, the hub asks the owner no question of its own about it (ADR-042) and, for a day,
   Lysica is not told that it stands still; from the answers Fleet learns how the owner wants it («Workers that stand still»). A card of hers whose `act` is `session.stop` and that names no `worker` is given it by the hub from that act (the step `end`, the act's session and option), for an option the card has, and her request is compared by it. Asked again for the same worker, with or without its act and also once that worker has ended, it is the card she asked; for another worker it differs in `worker`, and once answered it is a new card: a yes to ending one worker is none to ending another. A card of hers that names no worker stands as she asked it. A session that is no worker that runs is refused before a card is made («Standing rules»). A card that names a worker in its words alone is about none.
+- **About workstreams** (V-17): `workstreams`, optional: 1 to 20 ids of the open workstreams and to-dos it is about, kept once each and in order. **While a card about one waits for the owner, no other about it is taken**, whoever asks:
+  409, naming every such card and the workstreams both are about, before anything is said of how many cards wait. A card is about what it names here: one that names a matter in its words alone, or none at all, holds back nothing and is held back by none. That holds until the card is answered, over or taken back. One that is not there
+  (404) or closed (409) is refused, all of them at once, where the ids would be written: never where she asks a card again that has its own. The owner does not read the ids on the card. An act that a standing rule covers is done and not asked, so nothing holds it back.
 - **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
   answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
   (403). The hub itself (`by: system`), for a session whose work a restart of its computer cut («Work a restart cut»), 10 at once at most; it takes such a card back
@@ -1559,7 +1563,8 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
     (`. ? ! …`) and how an accented letter is encoded (NFC) aside, those very characters, letter case included (branch names and paths have it).
     - Open, she gets that card (`already: true`) and nothing is written. It stands as first asked, and so does the answer to it: `differs` names
       (never quotes) what the owner reads there that is not as in this request, of `why`, `options` (id, label, cost; not their order),
-      `recommend`, `undo` and `outside`, and of `worker` where this request names one, in `worker` or by its `act`: what it does not say of the worker is no difference (ADR-042). `until` is not compared: it says nothing of what a yes is to.
+      `recommend`, `undo` and `outside`, and of `worker` where this request names one, in `worker` or by its `act`: what it does not say of the worker is no difference (ADR-042); and of `workstreams` where both name some, and not the same. `until` is not compared: it says nothing of what a yes is to.
+      One thing is written then (V-17): an open card of hers that names no workstream takes those of this request, unless another card waits about one of them, which `differs` says with `workstreams`.
     - Answered, and she has not heard it: she gets it only when nothing differs; otherwise it is a new card, as a yes is only to what the owner was
       shown. An answer given up on (`lost`) is given back so too, for a week after it was given, and only once: that tells the session that is hers now (`asker.sessionId`, `told`, `card.told` with `asked: true`).
   - **It outlives her session:** it is never taken back because her session ended. Once her keeper replaced that session, or it ended or is gone and
@@ -1595,7 +1600,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Seen:** every open page gets them first in its tray (`cards`, «Browser WebSocket»), each option with its cost, the recommended one
   said so, and the undo line; a session waits on the map while its card is open («Asks you: …»), and says why an answer has not
   reached it. Lysica's digest lists those that wait by `card:<id>` («Her working memory»), and an outside event is `carded` to one by it.
-- **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told` (`asked: true` when she got an answer given up on by asking the same again), `audit.card.lost`; the
+- **Logged:** `audit.card.create` (with the ids of its `workstreams`), `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told` (`asked: true` when she got an answer given up on by asking the same again), `audit.card.lost`; the
   events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
   These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
 

@@ -49,13 +49,14 @@ const READ: Record<CardReadField, (c: NewDecisionCard) => unknown> = {
   undo: (c) => c.undo,
   outside: (c) => (c.outside ?? []).map((w) => [w.from, w.text]),
   worker: (c) => (c.worker ? [c.worker.session, c.worker.step, c.worker.option] : null),
+  workstreams: (c) => c.workstreams ?? null, // in order, once each (`cleaned`)
 };
 /**
  * In what the card `kept` differs from what she asks now. What a request does not say of the worker is no difference: the hub writes it on a card that asks leave to end one
- * (ADR-042), and what she leaves out takes nothing from what the owner read.
+ * (ADR-042), and what she leaves out takes nothing from what the owner read. Nor is it one where either names no workstream (V-17): the owner does not read those, so only two that name others tell two matters apart.
  */
 const differing = (kept: NewDecisionCard, asked: NewDecisionCard): CardReadField[] =>
-  CARD_READ_FIELDS.filter((f) => !(f === 'worker' && !asked.worker) && JSON.stringify(READ[f](kept)).normalize('NFC') !== JSON.stringify(READ[f](asked)).normalize('NFC'));
+  CARD_READ_FIELDS.filter((f) => !(f === 'worker' && !asked.worker) && !(f === 'workstreams' && !(kept.workstreams && asked.workstreams)) && JSON.stringify(READ[f](kept)).normalize('NFC') !== JSON.stringify(READ[f](asked)).normalize('NFC'));
 
 /** Whether the owner answered it and she does not know: its note is on its way, or was given up on, and not so long ago that the answer is stale. */
 const unheard = (c: DecisionCard, now: number): boolean =>
@@ -77,13 +78,19 @@ export function askedAlready(cards: readonly DecisionCard[], asked: NewDecisionC
 export const answeredLast = (cards: readonly DecisionCard[], asked: NewDecisionCard): DecisionCard | undefined =>
   cards.filter((c) => c.state === 'answered' && asksThis(c, asked)).at(-1);
 
-/** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
+/** Every card of `open` that waits about a workstream this one names too (V-17), and which: all of them, so an asker mends it in one go. */
+export function waitingAbout(open: readonly DecisionCard[], asked: Pick<NewDecisionCard, 'workstreams'>): Array<{ card: string; workstreams: number[] }> {
+  return open.map((c) => ({ card: c.id, workstreams: (c.workstreams ?? []).filter((id) => asked.workstreams?.includes(id)) })).filter((c) => c.workstreams.length > 0);
+}
+
+/** Every text on one line and without what prints as nothing; somebody else's words keep their lines. The workstreams once each, in order. */
 function cleaned(c: NewDecisionCard): NewDecisionCard {
   const lines = (s: string) => s.split('\n').map(oneLine).join('\n').replace(/\n{3,}/g, '\n\n');
   return {
     ...c, what: oneLine(c.what), why: oneLine(c.why), undo: oneLine(c.undo),
     options: c.options.map((o) => ({ ...o, label: oneLine(o.label), cost: oneLine(o.cost) })),
     ...(c.outside ? { outside: c.outside.map((w) => ({ from: oneLine(w.from), text: lines(w.text) })) } : {}),
+    ...(c.workstreams ? { workstreams: [...new Set(c.workstreams)].sort((a, b) => a - b) } : {}),
   };
 }
 

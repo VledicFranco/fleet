@@ -66,22 +66,22 @@ test('V-13 AC-1 AC-5, A-13 AC-3: a workstream that waits for a day that has come
     const both = await call('fleet_events');
     for (const [event, todo] of [[2, papers], [3, insurance]]) expect(both).toContain(`{"id":${event},"kind":"workstream.due","summary":"Workstream ${todo} waited for ${today}, and that day has come"}`);
     const until = new Date(Date.now() + 28 * 86_400_000).toISOString();
-    const ask = async (what: string) => JSON.parse(await call('fleet_card_ask', {
-      what, why: 'You asked to be reminded of it today.', recommend: 'tomorrow', undo: 'Tell me, and it is open again.', until,
+    const ask = async (what: string, todo: number) => JSON.parse(await call('fleet_card_ask', {
+      what, workstreams: [todo], why: 'You asked to be reminded of it today.', recommend: 'tomorrow', undo: 'Tell me, and it is open again.', until,
       options: [['done', 'It is done'], ['tomorrow', 'Remind me tomorrow'], ['drop', 'Drop it']].map(([id, label]) => ({ id, label, cost: 'nothing' })),
     })) as { id: string; until: string };
     await login(page, f);
     const shown = (what: string) => page.getByTestId('chat-pane').getByTestId('decision-card').filter({ hasText: what });
 
     // One the owner tells her is done: she closes it, and nobody has to tap its card away.
-    const { id: told } = await ask('Is the insurance card there?');
+    const { id: told } = await ask('Is the insurance card there?', insurance);
     await call('fleet_event_triage', { id: 3, outcome: 'carded', ref: `card:${told}` });
     await expect(shown('Is the insurance card there?')).toHaveCount(1);
     await call('fleet_workstream_close', { id: insurance, lesson: 'The owner said that it is there.' });
     await expect(shown('Is the insurance card there?')).toHaveCount(0);
     expect(await call('fleet_card', { id: told })).toContain('"state": "withdrawn"');
 
-    const { id: card, until: ends } = await ask('Are the car papers renewed?');
+    const { id: card, until: ends } = await ask('Are the car papers renewed?', papers);
     expect(ends, 'it stands four weeks, for an owner who is away').toBe(until);
     await call('fleet_event_triage', { id: 2, outcome: 'carded', ref: `card:${card}` });
     expect(await call('fleet_events'), 'it waits no more').not.toContain(`Workstream ${papers} `);

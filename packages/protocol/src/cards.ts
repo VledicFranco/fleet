@@ -9,7 +9,7 @@ import type { RuleWhy } from './rulelog.ts';
 import type { DraftSaid } from './rules.ts';
 
 /** How much a card may say, in characters: it is read on a phone, in seconds. */
-export const CARD_LIMITS = { what: 200, why: 400, undo: 200, label: 40, cost: 120, from: 80, outside: 2000, outsideParts: 3, options: 4 } as const;
+export const CARD_LIMITS = { what: 200, why: 400, undo: 200, label: 40, cost: 120, from: 80, outside: 2000, outsideParts: 3, options: 4, workstreams: 20 } as const;
 
 const text = (name: string, max: number) => z
   .string({ required_error: `${name} is missing`, invalid_type_error: `${name} must be text` })
@@ -31,6 +31,10 @@ export type OutsideWords = z.infer<typeof OutsideWords>;
 /** The worker a card of Lysica's is about (ADR-038), and the step she would take there: `option` is the owner's yes to it. While it waits she is not told of that worker again. */
 const CardWorker = z.object({ session: text('"worker.session" (the id of the worker)', 100), step: z.enum(WORKER_STEPS), option: text('"worker.option" (the id of the option that is the yes to it)', 32) }).strict();
 
+/** The open workstreams and to-dos a card is about, by id (V-17): while it waits, no other card about one of them is asked. None: it is about none, and holds back nothing. */
+const ABOUT = `"workstreams" lists 1 to ${CARD_LIMITS.workstreams} of them, each by its number: leave it out when the card is about none`;
+const CardWorkstreams = z.array(z.number({ invalid_type_error: ABOUT }).int(ABOUT).min(1, ABOUT), { invalid_type_error: ABOUT }).min(1, ABOUT).max(CARD_LIMITS.workstreams, ABOUT);
+
 /**
  * A card as it is asked for. Every text but `outside` is the asker's own. A field that is not known is refused, never
  * dropped: `money` misspelt would be a money card nobody knows of.
@@ -49,6 +53,7 @@ export const NewDecisionCard = z.object({
   /** The last moment an answer is of use. Without it the hub sets one. */
   until: z.string().datetime({ offset: true, message: '"until" must be a time such as 2027-01-31T18:00:00Z' }).optional(),
   worker: CardWorker.optional(),
+  workstreams: CardWorkstreams.optional(),
   /** It moves money. Refused until the owner's own device can prove the tap (H-11). */
   money: z.boolean().optional(),
 }).strict().superRefine((c, ctx) => {
@@ -87,6 +92,7 @@ export const DecisionCard = z.object({
   undo: z.string(),
   outside: z.array(OutsideWords).optional(),
   worker: z.object({ session: z.string(), step: z.enum(WORKER_STEPS), option: z.string() }).optional().catch(undefined),
+  workstreams: CardWorkstreams.optional().catch(undefined),
   /** On a card of Lysica's: whether it asks leave for an act no rule may cover (`PROTECTED_KINDS`, by her word): then no yes to it counts towards how the owner wants workers managed. Absent: a release that did not look made it, and none does either. */
   guarded: z.boolean().optional().catch(undefined),
   asker: CardAsker,
@@ -104,8 +110,11 @@ export const DecisionCard = z.object({
 });
 export type DecisionCard = z.infer<typeof DecisionCard>;
 
-/** What the owner reads on a card besides its question, and answers by: where one differs, a yes to one card is no yes to the other (V-8). `until` is not of it: when an answer ends says nothing of what it is to. */
-export const CARD_READ_FIELDS = ['why', 'options', 'recommend', 'undo', 'outside', 'worker'] as const;
+/**
+ * What the owner reads on a card besides its question, and answers by, and which workstreams it is about: where one differs, a yes to one card is no yes to the other (V-8). `until` is not of it: when an answer
+ * ends says nothing of what it is to.
+ */
+export const CARD_READ_FIELDS = ['why', 'options', 'recommend', 'undo', 'outside', 'worker', 'workstreams'] as const;
 export type CardReadField = (typeof CARD_READ_FIELDS)[number];
 
 /**
