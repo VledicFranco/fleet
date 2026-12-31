@@ -1,10 +1,10 @@
 // The workstream routes (A-21) on a real hub and server: whose words an entry holds comes from the credential, every write
 // is audited without its words, outside words stay out of the list, a close can be undone, and a restart or a release
-// loses nothing, the end of a linked task included.
+// loses nothing, the end of a linked task included. A domain is an id of the owner's file, which Lysica may set (H-13).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { FleetEvent, Workstream, WorkstreamEntry } from '@fleet/protocol';
+import { DomainsFile, type FleetEvent, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { FINAL } from '../rules/index.ts';
 import { Features } from './feature.ts';
@@ -26,6 +26,8 @@ const listed = (w: World) => until('the computer to be listed', () => w.hub.sess
 /** The abilities of `w`'s hub, started as main.ts starts them: the tasks hear a worker stop, the workstreams a task end. */
 const started = (w: World): Features => { const f = new Features(hubFeatures(w.hub, { tasks: w.tasks })); f.start(); return f; };
 const audits = (w: World): FleetEvent[] => w.db.auditEvents().filter((e) => e.kind.startsWith('audit.workstream.')).reverse();
+/** The owner's file: two of their lives. */
+const lives = { file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery' }, { id: 'home', name: 'Home' }] }) };
 
 test('A-21 AC-1: a workstream with its plan and timeline is the same after a redeploy, and is closed with what was learned', async () => {
   const w = await world();
@@ -172,6 +174,63 @@ test('what Lysica closed the owner can take up again, with its timeline, its les
       ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next'] }],
     ]);
   } finally { await w.done(); }
+});
+
+test('H-13 AC-1, a workstream\'s domain: it is the id of one of the owner\'s domains, given as it is opened or later, by the owner or by Lysica; null and default are none; a name or any other word is refused by the ids there are', async () => {
+  const w = await world(undefined, null, undefined, { domains: lives });
+  try {
+    const says = async (r: Promise<Answer>) => { const { status, body } = await r; return status === 200 ? body.domain ?? null : [status, body.error]; };
+    const unknown = [400, 'there is no such domain in the domains file: it has bakery, home'];
+    const move = { objective: 'Move house', done: 'the keys are handed over' };
+    assert.equal(await says(call(w, 'lysica', '', { ...move, domain: 'home' })), 'home');
+    for (const domain of [null, '', 'default', undefined]) assert.equal(await says(call(w, 'lysica', '', { ...move, domain })), null, String(domain));
+    for (const domain of ['The bakery', 'Home', 'shop', 7, ['home']]) {
+      assert.deepEqual(await says(call(w, 'lysica', '', { ...move, domain })), unknown, String(domain));
+      assert.deepEqual(await says(call(w, 'lysica', '/1', { domain })), unknown, String(domain));
+    }
+    assert.equal((await call(w, 'owner', '')).body.total, 5, 'a refused one leaves nothing');
+    assert.equal(await says(call(w, 'lysica', '/1', { domain: 'bakery' })), 'bakery');
+    assert.equal(await says(call(w, 'owner', '/1', { next: 'Choose a mover' })), 'bakery', 'what does not name it leaves it');
+    for (const none of [null, '', 'default']) {
+      assert.equal(await says(call(w, 'owner', '/1', { domain: 'home' })), 'home');
+      assert.equal(await says(call(w, 'lysica', '/1', { domain: none })), null, String(none));
+    }
+    assert.deepEqual([(await call(w, 'lysica', '/9', { domain: 'home' })).status, (await call(w, 'lysica', '/1', { domain: 'home', outside: true })).status], [404, 400]);
+    assert.equal((await call(w, 'owner', '/1')).body.workstream.domain, undefined, 'and a refused one changed nothing');
+  } finally { await w.done(); }
+});
+
+test('H-13 AC-2, a workstream\'s domain: the page hears of each change at once, by its audit, which says that the domain changed and not to what', async () => {
+  const w = await world(undefined, null, undefined, { domains: lives });
+  try {
+    await call(w, 'owner', '', { objective: 'Move house', done: 'the keys are handed over' });
+    const heard: FleetEvent[] = [];
+    w.hub.bus.on('event', (e: FleetEvent) => { if (e.kind.startsWith('audit.workstream.')) heard.push(e); });
+    await call(w, 'lysica', '/1', { domain: 'home' });
+    await call(w, 'lysica', '/1', { domain: 'shop' });
+    await call(w, 'owner', '/1', { domain: null, next: 'Choose a mover' });
+    assert.deepEqual(heard.map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.update', 'supervisor', { workstream: 1, parent: null, changed: ['domain'] }],
+      ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next', 'domain'] }],
+    ]);
+  } finally { await w.done(); }
+});
+
+test('H-13: without a domains file a workstream is opened with a label, and no other can be written over it; once there is a file, the label stays until an id takes its place', async () => {
+  const w = await world();
+  try {
+    await call(w, 'owner', '', { objective: 'Bake for the fair', done: 'the stall is empty', domain: 'The shop' });
+    assert.equal((await call(w, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over', domain: 'default' })).body.domain, undefined, 'none is none without a file too');
+    assert.match((await call(w, 'lysica', '/1', { domain: 'Pay me today' })).body.error ?? '', /no such domain .*: it has none/);
+    assert.equal((await call(w, 'lysica', '/1', { domain: 'The shop', next: 'Buy flour' })).body.domain, 'The shop', 'a record sent back whole is taken');
+  } finally { await w.done(true); }
+  const r = await world(w.dir, null, undefined, { domains: lives });
+  try {
+    assert.equal((await call(r, 'owner', '')).body.workstreams.find((x) => x.id === 1)?.domain, 'The shop');
+    assert.equal((await call(r, 'lysica', '/1', { domain: 'The shop' })).status, 200);
+    assert.equal((await call(r, 'lysica', '/1', { domain: 'bakery' })).body.domain, 'bakery');
+    assert.equal((await call(r, 'lysica', '/1', { domain: 'The shop' })).status, 400, 'and does not come back');
+  } finally { await r.done(); }
 });
 
 test('a ?limit= holds both lists, and what does not exist or is no id says so', async () => {

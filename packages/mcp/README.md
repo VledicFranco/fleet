@@ -15,7 +15,7 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `registerObserveTools(server, client)` registers `fleet_counts`, what failed, was refused and which tools she used, by day, on `GET /api/observe` (O-4), and `fleet_health`, how the owner's computers are and held up, on `GET /api/observe/health` (O-19);
   `registerTaskTools(server, client)` registers the five task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
   `fleet_task_brief`, `fleet_task_cancel`; RFC 002 A-4): only `fleet_task_brief` answers with the words a task was filed with. `registerWorkstreamTools(server, client)` registers the seven workstream tools (`fleet_workstreams`,
-  `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`, `fleet_workstream_reopen`) on `/api/workstreams*` (A-21).
+  `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`, `fleet_workstream_reopen`) on `/api/workstreams*` (A-21); `fleet_workstream_open` and `fleet_workstream_next` give one of the owner's domains by its id (H-13).
   `registerMemoryTools(server, client)` registers the four memory tools (`memory_search`, `memory_facts`,
   `memory_remember`, `memory_forget`) on `/api/memory/*` (RFC 002 §3); `registerVaultTools(server, client)` registers the two
   vault tools (`vault_list`, `vault_read`) on `/api/vault/agent*` (ADR-010); `registerEventTools(server, client)` registers the two

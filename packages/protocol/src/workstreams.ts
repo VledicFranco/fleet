@@ -45,12 +45,16 @@ export const Workstream = z.object({
   objective: z.string(),
   /** When it is finished, in words. */
   done: z.string(),
-  /** A label in whoever's words opened it, and nothing more: it is not checked against the owner's domains (domains.ts), and opens and closes nothing. */
+  /**
+   * The id of one of the owner's domains (domains.ts), or a label: from a hub without a domains file, or from before the hub
+   * checked it. Lysica may set it, so it groups and shows, and opens and closes nothing: no permission, secret or folder may
+   * ever be decided by it.
+   */
   domain: z.string().optional(),
   /** The workstream it is part of. */
   parent: z.number().optional(),
   by: WorkstreamSource,
-  /** Of the objective, `done` and the domain, when Lysica opened it. */
+  /** Of the objective, `done` and a domain that is a label, when Lysica opened it. */
   integrity: WrittenWith.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

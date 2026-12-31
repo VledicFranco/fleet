@@ -80,6 +80,17 @@ test('the mark of outside words is never lost on the way: every tool that takes 
   }
 });
 
+test('H-13: she gives a workstream one of the owner\'s domains by its id, as she opens it or later, and takes it away with null', async () => {
+  const t = tools(() => record);
+  // As the MCP server reads a call: what a tool's shape does not name is dropped before the tool runs.
+  const run = (name: string, args: Record<string, unknown>) => t.run(name, z.object(t.shapes.get(name)!).parse(args));
+  await run('fleet_workstream_open', { objective: 'o', done: 'd', domain: 'home' });
+  await run('fleet_workstream_next', { id: 4, domain: 'bakery' });
+  await run('fleet_workstream_next', { id: 4, domain: null });
+  assert.deepEqual(t.calls.map((c) => c[2]), [{ objective: 'o', done: 'd', domain: 'home' }, { domain: 'bakery' }, { domain: null }]);
+  for (const name of ['fleet_workstream_open', 'fleet_workstream_next']) assert.match((t.shapes.get(name)!.domain as z.ZodType).description ?? '', /^the id of one of the owner's domains \(fleet_status lists them\)/, name);
+});
+
 test('the list gives each with its next step, what it waits for and whose words they are, and nothing a newer hub adds unseen', async () => {
   const t = tools(() => ({ workstreams: [{ ...record, mail: 'PLANTED' }, { ...record, id: 5, next: undefined, waits: undefined, last: undefined }], total: 9 }));
   const out = await t.run('fleet_workstreams') as { workstreams: Array<Record<string, unknown>>; total: number };

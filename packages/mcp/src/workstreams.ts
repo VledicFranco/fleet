@@ -16,6 +16,7 @@ const CAME_BACK = 'One that came back to you, by an event workstream.due (the da
 /** The last thing that happened, as the list shows it: `fleet_workstream` has it whole. */
 const LAST_MAX = 200;
 const id = z.number().int().min(1);
+const DOMAIN = 'the id of one of the owner\'s domains (fleet_status lists them)';
 const OWN_WORDS = 'Say it in your own words or the owner\'s: the words of a worker, a page or another person go in fleet_workstream_add with `outside`, never here.';
 /** Passed on so the hub can refuse it: a parameter this server did not know would be dropped, and the mark with it. */
 const outside = z.boolean().optional().describe('leave it out: words that need this mark are refused here and go in fleet_workstream_add');
@@ -45,7 +46,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
   tool('fleet_workstream_open', 'Open a workstream: something the owner wants seen through to its end. Give the objective and when it is finished. ' + OWN_WORDS + ' Never a secret. Answers with its id.', {
     objective: z.string().describe('what it is for (at most 300 characters)'),
     done: z.string().describe('when it is finished: something that can be seen to be true'),
-    domain: z.string().optional().describe('the part of the owner\'s life it belongs to; only a label'),
+    domain: z.string().optional().describe(`${DOMAIN}; where it lists none, a label`),
     parent: id.optional().describe('the open workstream it is part of'),
     outside,
   }, async (a) => state((await c.call<Workstream>('POST', '/api/workstreams', a)).data));
@@ -61,11 +62,12 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD') }).nullable().optional(),
     parent: id.nullable().optional(),
+    domain: z.string().nullable().optional().describe(DOMAIN),
     outside,
   }, async ({ id: ws, ...change }) => state((await c.call<Workstream>('POST', `/api/workstreams/${ws}`, change)).data));
 

@@ -1,7 +1,9 @@
 // Workstreams (A-21): an objective Lysica opens through her tools, its timeline and its plan, the same after the hub
 // restarts; Fleet writes the end of a linked task on it; it is closed with what was learned, stays readable
-// and can be taken up again. Somebody else's words are refused anywhere but on the timeline.
+// and can be taken up again. Somebody else's words are refused anywhere but on the timeline. Once the owner has domains, she
+// puts it in one by its id (H-13).
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -11,7 +13,7 @@ let fleet: Fleet;
 let mcp: Client;
 
 interface Entry { kind: string; source: string; text: string; at: string; outside?: boolean; task?: number }
-interface Shown { id: number; status: string; objective: string; next?: { step: string }; waits?: { kind: string; what: string }; last?: Entry; closed?: { lesson: string }; entries: Entry[]; total: number }
+interface Shown { id: number; status: string; objective: string; domain?: string; next?: { step: string }; waits?: { kind: string; what: string }; last?: Entry; closed?: { lesson: string }; entries: Entry[]; total: number }
 
 async function call<T = Shown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = (await mcp.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
@@ -78,4 +80,20 @@ test('Fleet writes the end of a linked task on the timeline', async () => {
   const { entries } = await call('fleet_workstream', { id });
   expect(entries.map((e) => [e.kind, e.source, e.task])).toEqual([['task_started', 'lysica', task.id], ['task_finished', 'fleet', task.id]]);
   expect(entries[1].text).toContain('canceled');
+});
+
+test('H-13 AC-1, a workstream\'s domain: once the owner has domains, Lysica puts it in one by the id fleet_status lists, in place of the label it had', async () => {
+  const { id } = await call('fleet_workstream_open', { objective: 'Bake for the fair', done: 'the stall is empty', domain: 'The shop' });
+  const domain = async () => (await call('fleet_workstream', { id })).domain;
+  const listed = async () => (await call<{ domains?: Array<{ id: string; name: string }> }>('fleet_status')).domains;
+  expect([await domain(), await listed()], 'without a file').toEqual(['The shop', undefined]);
+  fs.writeFileSync(path.join(fleet.dir, 'hub', 'domains.json'), JSON.stringify({ domains: [{ id: 'bakery', name: 'The bakery' }, { id: 'home', name: 'Home' }] }));
+  await fleet.stopHub();
+  await fleet.startHub();
+  expect(await domain(), 'a label from before stays').toBe('The shop');
+  await expect(call('fleet_workstream_next', { id, domain: 'The bakery' }), 'by its name').rejects.toThrow(/400.*it has bakery, home/);
+  await call('fleet_workstream_next', { id, domain: (await listed())![0].id });
+  expect(await domain()).toBe('bakery');
+  await call('fleet_workstream_next', { id, domain: null });
+  expect(await domain()).toBeUndefined();
 });

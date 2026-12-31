@@ -103,15 +103,16 @@ export class Workstreams {
   }
 
   /**
-   * Changes the plan or the parent. A new next step replaces what it waited for too (nothing, unless given with it);
-   * `null` clears. The timeline keeps every plan.
+   * Changes the plan, the parent or the domain. A new next step replaces what it waited for too (nothing, unless given with
+   * it); `null` clears. The timeline keeps every plan. Whether a domain is one of the owner's is the route's to say.
    */
   update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
-    const { next, waits, parent } = input;
-    if (next === undefined && waits === undefined && parent === undefined) throw new HttpError(400, 'give next, waits or parent');
+    const { next, waits, parent, domain } = input;
+    if ([next, waits, parent, domain].every((v) => v === undefined)) throw new HttpError(400, 'give next, waits, parent or domain');
     const said = { by: sourceOf(actor), at: this.iso(), ...(integrity ? { integrity } : {}) };
+    if (domain !== undefined) w.domain = domain === null ? undefined : textOf(domain, 'domain', MAX.domain);
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
     if (next !== undefined || waits !== undefined) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
     if (parent !== undefined) {

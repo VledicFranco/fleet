@@ -119,7 +119,7 @@ test('the record holds nobody else\'s words: the mark is refused there, never dr
 
 test('A-21 AC-3: the next step and what it waits for: a person, a document or a real day; a new step replaces both, and the timeline keeps each', () => on((ws) => {
   ws.open(trip, 'human');
-  refuses(() => ws.update(1, {}, 'human'), 400, /next, waits or parent/);
+  refuses(() => ws.update(1, {}, 'human'), 400, /next, waits, parent or domain/);
   refuses(() => ws.update(1, { waits: { kind: 'mood', what: 'x' } }, 'human'), 400, /person, date, document/);
   for (const what of ['next week', '2027-02-30', '2027-1-3']) refuses(() => ws.update(1, { waits: { kind: 'date', what } }, 'human'), 400, /YYYY-MM-DD/);
   let w = ws.update(1, { next: 'Choose the dates', waits: { kind: 'person', what: 'the travel agent' } }, 'human');
@@ -139,6 +139,18 @@ test('A-21 AC-3: the next step and what it waits for: a person, a document or a 
     ['plan', 'lysica', 'No next step'],
   ]);
   assert.equal(ws.get(1).last, undefined, 'a plan is not something that happened');
+}));
+
+test('H-13: a new domain is written on the record as a new parent is, with no entry; with a new step it goes in the same write; null clears it', () => on((ws) => {
+  const { updatedAt } = ws.open({ ...trip, domain: 'home' }, 'supervisor', 'principal');
+  const moved = ws.update(1, { domain: 'bak\u200bery' }, 'supervisor', 'untrusted');
+  assert.deepEqual([moved.domain, moved.integrity, moved.updatedAt > updatedAt, ws.timeline(1).total], ['bakery', 'principal', true, 0], 'it counts as written, and the objective is as trusted as it was');
+  const both = ws.update(1, { domain: null, next: 'Pack' }, 'human');
+  assert.deepEqual([both.domain, both.next?.step, ws.get(1).domain, ws.timeline(1).entries.map((e) => e.text)], [undefined, 'Pack', undefined, ['Next: Pack']]);
+  refuses(() => ws.update(1, { domain: 'x'.repeat(WORKSTREAM_LIMITS.domain + 1) }, 'human'), 400, /domain is longer than 40/);
+  refuses(() => ws.update(1, { domain: ' ' }, 'human'), 400, /domain is required/);
+  ws.close(1, { lesson: 'We stayed at home after all.' }, 'human');
+  refuses(() => ws.update(1, { domain: 'home' }, 'human'), 409, /workstream 1 is closed/);
 }));
 
 test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and the list\'s last one is never outside words', () => on((ws, db) => {

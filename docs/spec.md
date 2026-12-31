@@ -291,9 +291,9 @@ POST   /api/idle/offers/:id {count: boolean, text, instead?} (human only) -> Wor
 GET    /api/rules                       -> Rules {rules: StandingRule[], offers: RuleOffer[]}  (Lysica's `fleet_rules`, without the words)
 POST   /api/rules/:id/take-back {mark?} -> {rule, takenBack: true, underWay}  (mark, the owner's alone: «An answer sent twice»; owner or supervisor; again it changes nothing; 404 no such rule; audited `rule.take-back`)
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
-POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
+POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (domain: the id of one of the owner's; null, an empty one or `default` for none; 400 for another; without a domains file any label; 404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
-POST   /api/workstreams/:id {next?, waits?, parent?} -> Workstream  (null clears; a new next replaces waits too; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
+POST   /api/workstreams/:id {next?, waits?, parent?, domain?} -> Workstream  (null clears; a new next replaces waits too; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
 POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
 POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
 POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
@@ -1101,8 +1101,12 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   `{step, by, at, integrity?}` (≤ 300), `waits` `{kind: person|date|document, what, by, at, integrity?}` (≤ 200; a date is a day, `YYYY-MM-DD`),
   `integrity` (how far Lysica could be trusted when she wrote the objective, and the step or the wait; absent for the owner's),
   `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at, integrity?}`. Characters that print as
-  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is only a label,** in the
-  words of whoever opened it: it is not checked against the owner's domains («Domains»), and opens and closes nothing.
+  nothing are dropped and secret-shaped text is refused (400), as for memory's facts. **`domain` is the id of one of the
+  owner's domains** («Domains»), held to the file by the rule of their accounts («Connections»): null, an empty one and
+  `default` are none, and any other word, a domain's name too, is refused (400) with the ids there are. The owner and Lysica set it, as it is opened or later.
+  Without a file it is a label in the words of whoever opened it, and no other is written over it later. A label from then, or an id the file has dropped, stays
+  until an id or null takes its place. It groups and shows, and **opens and closes nothing:** no permission, secret or folder is ever decided by it, for Lysica
+  may change it also after she has read outside text.
 - **The timeline only grows.** An entry is `{at, kind, source, text, outside?, integrity?, task?}` (text ≤ 1,000; `integrity` on Lysica's, as above), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
   of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
@@ -1124,7 +1128,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   workstream's number and a day, in the summary and in the payload `{workstream, day}`, never anything written on it. Nothing is written on the workstream for it.
   - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too, one that is 80 days ago or more does not.
   - `workstream.quiet`: nothing was written on an open one in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
-    3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan or parent and the end of a linked task all count as written.
+    3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan, parent or domain and the end of a linked task all count as written.
   - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
     their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said with what it was looked at (`POST /api/measure`; a hub without plugins has it too), else UTC.
   - **Within a minute:** the hub looks every 30 s, and as it starts to serve, so a day that began while no hub ran is brought then. One closed, or set to wait
@@ -1137,7 +1141,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
-  `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
+  `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_open` and `fleet_workstream_next` take the domain by its id, which `fleet_status` lists. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
   with one that came back. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
