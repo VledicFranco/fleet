@@ -99,6 +99,9 @@ test('where nothing takes a word it is no shortcut either: her stickers, her stu
   await expect(page.getByTestId('lys-paint-input')).toBeDisabled();
   await page.keyboard.type(words);
   await stays(page, '#/lysica');
+  await page.clock.setFixedTime(Date.now() + 12_000);
+  await page.keyboard.type(words); // however long it takes
+  await stays(page, '#/lysica');
   paint();
   await expect(page.getByTestId('lys-paint-input')).toBeEnabled();
   await page.keyboard.type(words);
@@ -229,13 +232,13 @@ test('her line went because she asks: letters go nowhere for ten seconds from th
   };
   const back = async () => { await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 }); await expect(line(page)).toBeVisible(); await settled(); };
   const start = Date.now();
-  await asked(start, [13_000, 21_000], 22_500); // one that comes alone begins nothing anew
+  await asked(start, [13_000, 21_000], 24_000); // one that comes alone begins nothing anew
   await page.keyboard.press('n');
   await expect(dialog, 'while she still asks').toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await back();
-  await asked(start + 60_000, [13_000, 20_500, 21_500, 31_000], 32_000); // two within two seconds are a sentence
+  await asked(start + 60_000, [13_000, 21_000, 22_500, 31_000], 34_000); // two within two seconds are a sentence, also where the time ends between them
   await page.keyboard.press('x'); // a letter that opens nothing, so that nothing else takes the focus
   await back();
   await page.keyboard.press('n');

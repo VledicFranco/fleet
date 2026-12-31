@@ -199,6 +199,8 @@ test('in a form of several fields a press on anything leads the words to the one
 });
 
 test('a press on the tab of her conversation leads the words to her line, which may be drawn only since then; where there is none a letter is a shortcut, and after a press elsewhere', async () => {
+  newPage();
+  await sleeps(60_000);
   const body = new El('BODY'), pane = new El('DIV', body), tab = new El('BUTTON', pane, 'data-testid="lys-tab-chat"'), line = new El('TEXTAREA', pane), { page, press, ends } = follows(body);
   let drawn: El | null = null;
   put('getComputedStyle', () => ({ visibility: 'visible' }));
@@ -214,6 +216,14 @@ test('a press on the tab of her conversation leads the words to her line, which 
     await press(pane);
     await press(tab, focus);
     assert.equal(leftIn(), line, 'there already');
+    line.disabled = true;
+    await press(tab, focus);
+    assert.equal(leftIn(), null, 'off, with a draft in it');
+    await sleeps(5000);
+    changed();
+    await sleeps(5001);
+    assert.equal(leftIn(), undefined, '10 s after the press, whatever else changes on the page');
+    line.disabled = false; changed();
     await press(pane);
     assert.equal(leftIn(), undefined);
   }
@@ -226,6 +236,7 @@ const ACTS = ['a letter', 'Send by mouse', 'Send by key', 'a press beside', 'a p
 /**
  * The rule, case by case: where words were written, how that field went, and what its owner did last before it went; f: the field, n: nowhere, p: the page, -: cannot be. By the columns of `ACTS`.
  * Nowhere is for 10 s, from the last thing done there, or from when the field went where it held words or stays on the page: so the last column is of who thought a sentence over for longer than that.
+ * Under a field that only works (off, and its place still says that it is written in) it is for as long as that takes.
  */
 const TABLE: ReadonlyArray<readonly [where: keyof typeof WHERE, how: keyof typeof HOW, goes: string]> = [
   // Nothing went: the words go on where they were.
@@ -283,7 +294,7 @@ const HOW = {
 let again: El | null = null;
 const plain = { ctrlKey: false, metaKey: false, altKey: false };
 
-test('where the next key goes, by the place words were written in, how its field went, what its owner did last, and where the browser has the focus then: for the rest of a sentence nowhere, for 10 s, and the page\'s at once after a press or Esc', async () => {
+test('where the next key goes, by the place words were written in, how its field went, what its owner did last, and where the browser has the focus then: for the rest of a sentence nowhere, for 10 s or while its field works, and the page\'s at once after a press or Esc', async () => {
   let cells = 0;
   const wrong: string[] = [];
   for (const [where, how, goes] of TABLE) for (const [i, act] of ACTS.entries()) for (const focus of ['on nothing', 'on the panel', 'in the field'] as const) {
@@ -328,15 +339,23 @@ test('where the next key goes, by the place words were written in, how its field
     await at('Esc, then a letter', 'page', async (g) => { if (want === 'field') g.page.activeElement = g.page.body; await g.key('Escape'); return g.key('n'); });
     await at('a press elsewhere, then a letter', 'page', async (g) => { await g.press(g.p.elsewhere); return g.key('n'); });
     if (want !== 'nowhere') continue;
-    // Where it only works, a press beside it leads the words to it again, for it is on again soon.
+    await at('a sentence of 20 s, and one more letter 9 s after it', 'nowhere', async (g) => { for (let s = 0; s < 20; s++) { await sleeps(1000); if (await g.key('no / '[s % 5]) !== 'nowhere') return 'page'; } await sleeps(9000); return g.key('n'); });
+    await at('a word that begins within the 10 s and goes on after them', 'nowhere', async (g) => { await sleeps(9400); if (await g.key('a') !== 'nowhere') return 'page'; await sleeps(1200); return g.key('n'); });
+    if (how === 'off, with words in it') {
+      const works = async (g: Awaited<ReturnType<typeof begun>>) => { for (let s = 0; s < 60; s += 12) { await sleeps(12_000); changed(); if (await g.key('n') !== 'nowhere') return false; } return true; };
+      await at('single letters over a minute of work', 'nowhere', async (g) => (await works(g) ? g.key('/') : 'page'));
+      await at('a minute of work, a press beside it, and a letter 12 s later', 'nowhere', async (g) => { await works(g); await g.press(where === 'form' ? g.p.beside : g.p.send); await sleeps(12_000); return g.key('n'); });
+      await at('a minute of work, and a letter once it is on again', 'field', async (g) => { await works(g); g.page.activeElement = g.page.body; g.p.field.disabled = false; changed(); return g.key('n'); });
+      await at('a minute of work, Esc, and a letter once it is on again', 'page', async (g) => { await works(g); await g.key('Escape'); const then = await g.key('n'); g.page.activeElement = g.page.body; g.p.field.disabled = false; changed(); return then === 'page' ? g.key('n') : then; });
+      await at('a minute of work, and a press elsewhere', 'page', async (g) => { await works(g); await g.press(g.p.elsewhere); return g.key('n'); });
+      continue;
+    }
     if (how === 'hidden' || how === 'off for good, with words in it') await at('a press beside where it was, then a letter', 'page', async (g) => { await g.press(g.p.beside); return g.key('n'); });
     await at('one letter after 9 s', 'nowhere', async (g) => { await sleeps(9000); return g.key('n'); });
     await at('one letter after 10 s, while the page goes on changing', 'page', async (g) => { for (let s = 0; s < 10; s++) { await sleeps(1000); changed(); } return g.key('n'); });
-    await at('one held down, then another', 'page', async (g) => { await sleeps(9000); for (let i = 0; i < 9; i++) { if (await g.key('n', i > 0) !== 'nowhere') return 'field'; await sleeps(50); } await sleeps(1000); return g.key('n'); });
-    if (how === 'hidden' || how.startsWith('off')) await at('one after 10 s, and one once the field is back', 'page', async (g) => { await sleeps(10_001); await g.key('n'); g.page.activeElement = g.page.body; g.p.field.hidden = g.p.field.disabled = false; changed(); return g.key('n'); });
-    if (where === '«Paint»') await at('a press beside while it works, and one letter 10 s after that', 'page', async (g) => { await sleeps(5000); await g.press(g.p.send); if (await g.key('n') !== 'nowhere') return 'field'; await sleeps(5000); changed(); if (await g.key('n') !== 'nowhere') return 'field'; await sleeps(5001); return g.key('n'); });
-    await at('single letters, none of which begins the time anew', 'page', async (g) => { for (let s = 3; s < 10; s += 3) { await sleeps(3000); if (await g.key('n') !== 'nowhere') return 'field'; } await sleeps(1100); return g.key('n'); });
-    await at('a sentence of 20 s, and one more letter 9 s after it', 'nowhere', async (g) => { for (let s = 0; s < 20; s++) { await sleeps(1000); if (await g.key('no / '[s % 5]) !== 'nowhere') return 'page'; } await sleeps(9000); return g.key('n'); });
+    await at('one held down, then another', 'page', async (g) => { await sleeps(7500); for (let i = 0; i < 30; i++) { if (await g.key('n', i > 0) !== 'nowhere') return 'field'; await sleeps(50); } await sleeps(1000); return g.key('n'); });
+    if (how === 'hidden' || how === 'off for good, with words in it') await at('one after 10 s, and one once the field is back', 'page', async (g) => { await sleeps(10_001); await g.key('n'); g.page.activeElement = g.page.body; g.p.field.hidden = g.p.field.disabled = false; changed(); return g.key('n'); });
+    await at('single letters, none of which begins the time anew', 'page', async (g) => { for (let s = 3; s < 10; s += 3) { await sleeps(3000); if (await g.key('n') !== 'nowhere') return 'field'; } await sleeps(2100); return g.key('n'); });
     await at('10 s after that sentence', 'page', async (g) => { for (let s = 0; s < 12; s++) { await sleeps(1000); await g.key('a'); } await sleeps(10_001); await g.key('n'); return g.key('n'); });
   }
   assert.deepEqual(wrong, []);
@@ -348,17 +367,16 @@ test('who wrote in one field that went, and then in another, which goes too, or 
   await sleeps(60_000);
   const body = new El('BODY'), [one, two] = [0, 1].map(() => new El('TEXTAREA', new El('DIV', body, 'data-writes'))), { page, press, writesIn, ends } = follows(body);
   await writesIn(one);
-  one.disabled = true; changed();
+  one.hidden = true; changed();
   await writesIn(two);
   await sleeps(12_000);
-  two.disabled = true; changed();
+  two.hidden = true; changed();
   page.activeElement = body;
   assert.equal(leftIn(), null, 'thought over for 12 s');
-  two.disabled = false; changed();
+  two.hidden = false; changed();
   await sleeps(12_000);
-  two.disabled = true; changed();
+  two.hidden = true; changed();
   assert.equal(leftIn(), null, 'once more');
-  two.disabled = false; two.hidden = true; changed();
   await press(two);
   assert.equal(leftIn(), undefined, 'a press ends it');
   two.hidden = false; changed();

@@ -40,6 +40,9 @@ export interface LysicaManifest {
 
 const enc = encodeURIComponent;
 
+/** The most a picture may take to go up: half a minute, and what it takes at half a megabit a second (500 bits a ms), a third larger as text. */
+const uploadMs = (bytes: number): number => 30_000 + (bytes * 4 / 3) * 8 / 500;
+
 /** A Blob as base64 (no data: prefix). */
 function base64(b: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -75,8 +78,10 @@ export const lysicaApi = {
   events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),
   pictures: (limit = 48) => get<{ items: Picture[] }>(`/api/lysica/media?limit=${limit}`).then((r) => r.items),
   paint: (prompt: string, aspectRatio?: string) => post<Picture>('/api/lysica/images', { prompt, aspectRatio }),
+  /** Given up in time, for what is sent to her waits for it: a request that nobody answers would hold that back for good. */
   async upload(file: Blob, name?: string): Promise<Picture> {
-    return post<Picture>('/api/lysica/media', { mimeType: file.type, data: await base64(file), name });
+    const body = { mimeType: file.type, data: await base64(file), name }, cut = new AbortController(), t = setTimeout(() => cut.abort(), uploadMs(file.size));
+    try { return await api<Picture>('POST', '/api/lysica/media', body, cut.signal); } catch (e) { throw cut.signal.aborted ? new Error('It did not get there in time: the connection is slow, or gone.') : e; } finally { clearTimeout(t); }
   },
   async transcribe(audio: Blob): Promise<string> {
     return (await post<{ text: string }>('/api/lysica/transcribe', { mimeType: audio.type, audio: await base64(audio) })).text;

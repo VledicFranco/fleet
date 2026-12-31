@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { LysicaManifest } from '../data/index.ts';
-import { draw, hub, microphone, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { answered, draw, hub, microphone, newPage, sleeps, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { NotTaken, recorder } from './talk.ts';
 
@@ -67,6 +67,26 @@ test('a picture that does not get up takes nothing with it: the words stay, noth
   await up(false);
   assert.deepEqual([failed.at(-1), sent.length], ['The picture was not added', 1]);
   await p.close();
+});
+
+test('a picture nobody answers for is given up after half a minute, or what a large one takes on a slow line: the words sent with it are the owner\'s again, and the next go without it', async () => {
+  for (const [bytes, ms] of [[1, 30_000], [15 << 20, 30_000 + 335_545]]) {
+    const p = await draw(line(`given up ${bytes}`));
+    sent = []; failed = [];
+    hub.set('/api/lysica/media', () => new Promise(() => undefined));
+    await p.fire('lys-picture-field', 'onChange', { target: { files: [new File([new Uint8Array(bytes)], 'a.png')] } });
+    await answered();
+    await type(p, 'what is this?');
+    await enter(p);
+    await sleeps(ms - 1000);
+    assert.deepEqual([shown(p, 'lys-waits'), failed], [true, []]);
+    await sleeps(1000);
+    await answered();
+    assert.deepEqual([shown(p, 'lys-waits'), sent, box(p), failed, p.props('lys-send').disabled], [false, [], 'what is this?', ['The picture was not added, and nothing was sent'], false]);
+    await enter(p);
+    assert.deepEqual([sent, box(p)], [['what is this?'], '']);
+    await p.close();
+  }
 });
 
 test('with another of her tabs open by then it goes all the same, and the line drawn anew says that it waits; where she takes nothing by then, both are back in the line with why', async () => {

@@ -40,9 +40,10 @@ export const herLineOpen = (): HTMLElement | null => { const line = herLine() as
 export const lineIsThere = (): void => { const then = awaited; if (then && herLineOpen()) { awaited = null; then(); } };
 
 // Where words belong whose field has not the focus, or is there no more. The rule (UX.md, «Keyboard»; the table in keys.test.ts): they go on in the field they were written in, for as long as nothing else
-// was gone to. Where it takes none, for it is off, hidden or gone, the rest of a sentence goes nowhere for 10 s after its owner was last at it; then, and at once after a press or Esc, a letter is a shortcut again.
+// was gone to. While it only works they go nowhere, until it is on again. Where it is hidden, gone or off for good, the rest of a sentence goes nowhere for 10 s after its owner was last at it; then a letter
+// is a shortcut again, and at once after a press or Esc.
 
-/** So long the rest of a sentence is no shortcut where its field takes no words. */
+/** So long the rest of a sentence is no shortcut where its field takes no words any more. */
 const REST_MS = 10_000;
 /** Letters no further apart than this are one sentence: each that goes nowhere begins that time anew. One that comes alone does not. */
 const SENTENCE_MS = 2_000;
@@ -118,6 +119,7 @@ export const leftIn = (): HTMLElement | null | undefined => {
   const on = document.activeElement;
   if (!place || (on !== null && on !== document.body && (!isBeside(on) || (typing(on) && !takesLetters(on))))) return undefined;
   if (last && !isOff(last)) return last;
+  if (last && !isGone(last) && last.closest(WRITES)) return null; // it only works: what is written while it does is meant for it, however long that takes
   return (last || (place.isConnected && !place.matches(HER_TAB))) && Date.now() - at < REST_MS ? null : undefined;
 };
 /** Whether that key is part of what is being written, for what `leftIn` gave: a «/» too, which leads to her line from anywhere else. */
@@ -168,9 +170,8 @@ export function followWriting(): () => void {
     const now = Date.now(), goesOn = now - letter < SENTENCE_MS, is = !e.repeat && (writes(e) || e.key === ' ' || e.key === '/');
     if (is) letter = now;
     if (wrote(e) || !is) return;
-    const to = leftIn();
-    if (to === undefined) nowhere(); // it came too late: a shortcut, and so is every one after it
-    else if (to === null && goesOn) at = now;
+    if (goesOn) at = now; // before it is asked where this one goes: no word is cut in two where the time ends
+    if (leftIn() === undefined) nowhere(); // it came too late: a shortcut, and so is every one after it
   };
   const changes = new MutationObserver(changed);
   changes.observe(document, { subtree: true, childList: true, attributeFilter: ['disabled', 'hidden'] });
