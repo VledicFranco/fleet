@@ -10,7 +10,7 @@ const desk: Computer = { name: 'desk', online: true, full: false, notRead: false
 const off = (c: Computer): Computer => ({ ...c, online: false }), full = (c: Computer): Computer => ({ ...c, full: true });
 /** One the last reading does not name: it has yet to report, or there is no reading. */
 const unread = (c: Computer): Computer => ({ ...c, full: null });
-/** One no reading has named for longer than a report may take. */
+/** One the reading just taken left out, linked for longer than a report may take. */
 const late = (c: Computer): Computer => ({ ...c, full: null, notRead: true });
 
 test('H-22 AC-4: while nothing amber waits and every computer answers and has room, the page says «No decision waits.»; while something is counted, the count says it', () => {
@@ -44,9 +44,9 @@ test('H-22 AC-4, AC-5: that a computer is offline is the hub\'s own word; that o
   assert.equal(says(true, desk, shed), 'No decision waits.');
 });
 
-test('H-22 AC-5: a computer that answers and that no reading has named for longer than a report may take is named as not read, after the full ones and those that are offline; one the reading names, or that does not answer, is not', () => {
+test('H-22 AC-5: a computer that answers and that the reading left out, linked for longer than a report may take, is named as not read, after the full ones and those that are offline; one the reading names, or that does not answer, is not', () => {
   const says = (tasks: boolean, ...computers: Computer[]) => calm({ heard: true, tasks, waiting: 0, computers });
-  assert.deepEqual([says(true, desk, late(shed)), says(false, desk, late(shed)), says(true, desk, unread(shed))], ['Not read: shed.', 'Not read: shed.', null], 'it waits for a reading, not for the tasks, and is not said before the time is over');
+  assert.deepEqual([says(true, desk, late(shed)), says(false, desk, late(shed)), says(true, desk, unread(shed))], ['Not read: shed.', 'Not read: shed.', null], 'it waits for a reading, not for the tasks, and is not said before the link is known that long');
   assert.equal(says(true, late(shed), off({ ...desk, name: 'attic' }), full(desk)), 'Full: desk. Offline: attic. Not read: shed.');
   assert.equal(says(true, late(desk), late(shed), late({ ...desk, name: 'barn' })), 'Not read: desk and 2 more.');
   assert.equal(says(true, desk, { ...shed, notRead: true }), 'No decision waits.', 'the reading names it now: what was so a moment before is not said');

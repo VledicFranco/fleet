@@ -1,13 +1,13 @@
 // What a session or a computer takes, in words (O-12). Each figure reads its own, so a new reading draws the figure again and never the
 // card, the zone or the page around it; where nothing is known, nothing is drawn.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { NodeInfo } from '@fleet/protocol';
 import { roomKind } from '@fleet/protocol/browser';
 import { readings, useNodeUse, useResources } from '../data/index.ts';
 import { cpuText, fullText, memText, roomText } from './format.ts';
 import { Icon } from './icons.tsx';
 import { useFleet } from './route.ts';
 import { NONE_UNREAD, notRead, seen, type Seen } from './unread.ts';
-import { usePageShown } from './widgets.tsx';
 
 /** What the figures are, under the pointer: over a card or a row its own button lies, so `sessionAbout` says it there. */
 export const TAKES_ABOUT = 'Memory and CPU: with everything it started, CPU in % of one core (250% is two and a half cores)';
@@ -58,17 +58,17 @@ export function useRead(): ReadonlySet<string> {
 }
 
 /**
- * Of `online`, the computers that answer, those that are not read: no reading the page took has named one for longer than a report may take (unread.ts, whose
- * rule this hook only tells what the page sees and reads). It tells it which computers answer, each reading as it is taken, and that the page is left or seen
- * again or the hub went or came back. It is read as each of these happens: while no reading comes nothing is known, and nothing changes; and the page around it
- * is drawn again only when another computer is not read.
+ * Of `computers`, those that answer and are not read: a reading just taken left one out though the page has known its link for longer than a report may take
+ * (unread.ts, whose rule this hook only tells what the page sees and reads). It tells it which computers answer and by which link (the hub's `connectedAt`,
+ * new with every hello), each reading as it is taken, and that none stands: one failed, the page is not looked at, the hub went away. What uses it is drawn
+ * again only when another computer is not read.
  */
-export function useNotRead(online: readonly string[]): ReadonlySet<string> {
-  const { connected } = useFleet(), shown = usePageShown(), answer = online.join('\n');
+export function useNotRead(computers: ReadonlyArray<Pick<NodeInfo, 'id' | 'online' | 'connectedAt'>>): ReadonlySet<string> {
+  const { connected } = useFleet(), answer = computers.filter((c) => c.online).map((c) => `${c.id}\t${c.connectedAt ?? ''}`).join('\n');
   const state = useRef(NONE_UNREAD), [ids, setIds] = useState('');
-  const tell = useCallback((e: Seen) => { state.current = seen(state.current, e); setIds(notRead(state.current, Date.now()).join('\n')); }, []);
-  useEffect(() => tell({ t: 'anew' }), [connected, shown, tell]);
-  useEffect(() => tell({ t: 'answer', online: answer ? answer.split('\n') : [] }), [answer, tell]);
-  useEffect(() => readings((names) => tell({ t: 'read', at: Date.now(), names })), [tell]);
+  const tell = useCallback((e: Seen) => { state.current = seen(state.current, e); setIds(notRead(state.current).join('\n')); }, []);
+  useEffect(() => tell({ t: 'answer', at: Date.now(), online: answer ? answer.split('\n').map((c) => ({ id: c.split('\t')[0], link: c.split('\t')[1] })) : [] }), [answer, tell]);
+  useEffect(() => { if (!connected) tell({ t: 'lost' }); }, [connected, tell]);
+  useEffect(() => readings((names) => tell(names ? { t: 'read', at: Date.now(), names } : { t: 'lost' })), [tell]);
   return useMemo(() => new Set(ids ? ids.split('\n') : []), [ids]);
 }

@@ -13,8 +13,8 @@ let latest: readonly NodeResources[] = [];
 let asking: AbortController | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
-/** Who is told of each reading as it is taken, with the computers it names. One that failed is none, and nobody is told of it. */
-const takers = new Set<(names: readonly string[]) => void>();
+/** Who is told of each reading as it is taken: the computers it names, or null when none stands: it failed, or the page is not looked at. */
+const takers = new Set<(names: readonly string[] | null) => void>();
 
 function tell(now: readonly NodeResources[]): void {
   latest = now;
@@ -27,6 +27,7 @@ async function read(): Promise<void> {
   if (document.hidden) { // whoever comes back sees no figure of when they left
     drop();
     if (latest.length) tell([]);
+    for (const f of takers) f(null);
     return;
   }
   if (asking) return;
@@ -37,7 +38,7 @@ async function read(): Promise<void> {
   if (asking !== mine) return;
   asking = null;
   tell(now ?? []);
-  if (now) for (const f of takers) f(now.map((n) => n.nodeId));
+  for (const f of takers) f(now ? now.map((n) => n.nodeId) : null);
 }
 const look = () => void read();
 
@@ -60,10 +61,10 @@ function subscribe(f: () => void): () => void {
 }
 
 /**
- * Tells `f` of each reading as the page takes it, with the computers it names, and keeps the page reading meanwhile. A reading that failed is none: it says
- * neither that a computer is named nor that it is not. Returns how to end that.
+ * Tells `f` of each reading as the page takes it, with the computers it names, and keeps the page reading meanwhile. Null: no reading stands, for one failed
+ * or the page is not looked at, so nothing is known of any computer until the next. Returns how to end that.
  */
-export function readings(f: (names: readonly string[]) => void): () => void {
+export function readings(f: (names: readonly string[] | null) => void): () => void {
   takers.add(f);
   const ends = subscribe(() => undefined);
   return () => { takers.delete(f); ends(); };

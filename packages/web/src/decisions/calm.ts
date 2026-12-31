@@ -3,8 +3,8 @@
 
 /**
  * A computer as the claim needs it: its name, whether it answers, and whether it starts no new worker until the owner acts (kit `useFull`). `full` null: the last
- * reading does not name it (kit `useRead`), so whether it has room is not known. `notRead`: no reading has named it for longer than a report may take (kit
- * `useNotRead`): it does not report, which is the owner's to know.
+ * reading does not name it (kit `useRead`), so whether it has room is not known. `notRead`: the reading just taken left it out though it has been linked for longer than a report may take
+ * (kit `useNotRead`): it does not report, which is the owner's to know.
  */
 export interface Computer { name: string; online: boolean; full: boolean | null; notRead: boolean }
 
@@ -26,8 +26,8 @@ export function wrongWith<T extends Computer>(computers: readonly T[]): { full: 
  * `tasks`: the tasks, which the page asks for by a request of its own and of which one may wait for the owner's yes, are known to be the hub's answer (kit
  * known.ts). That no decision waits is said only with that and with a reading, also the page's own request, that names every computer that answers: one it does
  * not name has yet to report, and may be full. That a computer is full is said of one the reading names; that one is offline is the hub's own word, and waits
- * for neither; that one is not read is said once no reading has named it for longer than a report may take, so that the place where «No decision waits.» would
- * stand is never empty for good with nothing to say why. `waiting`: what the status line counts in amber, which says it then. A computer that does not answer may hold a question
+ * for neither; that one is not read is said once a reading leaves it out though it has been linked for longer than a report may take, so that the place where
+ * «No decision waits.» would stand is never empty for good with nothing to say why. `waiting`: what the status line counts in amber, which says it then. A computer that does not answer may hold a question
  * nobody sees, and a full one waits for the owner itself: it is named there, and «no decision» is not said of a fleet with one. The state stands before the names
  * and the full ones first («Full: desk. Offline: attic and shed. Not read: barn.»): where a phone cuts the line, what is lost is the end of a name, and with
  * all three at once the last of them, which the tap still goes to; the full one waits for the owner, and the one that is not read holds nothing back by itself.

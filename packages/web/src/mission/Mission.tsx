@@ -73,7 +73,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
   // A session that asked the owner by a decision card waits on the map while it is open (H-9).
   const asks = useMemo(() => ({ asks: askedBy(cards), answerWaits: answerWaits(cards) }), [cards]);
-  const full = useFull(), read = useRead(), notRead = useNotRead(useMemo(() => nodes.filter((n) => n.online).map((n) => n.id), [nodes]));
+  const full = useFull(), read = useRead(), notRead = useNotRead(nodes);
   // A panel on a small screen takes all of it.
   const hidden = cover === 'all' || (cover === 'side' && small);
   const [far, setFar] = useState(false);
@@ -115,8 +115,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Where no amber count stands the page says that no decision waits, or which computer is full or offline; nothing while the hub is away, or has not itself said
   // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word). That a computer is offline is that word's own; what comes by
   // a request of the page's must be the hub's answer first: the reading must name a computer for saying that it is full, and name every one that answers, with
-  // the tasks known (of which one may wait for the owner's yes), for saying that no decision waits. One that no reading names for longer than a report may take
-  // is named as not read, so that this place is not empty for good with nothing to say why.
+  // the tasks known (of which one may wait for the owner's yes), for saying that no decision waits. One that a reading leaves out though it has been linked for longer than
+  // a report may take is named as not read, so that this place is not empty for good with nothing to say why.
   const heard = fleet.connected && fleet.told && lost === null;
   const computers = useMemo(() => nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, full: read.has(n.id) ? full.has(n.id) : null, notRead: notRead.has(n.id) })), [nodes, full, read, notRead]);
   const says = useMemo(() => calm({ heard, tasks: tasksKnown, waiting, computers }), [heard, tasksKnown, waiting, computers]);
