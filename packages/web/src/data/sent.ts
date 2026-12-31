@@ -69,10 +69,19 @@ export const readsIt = (prompt: string, x: { text: string; pictures?: readonly u
 export const saidOf = (x: { text: string; pictures?: readonly unknown[] }): string => [x.pictures?.length ? picturesText(x.pictures.length) : '', x.text.trim() && `«${x.text}»`].filter(Boolean).join(' and ');
 
 // ------------------------------------------------------------------ what waits
-const KEY = 'fleet.sending';
+/** Those with pictures wait under a key of their own. A page from before pictures, there again after a rollback, reads the first alone, and would send the words of one without them. */
+const KEY = 'fleet.sending', KEY_PICTURES = 'fleet.sending.pictures';
 const isSending = (v: Partial<Sending> | null): v is Sending => [v?.mark, v?.box, v?.session, v?.text].every((x) => typeof x === 'string') && typeof v?.at === 'number';
-const kept = (): Sending[] => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown; return Array.isArray(v) ? v.filter(isSending) : []; } catch { return []; } };
-const keep = (all: Sending[]): void => { try { if (all.length) localStorage.setItem(KEY, JSON.stringify(all)); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
+const read = (key: string): Sending[] => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown; return Array.isArray(v) ? v.filter(isSending) : []; } catch { return []; } };
+const write = (key: string, all: Sending[]): void => { try { if (all.length) localStorage.setItem(key, JSON.stringify(all)); else localStorage.removeItem(key); } catch { /* private mode */ } };
+/** Two lists as one, as they were sent; each keeps its own order, also where the clock was set back in between. */
+function inOrder(a: Sending[], b: Sending[]): Sending[] {
+  const all: Sending[] = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length;) all.push(j === b.length || (i < a.length && a[i].at <= b[j].at) ? a[i++] : b[j++]);
+  return all;
+}
+const kept = (): Sending[] => inOrder(read(KEY), read(KEY_PICTURES));
+const keep = (all: Sending[]): void => { for (const key of [KEY, KEY_PICTURES]) write(key, all.filter((x) => !!x.pictures?.length === (key === KEY_PICTURES))); };
 
 /** What of a box's words is on its way: `sending`, some wait for their first answer; `looking`, those whose answer was lost, and any sent after them. */
 export interface OnItsWay { sending: boolean; looking: readonly Pick<Sending, 'text' | 'pictures' | 'after' | 'at'>[] }

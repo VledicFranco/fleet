@@ -17,7 +17,7 @@
 3. **It is a file on the session's computer,** in the session's own folder, with a name of Fleet's. Its type is read from its bytes, in the hub and in the node. It goes with the session; one that no message took goes after a day.
 4. **Two pastes and one Enter:** the paths alone; then, once the box shows an image for each and nothing else, the words. Without that sight, or where a Stop, a key or a question came since, no Enter is pressed, and the owner is told.
    While what was pasted may stand in the box, no other prompt goes in, whoever's: it would carry the images.
-5. **Calls of their own** (`session.picture`, `session.pictured`), and `caption` in the place of `words`: a node or a hub from before this refuses the whole message, where a new field would have been dropped and the words sent alone.
+5. **Calls of their own** (`session.picture`, `session.pictured`), and `caption` in the place of `words`: a node or a hub from before this refuses the whole message, where a new field would have been dropped and the words sent alone. In the browser such a message waits under a key of its own, where a page from before this, there again after a rollback, does not find it: it would send the words alone.
 6. **The owner's alone, and to workers alone.** The supervisor and a session's token are refused, the hub reads no large body for them, and the node refuses any session that is no worker's.
 7. **What is recorded** is how many went and their sizes. The conversation says «1 image».
 

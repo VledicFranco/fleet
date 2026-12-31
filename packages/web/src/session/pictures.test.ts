@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { NO_PICTURE, PICTURE_MAX, PICTURES_MAX } from '@fleet/protocol/browser';
-import { trayOf, wsManager } from '../data/index.ts';
+import { takeUp, trayOf, wsManager } from '../data/index.ts';
 import { answered, calls, draw, happens, hub, hubSocket, newPage, put, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { pastedPictures } from './Pictures.tsx';
@@ -200,4 +200,59 @@ test('the browser is given back what it held to draw a small one, also where it 
     document.createElement = create;
     put('Image', undefined);
   }
+});
+
+test('a message with images waits in this browser where a page from before images never looks, or it would send its words alone; a new page goes on with all that wait, in their order', async () => {
+  const s = session('q1'), at = takesPrompts('q1'), write = localStorage.setItem, older: string[] = [], PICTURED = 'fleet.sending.pictures';
+  takesPictures('q1');
+  await socket.opens({ nodes: [NODE], sessions: [s] });
+  localStorage.setItem = (key, value) => { if (key === 'fleet.sending') older.push(value); write(key, value); };
+  try {
+    const p = await draw(view(s)), say = async (words: string, ...files: File[]) => { if (files.length) await pick(p, ...files); await p.fire('composer', 'onChange', { target: { value: words } }); await p.tap('composer-send'); await wait(50); };
+    at.lost = 'there';
+    await say('first');
+    await say('what is this?', png());
+    await say('', png(2));
+    await say('last');
+    const texts = (key: string) => (JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ text: string; pictures?: object[] }>).map((x) => [x.text, x.pictures?.length ?? 0]);
+    assert.deepEqual([texts('fleet.sending'), texts(PICTURED)], [[['first', 0], ['last', 0]], [['what is this?', 1], ['', 1]]]);
+    // The page is thrown away; the next one has what it left.
+    const left = ['fleet.sending', PICTURED].map((key) => [key, localStorage.getItem(key)!.replaceAll('"mark":"', '"mark":"next')] as const);
+    at.lost = null;
+    await wait(8000);
+    assert.deepEqual([localStorage.getItem('fleet.sending'), localStorage.getItem(PICTURED), at.typed.length], [null, null, 4]);
+    await p.close();
+    for (const [key, value] of left) localStorage.setItem(key, value);
+    takeUp();
+    await wait(8000);
+    assert.deepEqual(at.typed.slice(4), ['first', 'what is this?', '', 'last']);
+    assert.deepEqual(at.asked.slice(-4).map((b) => (b.pictures as string[] | undefined)?.length ?? 0), [0, 1, 1, 0]);
+    assert.deepEqual([localStorage.getItem('fleet.sending'), localStorage.getItem(PICTURED)], [null, null]);
+    assert.ok(older.length > 0 && older.every((v) => !v.includes('pictures') && !v.includes('what is this?')), older.join('\n'));
+  } finally { localStorage.setItem = write; }
+});
+
+test('a message with images that waited through a rollback, unseen by the page of then, is back with them and with why once a new page finds it too late', async () => {
+  const s = session('q2'), at = takesPrompts('q2');
+  await socket.opens({ nodes: [NODE], sessions: [s] });
+  await wait(700_000);
+  localStorage.setItem('fleet.sending.pictures', JSON.stringify([{ mark: 'old', box: 'q2', session: 'q2', text: 'look', pictures: [{ id: ID(1), thumb: '' }], at: 0 }]));
+  const p = await draw(view(s));
+  await wait(1000);
+  assert.deepEqual([at.typed, p.props('composer').value, states(p), p.text('composer-error')], [[], 'look', [1, null, false], 'It never arrived, and that is too long ago to send it now by itself']);
+  assert.equal(localStorage.getItem('fleet.sending.pictures'), null);
+  await p.close();
+});
+
+test('a hub that has too many images waiting for that computer says so on the image: it is not sent again by itself, but by a tap', async () => {
+  const p = await draw(view(session('q3'))), asked = () => calls.filter((c) => c.path.endsWith('/pictures')).length;
+  hub.set('/api/sessions/q3/pictures', () => { throw refusal('too many images are on their way to that computer already: try this one again in a moment', 503); });
+  await pick(p, png());
+  await wait(10_000);
+  assert.deepEqual([asked(), states(p)], [1, [1, 'Image 1: Too many images are on their way to that computer already: try this one again in a moment.', true]]);
+  takesPictures('q3');
+  await p.tap('picture-again');
+  await settled();
+  assert.deepEqual([asked(), states(p)], [2, [1, null, false]]);
+  await p.close();
 });
