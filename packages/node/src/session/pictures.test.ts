@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bracketedPaste, KEYS, NO_PICTURE, PICTURE_MAX, PICTURE_UNSENT_MS, RpcMethods, SHELL_MODE } from '@fleet/protocol';
 import { sleep } from '../util.ts';
-import { dropPictures, Pictures, takePiece, typePictured } from './pictures.ts';
+import { dropLeftovers, Pictures, takePiece, typePictured } from './pictures.ts';
 import { ASKS, BOX, dialog, holds, read, typed, until, type Typed } from './typed.testkit.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('one')]), JPG = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
@@ -322,18 +322,18 @@ test('what went with no message goes after a day, the oldest once a session\'s a
   const sessions = path.dirname(w.s.dir), gone = path.join(sessions, 'gone', 'pictures');
   fs.mkdirSync(gone, { recursive: true });
   fs.writeFileSync(path.join(gone, 'x.png'), 'x');
-  dropPictures(sessions, new Set([w.s.id]));
-  assert.equal(fs.existsSync(gone), false);
+  dropLeftovers(sessions, new Set([w.s.id]));
+  assert.deepEqual(fs.readdirSync(sessions), [w.s.id], 'its whole folder');
   assert.equal(files(w).length, 3, 'of one it knows only what is a day old');
   for (const f of files(w)) { const at = new Date(Date.now() - PICTURE_UNSENT_MS - 1000); fs.utimesSync(path.join(dirOf(w), f), at, at); }
-  dropPictures(sessions, new Set([w.s.id]));
+  dropLeftovers(sessions, new Set([w.s.id]));
   assert.deepEqual(files(w), [`${idOf(JPG)}.jpg`]);
-  dropPictures(path.join(sessions, 'none'), new Set()); // a node that never had a session
+  dropLeftovers(path.join(sessions, 'none'), new Set()); // a node that never had a session
 });
 
 /** As it is after `ms`: what every file of these says of its age. */
 const aged = (w: Typed, ms: number) => { const at = new Date(Date.now() - ms); for (const f of files(w)) fs.utimesSync(path.join(dirOf(w), f), at, at); };
-const asItStarts = (w: Typed) => dropPictures(path.dirname(w.s.dir), new Set([w.s.id]));
+const asItStarts = (w: Typed) => dropLeftovers(path.dirname(w.s.dir), new Set([w.s.id]));
 
 test('an image of a message that was refused and never typed goes after a day, as one that was never sent; one that was pasted once stays with the session', async (t) => {
   const w = typed(t, true);

@@ -141,15 +141,15 @@ const sizeOf = (file: string): number | undefined => fs.statSync(file, { throwIf
 export const picturesDir = (sessionDir: string): string => path.join(sessionDir, 'pictures');
 
 /**
- * As the node starts: the pictures of sessions it no longer knows go (one that ended while a forget was under way left them), and of the
- * others what was typed with no message for a day. What cannot be removed now is tried again at the next start.
+ * As the node starts: the folder of a session it no longer knows goes, pictures and all (one of Fleet's own, or one whose forget was under way, as the node
+ * was killed), and of the others' pictures what was typed with no message for a day. What cannot be removed now is tried again at the next start.
  */
-export function dropPictures(sessionsDir: string, known: ReadonlySet<string>): void {
+export function dropLeftovers(sessionsDir: string, known: ReadonlySet<string>): void {
   let ids: string[] = [];
   try { ids = fs.readdirSync(sessionsDir); } catch { return; }
   for (const id of ids) {
-    const dir = picturesDir(path.join(sessionsDir, id));
-    try { if (known.has(id)) new Pictures(() => dir).sweep(); else fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { loggedCode('the images of a session could not be removed', e); }
+    const dir = path.join(sessionsDir, id);
+    try { if (known.has(id)) new Pictures(() => picturesDir(dir)).sweep(); else fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { loggedCode('what a session left could not be removed', e); }
   }
 }
 

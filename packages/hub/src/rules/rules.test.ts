@@ -27,6 +27,22 @@ test('AUTO-USAGE: rotation goes by no figure that is over: neither a full week t
   assert.equal(pick(acc('old', { usage: read(3, at(-90), at(-200)) }), acc('used', { usage: read(40, at(40)) })), 'used', 'what was true last week is not known now');
 });
 
+test('AUTO-USAGE: an account last read as used up, ready only because its guessed hour passed, takes work after every other: until that window is known to be over', () => {
+  const now = Date.parse('2026-06-01T12:00:00Z'), at = (hours: number) => new Date(now + hours * HOUR_MS).toISOString();
+  const read = (figures: object, hours: number, more: object = {}) => ({ ...figures, observedAt: at(-hours), source: 'probe' as const, ...more });
+  const left = acc('left', { usage: read({ weekPct: 60 }, 1 / 60) });
+  const picks = (usage: AccountInfo['usage'], ...others: AccountInfo[]) => pickAccount([acc('empty', { usage }), ...others], 'n1', [], now)?.id;
+  assert.equal(picks(read({ weekPct: 100 }, 1.5), left), 'left', 'no reading since, and nobody said when its week begins again');
+  assert.equal(picks(read({ weekPct: 20, sessionPct: 100 }, 1.5), left), 'left', 'its five hours are used up, however little of the week is');
+  assert.equal(picks(read({ weekPct: 100 }, 1.5), acc('new')), 'new', 'one that nobody ever read is the better guess');
+  assert.equal(picks(read({ weekPct: 100 }, 1.5), acc('full', { usage: read({ weekPct: 99, sessionPct: 99 }, 0.1) })), 'full');
+  assert.equal(picks(read({ weekPct: 100 }, 1.5)), 'empty', 'where there is no other, it is tried');
+  // Over: its reset has passed, or it was read longer ago than such a window lasts.
+  assert.equal(picks(read({ weekPct: 100 }, 1.5, { source: 'statusline', weekResetsAt: at(-0.5) }), left), 'empty');
+  assert.equal(picks(read({ weekPct: 100 }, 7 * 24 + 1), left), 'empty');
+  assert.equal(picks(read({ weekPct: 20, sessionPct: 100 }, 5.5), left), 'empty');
+});
+
 test('session caps per account: running workers and supervisors count, plus starts in flight; no cap, none full', () => {
   const s = (id: string, accountId: string, over: Partial<SessionInfo> = {}) => ({ id, accountId, role: 'worker', state: 'idle', ...over }) as SessionInfo;
   const all = [s('1', 'a'), s('2', 'a', { role: 'supervisor', state: 'busy' }), s('3', 'a', { state: 'exited' }), s('4', 'a', { role: 'login' }), s('5', 'a', { role: 'probe' }), s('6', 'b', { state: 'limited' })];

@@ -26,10 +26,12 @@
 7. **A failure** (no network, a panel that does not come, a changed screen) is tried again after 15, 30 and then every 60 minutes. The first of a row is in that computer's log, and none is on the timeline, where a day without a network would be a row of them: the page says since when nothing was read. Each
    asks `claude auth status`, so a login that ran out shows as one, which only the owner can mend.
 8. **It is on no timeline, and leaves nothing behind.** What such a session does is sent as no event. What it finds is: an account out of usage, or back. Claude Code is told to keep no transcript and no prompt history (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`), to begin no update of itself, which would be cut each time (`DISABLE_AUTOUPDATER`), and to
-   start none of the MCP servers the account has (`--strict-mcp-config`). A transcript that one which does not know the first wrote under its id is deleted, as a reader's is.
+   start none of the MCP servers the account has (`--strict-mcp-config`). A transcript that one which does not know the first wrote under its id is deleted, as a reader's is. Of a check that a node was killed over, the next start deletes the folder. A limit notice on a check's
+   own screen counts for nothing: its panel says how the account stands.
 9. **It never stands in the owner's way:** an account they remove meanwhile has its reading ended first. It takes no place of a session, and types in none but its own.
 10. **An old figure sends no work anywhere.** Where nobody said when an account is back, its own figures having had it used up, the next reading says it and not the guessed hour: after a sleep that hour has passed for each. The hour decides where none can be had: they are turned off, held for memory or a login, or failed twice in a row.
-   A status line repeats what its session was told last, so one that speaks of a window that is over, or of less than was known to be used, changes nothing; one that says nothing new does not make a figure look read just now. The hub picks the account a session moves to by figures whose window still runs.
+   A status line repeats what its session was told last, so one that speaks of a window that is over, or of less than was known to be used, changes nothing; one that says nothing new does not make a figure look read just now. The hub picks the account a session moves to, or a new one starts on, by figures whose window still runs.
+   One that was read as used up last, and is ready only because the guessed hour passed, comes after every other there: the hour is a guess, and a session sent there may stop at once.
 
 ## Alternatives rejected
 - **The hub asks each node:** a second clock over the network, that stops with the hub, for something only the node can do.
@@ -39,6 +41,7 @@
 
 ## Consequences
 - For some seconds a check takes memory: a computer at the owner's memory limit can refuse a new worker meanwhile, and says it is a short check of Fleet's own. An update of the node waits for it to end.
+- An account's own hooks and plugins run with each check, a `SessionStart` or `SessionEnd` hook of an adopted account up to 96 times a day: only its MCP servers are kept out. Whether Claude Code can leave those out too, and keep Fleet's own hooks, was not looked into.
 - Where a plan is changed or a limit given back within its window, a status line that says less is taken for an old one: the next check has it, 15 minutes later at most, or with those turned off the owner's own.
 - After a login by somebody else, a session at rest that was begun under the login before can still draw that one's figures. The next check rights it.
 - Several checks asked for at once have their turns, some seconds each: the last of many can come after the hub stopped waiting for its answer (90 s). Its figures are on the page all the same.
@@ -46,5 +49,6 @@
 - Where the panel shows no «Current session», no five-hour figure is made up, and one from before is dropped unless its end is known and still to come: the page shows «—».
 - On a real Claude Code (2.1.341 on Linux, without a login and without a network), `/usage` alone wrote no transcript but a line in the account's `history.jsonl`; told to keep none, it wrote neither, and its panel opened as before.
 
-**Wrong if:** an automatic check typed anything but `/usage`, or left a transcript or a line of its prompt history in the account's folder; or two checks ran on one computer at once, or one beside a login of its account; or an event of one is on the timeline; or an account that is logged in on a computer that is on says «read» more than 75 minutes ago with no
-line in that computer's log that its usage could not be read.
+**Wrong if:** an automatic check typed anything but `/usage`, or left a transcript or a line of its prompt history in the account's folder; or two checks ran on one computer at once, or one beside a login of its account; or an event of one is on the timeline; or a session is sent to an account last read as used up while another
+that is ready there was read with usage left; or an account that is logged in on a computer that is on says «read» more than 75 minutes ago with no line in that computer's log that its usage could not be read, and nothing holds the readings back that
+no log tells: less memory free there than the owner wants, a login page of that account left open, or `FLEET_USAGE_CHECK_MS=0`.

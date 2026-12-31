@@ -18,7 +18,7 @@ export interface LaunchExtras {
   vault?: VaultGrant;
   /** A reader (ADR-017 §10): it can only answer, and what is said in it stays on this node. */
   sealed?: boolean;
-  /** A check of usage (ADR-047): it reads one panel, so nothing the account has configured is started for it, and it writes nothing down. */
+  /** A check of usage (ADR-047): it reads one panel, so none of the MCP servers the account has is started for it, it writes nothing down, and no limit notice on its screen counts. */
   check?: boolean;
 }
 

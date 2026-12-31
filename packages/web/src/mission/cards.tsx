@@ -103,7 +103,7 @@ function Account({ c }: { c: Of<'account'> }) {
   const lost = useLost() !== null;
   useTick(30_000);
   const out = a.status === 'depleted', says = usageSaid(a, Date.now()), used = usageNow(a, Date.now()), old = usageOld(a, Date.now()), read = usageRead(a);
-  const login = a.status === 'needs-login', gist = login || out || !read ? usageLine(a, Date.now()) : read;
+  const login = a.status === 'needs-login', gist = login || out || !read ? usageLine(a) : read;
   const where = c.namesake && c.computer ? `on ${c.computer}` : undefined;
   const go = () => navigate('/accounts');
   return (

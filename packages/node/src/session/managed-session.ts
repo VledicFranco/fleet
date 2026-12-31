@@ -429,7 +429,7 @@ export class ManagedSession {
     this.standsTimer = again === null ? null : setTimeout(() => this.scheduleClassify(), again);
     if (this.untried && c.limit !== null) this.wentOnAfter(c.limit);
     if (this.base.state === 'busy' && this.cut === null) this.words?.stopped(); // no hook tells of it
-    const { patch: seen, limited } = screenOutcome(this.base, c, this.pastLimits);
+    const { patch: seen, limited } = screenOutcome(this.base, this.extras.check ? { ...c, limit: null } : c, this.pastLimits); // (of a check its panel speaks)
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);
     // Whether to trust its folder: Fleet's own scratch dirs always, else on the one yes this start may give (trust.ts).

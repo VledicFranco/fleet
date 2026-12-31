@@ -10,14 +10,8 @@ import { relTime, whenText } from './format.ts';
 
 export { usageNow } from '@fleet/protocol/browser';
 
-/** In one short line: what keeps it from being used, or the fuller of its two limits. */
-export function usageLine(a: AccountInfo, now: number): string {
-  if (a.status === 'needs-login') return 'needs a login';
-  if (a.status === 'depleted') return 'out of usage';
-  const { week, fiveHours } = usageNow(a, now);
-  if (fiveHours !== null && fiveHours > (week ?? -1)) return `5 h ${Math.round(fiveHours)}% used`;
-  return week === null ? 'not measured' : `Week ${Math.round(week)}% used`;
-}
+/** What is said in the place of its figures, or of when they were read: what keeps it from being used, or that nobody read them yet. */
+export const usageLine = (a: AccountInfo): string => (a.status === 'needs-login' ? 'needs a login' : a.status === 'depleted' ? 'out of usage' : 'not measured');
 
 export type UsageLevel = 'none' | 'low' | 'mid' | 'high';
 /** How near its limit a figure is: calm, from 70% a warning, from 90% near the limit; an `old` one says nothing of now, so it has none. The colours are app.css's. */
@@ -35,11 +29,11 @@ export const usageRead = (a: AccountInfo): string => (a.usage && !Number.isNaN(D
 
 /** Both of its figures in words, for who hears the page: «Week 38% used, 5 h 12% used, read 4m ago»; that it is out of usage goes first. */
 export function usageSaid(a: AccountInfo, now: number): string {
-  if (a.status === 'needs-login') return usageLine(a, now);
+  if (a.status === 'needs-login') return usageLine(a);
   const { week, fiveHours } = usageNow(a, now), out = a.status === 'depleted', old = usageOld(a, now);
   const figure = (of: string, pct: number | null) => pct !== null && `${of} ${Math.round(pct)}% used${!out && usageLevel(pct, old) === 'high' ? ', near its limit' : ''}`;
   const figures = [figure('Week', week), figure('5 h', fiveHours)].filter(Boolean);
-  return [out && 'out of usage', ...figures, !out && !figures.length && 'not measured', usageRead(a)].filter(Boolean).join(', ');
+  return [out && usageLine(a), ...figures, !out && !figures.length && usageLine(a), usageRead(a)].filter(Boolean).join(', ');
 }
 
 // ---- whether it can take a session on

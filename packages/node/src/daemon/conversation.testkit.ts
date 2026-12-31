@@ -6,6 +6,7 @@ import path from 'node:path';
 import { transcriptPath } from '@fleet/claude';
 import type { NodeToHub } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
+import type { ResourceReader } from '../resources/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { loadState, saveState } from '../store/index.ts';
 import { sleep } from '../util.ts';
@@ -47,10 +48,10 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   let d: Daemon | null = null;
   const end = async () => { await d?.shutdown(); for (const s of d?.sessions.values() ?? []) s.dispose(); d = null; };
   t.after(async () => { await end(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }); });
-  /** The node starts, or starts again: what the one before saved, it resumes. */
-  const node = async (more: Partial<ConstructorParameters<typeof Daemon>[0]> = {}) => {
+  /** The node starts, or starts again: what the one before saved, it resumes. `reader`: the computer it asks what is taken and free; absent, this one. */
+  const node = async (more: Partial<ConstructorParameters<typeof Daemon>[0]> = {}, reader?: ResourceReader) => {
     await end();
-    d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0', ...more }, spawner);
+    d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0', ...more }, spawner, reader);
     (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push(m.event); };
     d.accounts.authStatus = asks;
     await d.start();

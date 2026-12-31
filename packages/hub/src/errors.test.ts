@@ -31,6 +31,14 @@ test('N-14 AC-3: a stop that failed, and a handoff that could not go on for it, 
   assert.deepEqual([`${words}7)`, `handoff failed: ${words}7)`].map((w) => nodeError(w).status), [409, 409]);
 });
 
+test('AUTO-USAGE: a check of usage asked for beside a login of its account, and one that a login ends, is a 409 too', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/daemon/account-book.ts'), 'utf8');
+  const said = (re: RegExp) => re.exec(source)?.slice(1) ?? assert.fail(`the sentence is read from the node's source: ${re}`);
+  const [refused] = said(/new Error\(`(a login of [^`]+)`/), [ended] = said(/new Ended\(`([^`]+)\$\{own\.ended\}`/), [why] = said(/endCheck\(id, '(a login [^']+)'\)/);
+  assert.deepEqual([refused.replace('${name}', 'work'), ended + why].map((w) => [w, nodeError(w).status]), [
+    ['a login of work is already under way: finish or close it first', 409], ['the check of its usage was ended: a login is already under way there', 409]], 'as docs/spec.md has them');
+});
+
 test('what became of a session while a move or a start of it waited for the login of its account is a 409 too', () => {
   const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/daemon/restart.ts'), 'utf8');
   const stopped = [...source.matchAll(/stoppedSince\(s, '([^']+)'\)/g)].map(([, when]) => `the session was stopped ${when}`);

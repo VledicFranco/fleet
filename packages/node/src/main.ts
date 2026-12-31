@@ -1,13 +1,9 @@
-// fleet-node's entry: configuration from the environment (docs/spec.md «Configuration»), the Daemon started, and a
+// fleet-node's entry: configuration from the environment (daemon/config.ts, docs/spec.md «Configuration»), the Daemon started, and a
 // graceful stop on SIGINT, SIGTERM or SIGHUP (a second signal, or 20 s, kills the sessions at once). Run by fleet-keeper
 // (ADR-006), it can update itself: it stops with its sessions saved and the keeper starts the new release.
-import os from 'node:os';
-import path from 'node:path';
-import { Daemon } from './daemon/index.ts';
+import { configFrom, Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
-import { USAGE_CHECK_MS } from './accounts/index.ts';
-import { limitsOf } from './resources/index.ts';
-import { NODE_EXIT_HELD, NODE_EXIT_REFUSED, numberEnv } from '@fleet/protocol';
+import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';
 
 const env = process.env;
@@ -21,32 +17,8 @@ delete env.FLEET_KEEPER_CANARY;
 // Fleet's own tsconfig, which tsx read at the start (childEnv): a session's tsx must find its project's.
 if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
-const { maxSessions, memoryLimit, problems } = limitsOf(env);
-const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
-/** Each reading starts a `claude`: an interval shorter than this is a mistake (15 meant as minutes), never what the owner wants of it. */
-const USAGE_CHECK_LEAST_MS = 3000;
-/** A setting in ms; undefined where it is unset, or is none, which is said in the log: its default holds. */
-const ms = (key: string, min: number) => numberEnv(env, key, { min, max: 3_600_000, whole: true, unit: 'ms' }, (what) => console.error(`[fleet-node] ${what}: using the default`));
-const cfg = {
-  name,
-  dataDir: path.resolve(env.FLEET_NODE_DATA ?? path.join(os.homedir(), '.fleet', 'node')),
-  hubUrl: env.FLEET_HUB_URL ?? 'ws://127.0.0.1:7300',
-  nodeToken: env.FLEET_NODE_TOKEN ?? '',
-  roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
-  claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
-  maxSessions,
-  memoryLimit,
-  accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
-  heartbeatMs: ms('FLEET_HEARTBEAT_MS', 100) ?? 15_000,
-  firstPromptMs: ms('FLEET_FIRST_PROMPT_MS', 1000),
-  usageCheckMs: (env.FLEET_USAGE_CHECK_MS?.trim() === '0' ? 0 : ms('FLEET_USAGE_CHECK_MS', USAGE_CHECK_LEAST_MS)) ?? USAGE_CHECK_MS,
-  browser: env.FLEET_BROWSER?.trim() || null,
-  noSessionBrowser: env.FLEET_SESSION_BROWSER?.trim().toLowerCase() === 'off',
-  version: '0.1.0',
-  release,
-  keeper,
-  onTrial,
-};
+const { settings, problems } = configFrom(env);
+const cfg = { ...settings, version: '0.1.0', release, keeper, onTrial };
 for (const p of problems) console.error(`[fleet-node] ${p}`);
 if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(NODE_EXIT_REFUSED); }
 
@@ -97,5 +69,5 @@ try {
   // keeper killed hard left behind is still stopping, which a keeper tries again for a minute.
   process.exit(e instanceof DataDirInUse ? (e.orphaned ? NODE_EXIT_HELD : NODE_EXIT_REFUSED) : 1);
 }
-console.log(`[fleet-node] ${name} (${daemon.nodeId}) up · data=${cfg.dataDir} · hub=${cfg.hubUrl} · claude=${daemon.claudeVersion ?? 'not found'} · roots=${daemon.roots.join(',')}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
+console.log(`[fleet-node] ${cfg.name} (${daemon.nodeId}) up · data=${cfg.dataDir} · hub=${cfg.hubUrl} · claude=${daemon.claudeVersion ?? 'not found'} · roots=${daemon.roots.join(',')}${release ? ` · release ${release.slice(0, 12)}` : ''}`);
 if (!daemon.claudeVersion) console.error(`[fleet-node] warning: \`${cfg.claudeBin} --version\` failed; sessions will not start until FLEET_CLAUDE_BIN points at Claude Code`);

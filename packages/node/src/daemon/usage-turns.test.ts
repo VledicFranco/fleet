@@ -1,7 +1,10 @@
 // What stands beside a reading of an account's usage (ADR-047), through the real Daemon and a stub PTY: other readings, a login, the owner's sessions, a change of
-// login, an hour that was only guessed. The test plays Claude Code's screens.
+// login, an hour that was only guessed, a computer short of memory. The test plays Claude Code's screens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sleep } from '../util.ts';
 import { BOX, computer, PANEL, until } from './conversation.testkit.ts';
 
 const HOUR = 3_600_000, LONG = { timeout: 160_000 };
@@ -83,7 +86,7 @@ test('AUTO-USAGE: a check whose claude does not end holds up no login, and what 
   assert.deepEqual([d.accounts.must('acc_1').usage, checksOf(d)], [null, []]);
 });
 
-test('AUTO-USAGE: a reading takes no place of a session, types into none, and starts nothing the account has configured', LONG, async (t) => {
+test('AUTO-USAGE: a reading takes no place of a session, types into none, and starts none of the MCP servers the account has', LONG, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: HOUR, maxSessions: 2 }), mine = await c.spawn('at-work');
   c.runs[0].prints(BOX);
   const look = d.accounts.usage.look();
@@ -139,4 +142,49 @@ test('AUTO-USAGE: after a sleep an account whose end was only guessed is not cal
   d = await c.node();
   set({});
   assert.equal(now(), 'ready', 'none is read by itself here');
+});
+
+test('AUTO-USAGE: while the computer has less memory free than the owner\'s presence.json wants, no claude is started for a reading, and a guessed hour decides again; with enough free, the next look reads', LONG, async (t) => {
+  const real = performance.now.bind(performance), MB = 1024 * 1024, pc = { freeMb: 2000 };
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  const c = computer(t);
+  const d = await c.node({ usageCheckMs: HOUR }, { processes: async () => new Map(), machine: async () => ({ memBytes: (16_000 - pc.freeMb) * MB, totalBytes: 16_000 * MB, cpuMs: 0, cores: 1 }), rest() {} });
+  fs.writeFileSync(path.join(c.dir, 'data', 'presence.json'), JSON.stringify({ freeMemoryMb: 3000 }));
+  t.mock.method(console, 'error', () => undefined);
+  /** The computer is read, and again so many seconds on: short after 30 of them, enough again after 60. (One at a time: the daemon's own reading may be under way.) */
+  const stands = async (seconds: number) => { for (const s of [0, seconds]) { ahead += s * 1000; while (!await d.resources.read()) await sleep(20); } };
+  await stands(31);
+  await d.accounts.usage.look();
+  assert.equal(c.runs.length, 0, 'the memory is the owner\'s');
+  d.accounts.load(d.accounts.list().map((a) => ({ ...a, status: 'depleted', depletedReason: 'usage at 100%', depletedUntil: ago(HOUR), usage: { weekPct: 100, observedAt: ago(2 * HOUR), source: 'probe' } })));
+  d.accounts.recover();
+  assert.equal(d.accounts.must('acc_1').status, 'ready', 'no reading is about to say it');
+  pc.freeMb = 9000;
+  await stands(61);
+  const look = d.accounts.usage.look();
+  await plays(c, 0);
+  await look;
+  assert.equal(d.accounts.must('acc_1').usage?.weekPct, 72);
+});
+
+test('AUTO-USAGE: a limit notice on the screen of a check stops neither the check nor its account: the panel says how it stands', LONG, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: HOUR }), logged = t.mock.method(console, 'error', () => undefined);
+  const look = d.accounts.usage.look();
+  await until(() => c.runs.length > 0);
+  c.runs[0].prints(`${BOX}\x1b[H\x1b[3B  ⎿  You've hit your weekly limit · resets Dec 16 at 10pm (UTC)`);
+  await until(() => c.runs[0].written.includes('\r'));
+  c.runs[0].prints(PANEL);
+  await look;
+  const { status, usage } = d.accounts.must('acc_1');
+  assert.deepEqual([status, usage?.weekPct, c.events, logged.mock.calls.length], ['ready', 72, [], 0]);
+});
+
+test('AUTO-USAGE: what a check left in a node that was killed goes as the node starts again; of a session that is saved nothing does', LONG, async (t) => {
+  const c = computer(t);
+  await c.node();
+  const mine = await c.spawn('at-work'), sessions = path.join(c.dir, 'data', 'sessions'), left = path.join(sessions, 'c0ffee00-0000-4000-8000-0000000000d1');
+  fs.cpSync(mine.dir, left, { recursive: true });
+  await c.node();
+  assert.deepEqual([fs.readdirSync(sessions), fs.readdirSync(mine.dir).length > 0], [[mine.id], true]);
 });
