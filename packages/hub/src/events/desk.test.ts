@@ -226,7 +226,8 @@ test('V-17 AC-1: an event that waits names the open workstreams that wait for it
     for (let i = 1; i <= EVENT_LIMITS.waitingPerSource + 1; i++) door!.offer('door', opened(`k${i}`));
     const [mark] = b.db.outside.list({ state: 'waiting', limit: 1000 }).filter((e) => e.kind === EVENT_TURNED_AWAY);
     assert.deepEqual([b.one.get(mark.id).workstreams, b.one.get(mark.id - 1).workstreams], [undefined, [2]]);
-    assert.deepEqual(b.desk([b.sensor, new Sensor('workstream', [{ id: 'due' }])]).brings(), ['sensor.door', 'sensor.roof'], 'what can be waited for: not what brings a workstream back itself');
+    const all = b.desk([b.sensor, new Sensor('workstream', [{ id: 'due' }]), new Sensor('clock', [{ id: 'file', problem: 'its file has a mistake', standIn: true }])]);
+    assert.deepEqual([all.brings(), all.list().sources.at(-1)], [['sensor.door', 'sensor.roof'], { id: 'clock.file', waiting: 0, problem: 'its file has a mistake' }], 'what can be waited for: not what brings a workstream back itself, nor what only says a problem');
   } finally { b.close(); }
 });
 

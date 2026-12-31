@@ -100,6 +100,7 @@ test('an edit needs no restart: new times count from the edit, other words chang
     b.hub().source.tick();
     assert.equal(b.events().length, 1);
     assert.deepEqual(b.hub().desk.list({ limit: 0 }).sources.find((s) => s.id === 'clock.file')?.problem, 'time-place.json:2: schedules[0].time: a time is written 09:00, from 00:00 to 23:59');
+    assert.deepEqual(b.hub().desk.brings(), [], 'V-17: nobody waits for the mistake itself');
     b.remove();
     b.hub().source.tick();
     edit('2027-01-02T11:01Z', zoned({ id: 'plants', summary: 'Water', time: '10:30' }));

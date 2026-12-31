@@ -80,7 +80,7 @@ test('V-17 AC-2: fleet_card_ask says every time which workstreams the card is ab
   assert.deepEqual(t.calls.map((c) => c[2]), [mine, { ...mine, workstreams: [4, 6] }]);
   const says = shape.shape.workstreams.description!;
   assert.match(says, /^the open workstreams and to-dos this card is about, by id; \[\] when it is about none\. /);
-  assert.match(says, / refused \(409\), and the refusal names every such card and what it is about\. Then ask about the rest alone, or settle the event that made you ask as carded to that card and tell the owner in the conversation what is new\. /);
+  assert.match(says, / refused \(409\), and the refusal names every such card and what it is about\. Then ask about the rest alone, or tell the owner in the conversation what is new and settle the event that made you ask as attached to its workstream; only the day of a to-do \(workstream\.due\) is carded to that card, and only where it asks whether that to-do is done: such a card ends with its to-do, unless any other event is carded to it\. /, 'what the hub does by it: reminders/cards.test.ts');
   assert.match(says, / A hub that refuses workstreams \(400\) is older: ask with \[\]$/);
   assert.match(t.about('fleet_card_ask'), / nothing of this call is kept, but for the workstreams of one that named none\. /);
   assert.ok(Buffer.byteLength(t.about('fleet_card_ask')) <= 2048, 'Claude Code keeps 2,048 characters of it');

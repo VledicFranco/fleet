@@ -16,7 +16,7 @@
 
 ## Decision
 1. **A wait may name the source it hears by:** `waits.on`, `source:<id>`, beside any kind, a day too. It is one of the sources set up on this hub (404 with the list otherwise): one misspelt would be waited
-   for in silence. The source by which a workstream comes back (`workstream.*`) is none.
+   for in silence. The source by which a workstream comes back (`workstream.*`) is none, nor is `clock.file`, which only says that the clock's file has a mistake.
 2. **The hub names the match, and does nothing by it.** An event that waits is given with the open workstreams that wait for its source, by their ids. That is worked out at each read and kept nowhere, so a wait that is
    set after the event came still meets it. Equal ids prove neither who wrote it nor that this is the answer: they are no leave for anything. No word of an event is ever compared with anything.
 3. **Lysica attaches it, and the hub writes it on the timeline, once:** its source and its summary, by the hub (`source: fleet`), marked `outside`, with the event's id. Both or neither: a timeline that is full refuses, and
@@ -44,7 +44,9 @@
 - A source is a sender, not a subject: with one sender for ten builds, each of the ten names every workstream that waits for it, and she tells them apart by reading.
 - A source that is taken away after a wait was set brings nothing more: the workstream comes back by its silence.
 - A question she words as being about no workstream is unknown to the rule. Nothing checks her words.
-- A card that waits for four weeks holds back every other question about its matter that long. She then tells the owner in the conversation what is new.
+- A card that waits for four weeks holds back every other question about its matter that long, a new day of a to-do on it included. She then tells the owner in the conversation what is new, and attaches the event that made her
+  ask. She does not card it to the card that waits: the hub takes a card back with its to-dos only while nothing but their days is carded to it (A-13, `packages/hub/src/reminders/cards.ts`), so a reminder the owner answered by
+  voice would stand for its four weeks. For the same reason a to-do's day is carded only to a card that asks whether it is done: any other question would go as the to-do gets another day.
 - **Undone by a revert.** Every new field is optional, and a hub from before keeps those of a workstream. Two things to know: such a hub drops the ids of a card it writes back, so a second card may then come; and it **does not
   start with a domains file that has `quietDays`**, so that key is written once this release has stayed and is taken out before going back.
 - Not measured: how often she names the right workstreams on a card, and how often a source's event is what was waited for.

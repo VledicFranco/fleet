@@ -112,9 +112,9 @@ export class EventDesk {
 
   get(id: number): WholeOutsideEvent { return this.named([this.kept(id)])[0]; }
 
-  /** The sources a workstream may wait for: those set up now, but not the one by which a workstream comes back itself. */
+  /** The sources a workstream may wait for: those set up now, but not the one by which a workstream comes back itself, nor one that only says a problem. */
   brings(): string[] {
-    return this.sources.filter((s) => s.name !== COMES_BACK).flatMap((s) => this.originsOf(s).map((o) => `${s.name}.${o.id}`));
+    return this.sources.filter((s) => s.name !== COMES_BACK).flatMap((s) => this.originsOf(s).filter((o) => !o.standIn).map((o) => `${s.name}.${o.id}`));
   }
 
   private kept(id: number): WholeOutsideEvent {

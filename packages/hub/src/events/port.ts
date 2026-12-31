@@ -2,8 +2,8 @@
 // door it is handed. A new source is its own folder and one more element of the list in parts.ts; nothing here changes.
 import type { NewOutsideEvent } from '@fleet/protocol';
 
-/** One sender or account of a source. `problem`, in Fleet's own words: why it brings nothing now, or what it last refused. */
-export interface EventOriginInfo { id: string; domain?: string; problem?: string }
+/** One sender or account of a source. `problem`, in Fleet's own words: why it brings nothing now, or what it last refused. `standIn`: it is no sender and is listed for its `problem` alone, so no workstream may wait for it. */
+export interface EventOriginInfo { id: string; domain?: string; problem?: string; standIn?: true }
 
 export interface EventSource {
   /** EventSourceName: `webhook`, `clock`. */

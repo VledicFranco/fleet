@@ -1115,7 +1115,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   until an id or null takes its place, and is not taken again after that. Whichever is replaced stands on the timeline, so an id can be put back. It groups and shows, and **opens and closes nothing:** no permission, secret or folder is ever decided by it, for Lysica
   may change it also after she has read outside text.
 - **It may wait for a source of outside events** (V-17, [ADR-053](decisions/ADR-053-what-a-workstream-waits-for-names-it-and-one-card-asks-about-it.md)): `waits.on`, `source:<id>` («Outside events»), beside any kind, a day too. It has to be one that is set up on this hub (404, naming
-  those that are), and never `workstream.due` or `workstream.quiet`, by which one comes back itself. Every event that comes from there then names the workstream to Lysica for as long as it waits: a match of the source's id and nothing more, so it is no proof of who
+  those that are), and never `workstream.due` or `workstream.quiet`, by which one comes back itself, nor `clock.file`, which only says that the file of the clock has a mistake («Time and weather»). Every event that comes from there then names the workstream to Lysica for as long as it waits: a match of the source's id and nothing more, so it is no proof of who
   wrote it, no sign that it is what was waited for, and no leave for anything. The wait ends as she sets the next step, not by the event. A source taken away later brings nothing more, and the workstream comes back by its silence.
 - **A to-do (A-13) is a workstream with one mark, `todo`: who does it.** It is one thing to be done once («remind me», «do this»): `owner` when it takes their hands, voice or
   presence, `lysica` when she does it. One request keeps it, with its domain and, in `waits`, its day. It has no store, timeline, list, bound or tool of its own: all that holds for a
@@ -1132,7 +1132,9 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
     owner's put back to the day it was moved from, which is not brought twice: her tool says to ask on a card again and to settle that day's event to it. A card to which no event is settled, or none any more
     (her tools say to leave a to-do's as it is), ends as any other, by an answer or at its end.
   - **Known limit:** a reminder is one of the five cards that may wait from her, so five that nobody answers, by a tap or by voice, hold back every other question of hers (429) until one of them ends, four weeks
-    at most. A to-do whose card is refused for that she says in one sentence in her next answer to the owner, and settles its event to the to-do.
+    at most. A to-do whose card is refused for that she says in one sentence in her next answer to the owner, and settles its event to the to-do. While a card that names a to-do waits, a new day of that to-do (one card
+    asked about three, and one of them was moved) or a question about it gets no card of its own either (409, V-17): she says it in the conversation, and settles the event to the to-do, never to that card, which would then not
+    end with its to-do; only the day of a to-do goes to the card that waits, and only where that asks whether the to-do is done. Her tool says so (`fleet_card_ask`).
   - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it. A person or a document it waits for goes with the step, as a workstream's does, and so does the source named beside its day (`on`).
   - **A day that is over is refused** (400, which says what day it is), wherever the owner may be: before today on the clock twelve hours behind UTC. So is handing it over (`todo` in an
     update) with such a day, until it has another or none. A workstream still takes one (V-13). **A day that has come and is not over there yet is taken,** as it is handed over too, and one that was brought already is not brought

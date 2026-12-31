@@ -54,7 +54,7 @@ export class ClockSource implements EventSource {
 
   origins(): EventOriginInfo[] {
     const { plans, problem: mistake } = this.file.read();
-    if (mistake) return [{ id: 'file', problem: mistake }];
+    if (mistake) return [{ id: 'file', problem: mistake, standIn: true }];
     return (plans?.schedules ?? []).map((s) => {
       const h = this.handled.get(s.id);
       const late = s.date && h && !h.came && h.plan === planOf(s, plans!.timeZone) && dueBetween(s, plans!.timeZone, -Infinity, Date.parse(h.upTo)).length > 0;

@@ -39,10 +39,10 @@ function bench(t: TestContext) {
     look: () => { later(); source.tick(); },
     /** One that waits for today: a to-do and who does it, or with null a workstream. */
     due: (todo: 'owner' | 'lysica' | null = 'owner'): number => workstreams.open({ objective: 'Call the dentist', done: 'a day is set', ...(todo ? { todo } : {}), waits: { kind: 'date', what: TODAY } }, 'supervisor').id,
-    /** Her card, a minute later, with the waiting events of these settled to it; or another's. */
-    says: (what: string, ids: number[], by: 'supervisor' | 'human' = 'supervisor'): string => {
+    /** Her card, a minute later, with the waiting events of these settled to it; or another's. `about`: the ones it names (V-17). */
+    says: (what: string, ids: number[], by: 'supervisor' | 'human' = 'supervisor', about?: number[]): string => {
       later();
-      const asked = { what, why: 'You asked to be reminded of it today.', options: [{ id: 'done', label: 'Done', cost: 'nothing' }, { id: 'drop', label: 'Drop it', cost: 'nothing' }], recommend: 'done', undo: 'Tell me.', until: new Date(Date.now() + 28 * 86_400_000).toISOString() };
+      const asked = { what, why: 'You asked to be reminded of it today.', options: [{ id: 'done', label: 'Done', cost: 'nothing' }, { id: 'drop', label: 'Drop it', cost: 'nothing' }], recommend: 'done', undo: 'Tell me.', until: new Date(Date.now() + 28 * 86_400_000).toISOString(), ...(about ? { workstreams: about } : {}) };
       const { id } = by === 'supervisor' ? cards.askAsLysica(asked) : cards.ask(asked, 'human');
       for (const e of desk.list({ source: 'workstream.due' }).events) if (ids.includes(Number(e.key.split(':')[0]))) desk.triage(e.id, { outcome: 'carded', ref: `card:${id}` }, 'supervisor');
       return id;
@@ -210,4 +210,55 @@ test('A-13: an answer the owner gave stands, though the to-do is closed before s
   b.hub.db.state('workstreams', (v) => v).set(String(broken.id), { planted: true });
   assert.deepEqual([b.state(broken.card), b.cards.stateOf(fine.card)], ['open', 'withdrawn']);
   assert.ok(log.mock.calls.some((c) => String(c.arguments[0]).startsWith(`[fleet-hub] card ${broken.card} could not end with its to-do: `)));
+});
+
+// V-17: one card at a time waits about a to-do. What she does with the event that made her ask is said in fleet_card_ask (mcp/src/cards.ts), and these are why.
+const refused = (e: unknown) => (e as { status?: number }).status === 409;
+
+test('V-17 AC-1 AC-2: what a to-do waits for comes while its card waits: a second card is refused, and attached to the to-do the event is on its timeline and the card ends with it; carded to that card, it is on none and the card stands', (t) => {
+  const b = bench(t);
+  const settled = (['attached', 'carded'] as const).map((outcome) => {
+    const { id } = b.workstreams.open({ objective: 'Call the dentist', done: 'a day is set', todo: 'owner', waits: { kind: 'date', what: TODAY, on: 'source:webhook.mail' } }, 'supervisor');
+    b.look();
+    const card = b.says(`Is the dentist called (${id})?`, [id], 'supervisor', [id]);
+    b.mail.offer('mail', { key: `mail-${id}`, kind: 'mail', summary: 'The dentist wrote' });
+    const [event] = b.desk.list().events;
+    assert.deepEqual([event.source, event.workstreams], ['webhook.mail', [id]]);
+    assert.throws(() => b.says(`Does Friday suit you (${id})?`, [], 'supervisor', [id]), refused);
+    b.desk.triage(event.id, { outcome, ref: outcome === 'attached' ? `workstream:${id}` : `card:${card}` }, 'supervisor');
+    b.close(id);
+    return [outcome, b.workstreams.timeline(id).entries.some((e) => e.event === event.id), b.state(card)];
+  });
+  assert.deepEqual(settled, [['attached', true, 'withdrawn'], ['carded', false, 'open']]);
+});
+
+test('V-17: a new day of a to-do whose card for several waits is refused a card of its own: carded to that one, it stands until this to-do is over as well', (t) => {
+  const b = bench(t);
+  const [one, two] = [b.due(), b.due()];
+  b.look();
+  const card = b.says('Are these two done?', [one, two], 'supervisor', [one, two]);
+  b.plan(one, b.day(TOMORROW));
+  t.mock.timers.setTime(Date.parse(`${TOMORROW}T08:00:00Z`));
+  b.look();
+  const [day] = b.desk.list().events;
+  assert.equal(day.key, `${one}:${TOMORROW}`);
+  assert.throws(() => b.says('Is the dentist called?', [], 'supervisor', [one]), refused);
+  b.desk.triage(day.id, { outcome: 'carded', ref: `card:${card}` }, 'supervisor');
+  b.close(two);
+  assert.equal(b.state(card), 'open', 'the other one\'s day has come');
+  b.close(one);
+  assert.equal(b.state(card), 'withdrawn');
+});
+
+test('V-17: the day of a to-do comes while a card that asks something else about it waits: attached to the to-do it leaves that question, carded to it the question would go as the to-do gets another day', (t) => {
+  const b = bench(t);
+  const settled = (['attached', 'carded'] as const).map((outcome) => {
+    const id = b.due();
+    const card = b.says(`May I look for another dentist (${id})?`, [], 'supervisor', [id]);
+    b.look();
+    b.desk.triage(b.desk.list().events[0].id, { outcome, ref: outcome === 'attached' ? `workstream:${id}` : `card:${card}` }, 'supervisor');
+    b.plan(id, b.day(LATER));
+    return [outcome, b.state(card)];
+  });
+  assert.deepEqual(settled, [['attached', 'open'], ['carded', 'withdrawn']]);
 });
