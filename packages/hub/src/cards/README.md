@@ -49,7 +49,7 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
   must not vanish, and an asker that floods spends only its own places.
 - **Its asker is gone.** Its session was removed, or ended ten minutes ago: the card is taken back, since nobody would act
   on the answer; so is one the hub itself asked, once the session was given other work, and once it was stopped its answer is not told any more either. A session on a computer that is away, or that lists it in a way this hub cannot read, still waits (`Hub.gone`), and so does Lysica's while she is down, as Fleet wakes
-  her; not once another has her place.
+  her; not once another has her place. One of hers that said the day of a to-do goes the same way once that to-do is over (`../reminders/cards.ts`, A-13): the owner told her by voice, and no tap is owed.
 - **A card of Lysica's own is hers, not her session's** (V-8, `isHers`: made with the supervisor's credential). It is not taken back when her
   session ends, and goes on to the one that takes her place (`follow`), with the sessions it was typed into before (`into`): one that took the note
   has heard it. What nobody can know: a session that took it and whose computer never said so; then her next one is told too.

@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { hubFeatures } from './api/index.ts';
 import { readHubEnv } from './config.ts';
 import type { NodeInfo, PresenceMessage, SessionInfo } from '@fleet/protocol';
 import { HttpError } from './errors.ts';
@@ -263,6 +264,50 @@ test('V-10 AC-1: the hub\'s start and its own answers name the commander the per
     assert.equal(hub.commander(), 'Lysica', 'nobody chose');
   } finally {
     log.mock.restore();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('A-13 AC-3: a to-do the owner tells her is done takes its card with it in that very request: after five of them in three weeks her next question is asked, and none waits for a tap', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-01T12:00:00Z') });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const cards = parts.cards!, desk = parts.events.desk!;
+  type Handler = (c: unknown) => unknown;
+  const routes = new Map<string, Handler>();
+  for (const f of hubFeatures(hub, parts)) f.routes?.({ route: (method: string, p: string, h: Handler) => routes.set(`${method} ${p}`, h) } as never);
+  /** A request of hers, as her tools make it. */
+  const hers = async <T>(route: string, body: object, ...params: string[]) => await routes.get(route)!({ actor: 'supervisor', params, body, url: new URL('http://hub/') }) as T;
+  const options = [{ id: 'yes', label: 'Yes', cost: 'nothing' }, { id: 'no', label: 'No', cost: 'nothing' }];
+  const ask = (what: string, until?: string) => hers<{ id: string; state: string }>('POST /api/cards', { what, why: 'You asked for it.', options, recommend: 'yes', undo: 'Tell me.', ...(until ? { until } : {}) });
+  hub.sessions.set('her', { id: 'her', nodeId: 'n1', accountId: 'a1', role: 'supervisor', name: 'Lysica', cwd: '/w', state: 'idle', createdAt: '' } as SessionInfo);
+  try {
+    cards.serve();
+    const days = ['02', '07', '12', '17', '22'].map((d) => `2030-01-${d}`);
+    for (const what of days) await hers('POST /api/workstreams', { objective: 'Call them', done: 'they were called', todo: 'owner', waits: { kind: 'date', what } });
+    for (const [i, day] of days.entries()) {
+      t.mock.timers.setTime(Date.parse(`${day}T09:00:00Z`));
+      desk.standby();
+      desk.serve(); // it looks as it starts
+      const { id } = await ask(`Did you call them (${day})?`, new Date(Date.now() + 28 * 86_400_000).toISOString());
+      await hers('POST /api/events/:id/triage', { outcome: 'carded', ref: `card:${id}` }, String(desk.list().events[0].id));
+      assert.equal(cards.stateOf(id), 'open');
+      t.mock.timers.setTime(Date.parse(`${day}T18:00:00Z`));
+      await hers('POST /api/workstreams/:id/close', { lesson: 'The owner called them today.' }, String(i + 1));
+      assert.equal(cards.stateOf(id), 'withdrawn');
+    }
+    t.mock.timers.setTime(Date.parse('2030-01-23T09:00:00Z'));
+    assert.equal((await ask('May I write to the landlord?')).state, 'open');
+    assert.equal(cards.open().length, 1);
+  } finally {
+    desk.standby();
+    cards.standby();
     hub.closeAll();
     parts.vault.vault?.close();
     db.close();

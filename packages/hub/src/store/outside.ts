@@ -75,6 +75,11 @@ export class OutsideStore {
     return rows.map(toEvent);
   }
 
+  /** Every event settled to the decision card `id`, whichever source brought it. */
+  cardedTo(id: string): OutsideEvent[] {
+    return (this.db.prepare(`SELECT ${LISTED} FROM outside_events WHERE state = 'carded' AND ref = ?`).all(`card:${id}`) as Row[]).map(toEvent);
+  }
+
   decide(id: number, d: { state: EventOutcome; by: Actor; at: string; ref?: string }): void {
     this.db.prepare('UPDATE outside_events SET state = ?, decided_by = ?, decided_at = ?, ref = ? WHERE id = ?').run(d.state, d.by, d.at, d.ref ?? null, id);
   }

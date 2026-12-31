@@ -1,7 +1,7 @@
 // When an open workstream comes back to Lysica (V-13), pure: the day it waits for has come, or nothing was written on it for
 // three whole days. Both go by the days on the owner's clock, so all that comes back on one day comes as that day begins, in
-// one go. A to-do of the owner's (A-13) comes for its day alone. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
-import { EVENT_LIMITS, type NewOutsideEvent, type Workstream } from '@fleet/protocol';
+// one go. A to-do of the owner's (A-13) comes for its day alone, and the card that says it ends with it. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
+import { EVENT_LIMITS, type NewOutsideEvent, type OutsideEvent, type Workstream } from '@fleet/protocol';
 import { dayIn } from '../days.ts';
 
 const DAY_MS = 86_400_000;
@@ -36,4 +36,21 @@ export function cameBack(w: Workstream, now: number, zone: string): Back[] {
     out.push(back('quiet', w.updatedAt, written, `Workstream ${w.id} went quiet: nothing was written on it since ${written}`));
   }
   return out;
+}
+
+/** The workstream and the day that an event of the origin `due` says, as `cameBack` keyed it; null for any other. By its source, which the hub joins: a kind may be its sender's own word. */
+export function saysDay({ source, key }: Pick<OutsideEvent, 'source' | 'key'>): { workstream: number; day: string } | null {
+  const [, id, day] = (source === 'workstream.due' && /^(\d+):(\d{4}-\d\d-\d\d)$/.exec(key)) || [];
+  return id && day ? { workstream: Number(id), day } : null;
+}
+
+/**
+ * Whether the to-do `w` needs no answer any more to a card asked at `asked` because its `day` had come: since then it was closed, or it is the
+ * owner's and was given another day. What was so before she knew as she asked. One she does herself keeps its card until it is closed (there it
+ * asks whether she may), and what is no to-do keeps it whatever becomes of it: a new step answers no question.
+ */
+export function endsCard(w: Workstream, day: string, asked: string): boolean {
+  if (!w.todo) return false;
+  if (w.closed) return w.closed.at >= asked;
+  return w.todo === 'owner' && w.waits?.kind === 'date' && w.waits.what !== day && w.waits.at >= asked;
 }

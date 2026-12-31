@@ -1113,12 +1113,19 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   The mark gives nobody leave for anything: neither arbitration, the gate nor a standing rule reads it. What it changes:
   - **Its day is said once, and one of the owner's is never asked after:** `workstream.due` as for any, and no `workstream.quiet` for one of the owner's (below). One of hers comes back for its silence as a workstream does.
     She says one of the owner's on a decision card and settles its event to that card, and her tool has her ask it for four weeks: with no end given it would be over in one («Decision cards»), perhaps before an owner who
-    is away has seen it. **When the card ends unanswered** she is told so, as of any card, and that is all: the to-do stays in the list and the digest, and is not brought up again until it is given a new day. While it
-    waits, the card is one of the five that may wait from her; where the next is refused for that (429), its event stays among those that wait, and she asks once one is answered.
+    is away has seen it. **When the card ends unanswered** she is told so, as of any card, and that is all: the to-do stays in the list and the digest, and is not brought up again until it is given a new day. On a
+    page opened anew it stands behind every question of hers that ends sooner, also one asked later: the tray, the map and her conversation show the nearest end first.
+  - **That card ends with its to-do,** so what the owner told her by voice needs no tap and leaves no question behind: once every to-do whose day's event is settled to it was closed, or is the owner's and
+    was given another day, since the card was asked, the hub takes it back («Decision cards»; `withdrawn.why`: «each to-do it was for is closed or has another day»). It does so in the request that changed the
+    last of them, and looks again every 30 s and as it starts to serve. The card stands on where the to-do only gets another step, waits for a person or for no day, or is handed to Lysica (then until it is
+    closed); and where any other event is settled to it too, or the day of a workstream that is no to-do. One closed by mistake and taken up again has no card any more: she asks again. A card to
+    which she settled no event ends as any other, by an answer or at its end.
+  - **Known limit:** a reminder is one of the five cards that may wait from her, so five that nobody answers, by a tap or by voice, hold back every other question of hers (429) until one of them ends, four weeks
+    at most. A to-do whose card is refused for that she says in one sentence in her next answer to the owner, and settles its event to the to-do.
   - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it. A person or a document it waits for goes with the step, as a workstream's does.
   - **A day that is over is refused** (400, which says what day it is), wherever the owner may be: before today on the clock twelve hours behind UTC. So is handing it over (`todo` in an
     update) with such a day, until it has another or none. A workstream still takes one (V-13). **A day that has come and is not over there yet is taken,** as it is handed over too, and one that was brought already is not brought
-    again: her tool says to give it a new day, or to ask the owner on a card at once.
+    again: her tool says to give it a new day, or to ask the owner on a card at once and settle the event of that day to it.
   - `todo` in an update hands it over, makes a workstream one, or with null makes it a workstream again. Like a new parent it is in the log and not on the timeline.
   - One for today comes back within a minute of being kept: a day has no hour, and the owner's page is where it stands. No push reaches a closed page, so Fleet promises a day and never an hour.
   - **Known limit:** of one Lysica kept in a conversation that held outside text by then, the digest says whose it is and its day and holds back its words, as for any record of hers;
@@ -1160,7 +1167,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
   `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_open` and `fleet_workstream_next` take the domain by its id, which `fleet_status` lists. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
   with one that came back. Her charter sends every to-do to `fleet_workstream_open` (`todo`, `waits`), and how she handles one stands in the tools' own words, for the charter has no room: only the owner makes one; she confirms it in one sentence with the
-  day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
+  day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events and which ends with them. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)
@@ -1558,7 +1565,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
     `sentBy` stays `system`, and the gate counts the prompt as `untrusted` as every note, since it quotes the card.
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
-  ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer
+  ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place), and so is one of hers that said the day of to-dos, once they are over («Workstreams»); a session on a computer
   that is away, or that lists it in a way the hub cannot read («Node <-> hub» 10), still waits.
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the

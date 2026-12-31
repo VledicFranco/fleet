@@ -147,7 +147,8 @@ test('A-13 AC-1, AC-2: the tool that keeps a to-do says who may make one, how it
   assert.match((t.shapes.get('fleet_workstream_open')!.waits as z.ZodType).description ?? '', /for a to-do, the day it comes up; with a deadline, a day that leaves time to do it, and write the deadline in the objective/);
   const next = t.says.get('fleet_workstream_next')!;
   assert.match(next, / A to-do keeps its day when only its next step changes[,.]/);
-  assert.match((t.shapes.get('fleet_workstream_next')!.todo as z.ZodType).description ?? '', /; with a new day if its own has come, for the same day is not brought again: with none, one that is the owner's now goes on a card at once; /);
+  assert.match((t.shapes.get('fleet_workstream_next')!.todo as z.ZodType).description ?? '', /^hands a to-do over \(owner, lysica\)\. When its day has come already, that day is not brought again: give a new one, or, if it is the owner's now, ask on a card at once and settle the event of that day as carded to it\. null makes it a workstream$/);
+  assert.match(t.says.get('fleet_workstream_reopen')!, /, and a to-do's card, which ended as it was closed, is yours to ask again\. /);
   assert.match((t.shapes.get('fleet_workstream_close')!.lesson as z.ZodType).description ?? '', /of a to-do, how it ended, in four words or more/);
 });
 
@@ -158,6 +159,9 @@ test('A-13 AC-3: what to do when the day of a to-do has come: hers she does, unl
   // The hub ends a card nobody answers after a week, and takes no end past 30 days (cards/rules.ts): four weeks from any hour, in any zone, is under that.
   assert.match(says, / Ask it with `until` four weeks ahead: left out, the card ends in a week, and one that ended unanswered is asked no more\. /);
   assert.match(says, / settle each of their events as carded to it, and bring them up no more, also when nobody answers, until the owner does or a new day comes\./);
+  // The hub takes the card back (reminders/cards.ts of the hub), so the close is all it needs; and five that nobody answers leave no place for a sixth (cards/rules.ts there).
+  assert.match(says, / Done or dropped, also when they only tell you: close it, with how it ended; tomorrow: set the next day\. The card ends by itself once each to-do it was for is closed or has another day\. /);
+  assert.match(says, / Refused as five of yours wait \(429\): say it in one sentence in your next answer to the owner, then settle its event as attached to it\.$/);
 });
 
 test('A-13: no text of these tools is cut on its way to her: Claude Code keeps 2,048 characters of one', () => {

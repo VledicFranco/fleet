@@ -3,6 +3,7 @@
 // Etc/GMT+8 (eight hours behind UTC) and Etc/GMT-9 (nine ahead) are bare offsets: none is a place.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,8 @@ import { Workstreams } from '../workstreams/index.ts';
 import { WorkstreamReminders } from './index.ts';
 
 const at = (iso: string): number => Date.parse(iso);
+/** No decision card waits here: how one ends with its to-do is cards.test.ts. */
+const NO_CARDS = { open: () => [], takeBack: () => assert.fail('there is no card') };
 
 /** A hub's data folder with workstreams in it and the source behind the event desk, on the test's clock and in the owner's zone. */
 function bench(start: string, zone = 'Etc/UTC') {
@@ -23,8 +26,8 @@ function bench(start: string, zone = 'Etc/UTC') {
   /** A hub on that folder; `serve` is this hub getting the port. */
   const boot = () => {
     const db = new Db(dir);
-    const hub = { db, handingOver: false, event: (e: NewFleetEvent) => { log.push(e); }, audit: () => {} };
-    const source = new WorkstreamReminders(db, () => clock.zone, () => clock.now);
+    const hub = { db, bus: new EventEmitter(), handingOver: false, event: (e: NewFleetEvent) => { log.push(e); }, audit: () => {} };
+    const source = new WorkstreamReminders(hub, () => clock.zone, NO_CARDS, () => clock.now);
     const desk = new EventDesk(hub as unknown as Hub, [source], { now: () => new Date(clock.now) });
     return { db, source, desk, end: () => { desk.standby(); db.close(); }, workstreams: new Workstreams(db, () => clock.now) };
   };
@@ -50,7 +53,7 @@ test('V-13 AC-1: when the day a workstream waits for has come, one event names i
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: at('2030-01-14T23:59:59.500Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reminders-'));
   const db = new Db(dir);
-  const desk = new EventDesk({ db, handingOver: false, event: () => {}, audit: () => {} } as unknown as Hub, [new WorkstreamReminders(db, () => 'Etc/UTC')]);
+  const desk = new EventDesk({ db, handingOver: false, event: () => {}, audit: () => {} } as unknown as Hub, [new WorkstreamReminders({ db, bus: new EventEmitter() }, () => 'Etc/UTC', NO_CARDS)]);
   try {
     const workstreams = new Workstreams(db);
     const [{ id }, other] = [1, 2].map(() => workstreams.open({ objective: 'The passports', done: 'both are in the drawer' }, 'human'));
