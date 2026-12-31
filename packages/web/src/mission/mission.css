@@ -313,8 +313,9 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
 }
 /* Where the words that no decision waits have no room beside the counts, the shape with 0 stands for them. Measured in local CI's image: the words take
    115 px, a count under a finger 44, the dot 19, and the line has the window's width less 158. Beside three counts under 353 px the shape has none either,
-   nor has a computer's line: the line then says neither to the eye, and claims nothing. */
+   and is left out, which claims nothing. A computer's line is never left out: there the least urgent count, of what is not known, gives way to it, and stays
+   for who hears the page. */
 @media (max-width: 339px) { .hud-status[data-counts='1'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='1'] .hud-short { display: inline-flex; } }
 @media (max-width: 383px) { .hud-status[data-counts='2'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='2'] .hud-short { display: inline-flex; } }
 @media (max-width: 439px) { .hud-status[data-counts='3'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='3'] .hud-short { display: inline-flex; } }
-@media (max-width: 352px) { .hud-status[data-counts='3'] .hud-calm { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 352px) { .hud-status[data-counts='3'] .hud-none, .hud-status[data-counts='3']:has(.hud-where) .hud-count.tone-text-unknown { position: absolute; width: 1px; min-width: 0 !important; height: 1px; min-height: 0 !important; padding: 0; overflow: hidden; clip-path: inset(50%); } }

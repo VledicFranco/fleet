@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { AccountInfo, NodeInfo, PluginState, SessionInfo } from '@fleet/protocol';
 import { personas, wsManager } from '../data/index.ts';
-import { answered, draw, hub, hubSocket, newPage, put, reading, wait, withoutStylesheets } from '../page.testkit.ts';
+import { answered, draw, hub, hubSocket, newPage, put, reading, refusal, seen, wait, withoutStylesheets } from '../page.testkit.ts';
 
 withoutStylesheets();
 // React Flow measures a real page. What the canvas is told to show is kept: a count that goes to a card tells it which.
@@ -33,14 +33,22 @@ const hers = { id: 'c1', what: 'Ship the newsletter?', why: 'It is due today', o
 /** One of Fleet's own: no session asks it, so nothing on the map is about it. */
 const fleets = { ...hers, id: 'c2', what: 'Keep the old backups?', asker: { kind: 'owner', name: 'Fleet' }, by: 'system' };
 
-/** `low`: a wide window that is low, where the tray is a sheet too. `cover`: a panel stands beside the canvas. `commander`: what the hub answers when asked who commands, and when. */
-async function page(o: { nodes?: NodeInfo[]; sessions?: SessionInfo[]; phone?: boolean; low?: boolean; full?: boolean; accounts?: AccountInfo[]; cover?: 'none' | 'side'; herShows?: string; commander?: Promise<object> } = {}) {
+const FULL = () => reading(8192, 1, { limitMb: 7168, refuses: 'node memory cap reached: its sessions take 8192 MB' });
+/** A task that is done only when the owner says so. */
+const waits = { id: 7, objective: 'Ship the report', status: 'suspended', sessionId: null, nodeId: 'n1', cwd: '/w/shop', attempts: 1, maxAttempts: 3, updatedAt: '2026-01-01T00:00:00Z' };
+const taskEvent = (id: number) => ({ t: 'event', event: { id, at: '1970-01-01T00:00:00Z', kind: 'task.claimed', sessionId: 's1', data: {} } });
+
+/**
+ * `low`: a wide window that is low, where the tray is a sheet too. `cover`: a panel stands beside the canvas. `commander`: what the hub answers when asked who commands, and when.
+ * `tasks`, `resources`: what it answers when asked for the tasks and for what the computers take, and when; else no task, and a reading with no computer that is full.
+ */
+async function page(o: { nodes?: NodeInfo[]; sessions?: SessionInfo[]; phone?: boolean; low?: boolean; full?: boolean; accounts?: AccountInfo[]; cover?: 'none' | 'side'; herShows?: string; commander?: Promise<object>; tasks?: () => unknown; resources?: () => unknown } = {}) {
   newPage();
   shown.length = 0;
   put('matchMedia', (q: string) => ({ matches: o.phone ? /max-width: 1000px|max-aspect-ratio/.test(q) : !!o.low && /max-height: 480px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
-  hub.set('/api/tasks', () => ({ tasks: [] }));
+  hub.set('/api/tasks', o.tasks ?? (() => ({ tasks: [] })));
   hub.set('/api/lysica/personas', () => o.commander ?? COMMANDER);
-  if (o.full) hub.set('/api/resources', () => reading(8192, 1, { limitMb: 7168, refuses: 'node memory cap reached: its sessions take 8192 MB' }));
+  if (o.full || o.resources) hub.set('/api/resources', o.resources ?? FULL);
   const socket = hubSocket();
   wsManager.start();
   void personas.load(); // the app asks who commands (lysica/useLysica.ts, usePersonas)
@@ -92,17 +100,24 @@ test('H-22 AC-4: while nothing amber waits and every computer answers and has ro
 test('H-22 AC-5: a computer that is offline, or full, is named in that place, and «No decision waits.» is not said', async () => {
   const away = await page({ nodes: [node('n1', 'desk'), node('n2', 'shed', false), node('n3', 'barn', false)] });
   await away.heard();
-  assert.equal(away.p.text('no-decision'), 'shed and barn are offline.');
+  assert.equal(away.p.text('no-decision'), 'Offline: shed and barn.');
   // A name that a phone cuts is whole on the map: the line is a button that goes to the computer, and to the next of them.
   for (let i = 0; i < 3; i++) await away.p.tap('no-decision');
   assert.deepEqual(shown, ['n:n2', 'n:n3', 'n:n2']);
   await away.close();
   const full = await page({ full: true });
   await full.heard();
-  assert.equal(full.p.text('no-decision'), 'desk is full.');
+  assert.equal(full.p.text('no-decision'), 'Full: desk.');
   await full.p.tap('no-decision');
   assert.deepEqual(shown, ['n:n1']);
   await full.close();
+  // The full one waits for the owner: it is said first and gone to first, wherever it stands among the computers, so a line that is cut keeps it.
+  const both = await page({ full: true, nodes: [node('n2', 'shed', false), node('n1', 'desk')] });
+  await both.heard();
+  assert.equal(both.p.text('no-decision'), 'Full: desk. Offline: shed.');
+  for (let i = 0; i < 2; i++) await both.p.tap('no-decision');
+  assert.deepEqual(shown, ['n:n1', 'n:n2']);
+  await both.close();
   // That no decision waits names no computer, and goes nowhere: where a phone's line is full its shape stands for the words, which stay for who hears the page.
   const none = await page();
   await none.heard();
@@ -161,6 +176,73 @@ test('H-22 AC-6: no clock makes the claim: with what waits still on its way thre
   await old.close();
 });
 
+test('H-22 AC-4, AC-6: the page claims nothing until the tasks have answered since it was opened, seen again or back in reach, nor once a request for them failed or is under way for longer than a moment', async () => {
+  const out: Array<(r: object) => void> = [], answer = async (r: object) => { for (const yes of out.splice(0)) yes(r); await answered(); };
+  const { p, socket, heard, close } = await page({ tasks: () => new Promise((yes) => { out.push(yes); }) });
+  await heard();
+  assert.equal(p.text('no-decision'), null, 'the hub told all it tells by itself; whether a task waits for a yes it has not answered');
+  await wait(4000);
+  assert.equal(p.text('no-decision'), null, 'no clock says it either');
+  await answer({ tasks: [] });
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  // A task changed: for a moment what was said stands, so that the line does not blink at each of them; an answer that takes longer is not known.
+  await socket.says(taskEvent(61));
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  await wait(2100);
+  assert.equal(p.text('no-decision'), null, 'what the hub says of the tasks now is under way for more than 2 s');
+  await answer({ tasks: [waits] });
+  assert.deepEqual([p.text('count-needs-you'), p.text('no-decision'), p.text('task-confirm')], ['1needs you', null, 'Confirm']);
+  await answer({ tasks: [] });
+  await socket.says(taskEvent(62));
+  await answer({ tasks: [] });
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  // Seen again: the hub answers what the page asks then, and the tasks are asked anew; what they said while nobody looked is no answer to that.
+  await seen(false);
+  await answer({ tasks: [] });
+  await seen(true);
+  await socket.says({ t: 'pong' });
+  await answered();
+  assert.equal(p.text('no-decision'), null, 'seen again, the tasks not answered since');
+  await answer({ tasks: [] });
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  await close();
+  // The hub answers that it cannot say, each time: nothing is claimed, however often it is asked; once it answers, it is.
+  let asked = 0;
+  const failing = await page({ tasks: () => { asked++; throw refusal('the hub cannot say', 500); } });
+  await failing.heard();
+  await wait(11_000);
+  assert.deepEqual([failing.p.text('no-decision'), asked >= 3], [null, true]);
+  await failing.socket.says({ t: 'pong' }); // the hub is there all the while
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  await wait(5000);
+  assert.equal(failing.p.text('no-decision'), 'No decision waits.');
+  // One request that fails after a good one takes the claim back at once: the answer that stands is no longer known to be so.
+  hub.set('/api/tasks', () => { throw refusal('the hub cannot say', 500); });
+  await failing.socket.says(taskEvent(63));
+  await answered();
+  assert.equal(failing.p.text('no-decision'), null);
+  await failing.close();
+});
+
+test('H-22 AC-4, AC-5: which computer is full is known only by a reading: before the first, and after one that failed, the page says neither that a computer is full nor that no decision waits', async () => {
+  let reads!: (r: object) => void;
+  const { p, socket, heard, close } = await page({ resources: () => new Promise((yes) => { reads = yes; }) });
+  await heard();
+  assert.equal(p.text('no-decision'), null, 'the hub told all that waits, and no reading says whether a computer is full');
+  reads(FULL());
+  await answered();
+  assert.equal(p.text('no-decision'), 'Full: desk.');
+  // A reading that fails un-says nothing: the computer was full when last read, and the page does not say that no decision waits.
+  hub.set('/api/resources', () => { throw refusal('the hub cannot say', 500); });
+  await wait(10_000);
+  assert.equal(p.text('no-decision'), null);
+  await socket.says({ t: 'pong' }); // the hub is there all the while: a socket that says nothing for 15 s is given up
+  hub.set('/api/resources', FULL);
+  await wait(10_000);
+  assert.equal(p.text('no-decision'), 'Full: desk.');
+  await close();
+});
+
 test('H-22 AC-7: on a phone a tap on the count opens the tray, and the map stays where it was; at a desk it goes to what waits there', async () => {
   const phone = await page({ sessions: [idle, asks], phone: true });
   await phone.heard();
@@ -208,4 +290,9 @@ test('H-22 AC-7: a tap on the count always shows something: under a side panel, 
   await phone.p.tap('count-needs-you');
   assert.deepEqual([phone.p.props('needs-you-toggle')['aria-expanded'], shown], [false, ['lysica']]);
   await phone.close();
+  const desk = await page({ herShows: 'card-c1' });
+  await desk.heard([slack], [hers]);
+  await desk.p.tap('count-needs-you');
+  assert.deepEqual(shown, ['lysica'], 'at a desk too: the count leads to where it is answered');
+  await desk.close();
 });

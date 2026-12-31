@@ -10,12 +10,13 @@ import { seenReply } from '../lysica/index.ts';
 
 /**
  * `tidied`: another number each time the holes on the canvas are closed. `shown`: this tab is the one looked at. `look`: another one once the hub has said, for each time the owner
- * comes to the page, what ended that they have yet to see: the cards are placed then, with that first (scene.ts), and each keeps its place from there.
+ * comes to the page, what ended that they have yet to see: the cards are placed then, with that first (scene.ts), and each keeps its place from there. `known`: these are
+ * the hub's answer to the last asking (kit useTasks): until they are, the page does not know whether a task waits for the owner's yes.
  */
-export function useTasksDrawn(tidied: number, shown: boolean): { tasks: TaskInfo[]; look: number | null } {
+export function useTasksDrawn(tidied: number, shown: boolean): { tasks: TaskInfo[]; look: number | null; known: boolean } {
   const looked = useRef({ shown, times: 0 });
   if (looked.current.shown !== shown) looked.current = { shown, times: looked.current.times + 1 };
-  const { times } = looked.current, { tasks, asked } = useTasksToSee(times);
+  const { times } = looked.current, { tasks, asked, known } = useTasksToSee(times);
   const seen = useMemo(() => seenReply(), [tidied, times]);
   const stay = useRef<{ tasks: readonly TaskInfo[]; asked: number | null }>({ tasks: [], asked: null });
   const drawn = useMemo(() => {
@@ -24,5 +25,5 @@ export function useTasksDrawn(tidied: number, shown: boolean): { tasks: TaskInfo
     stay.current = { tasks: [...tasks.filter(taskEnded), ...were].filter((t) => endUnseen(t, seen)), asked };
     return [...tasks.filter((t) => !taskEnded(t)), ...stay.current.tasks];
   }, [tasks, asked, shown, seen]);
-  return { tasks: drawn, look: asked };
+  return { tasks: drawn, look: asked, known };
 }

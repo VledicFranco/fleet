@@ -54,14 +54,24 @@ test('H-22 AC-2: while messages wait the tray\'s last line says how many people 
   assert.deepEqual(says([plugin('slack', [chat('c1', [unnamed('1'), unnamed('2'), wrote('3', 'Ana')])]), plugin('whatsapp', [chat('c2', [unnamed('1'), wrote('2', 'Ana')])])]), ['4 people wrote', ['Ana']]);
   assert.deepEqual(says([plugin('slack', [chat('c1', [unnamed('1'), unnamed('2')])])]), ['2 people wrote', []]);
   assert.deepEqual(says([plugin('slack', [chat('c1', [wrote('1', 'Family', { who: '' }), wrote('2', 'Ana')])])]), ['2 people wrote', ['Family', 'Ana']], 'an empty name is no name: the chat\'s own stands for it');
-  // A connection that is not read now: its card says «When last read», and so does the line that counts its people.
+  // A connection that is not read now: its card says «When last read», and the line that counts its people is of then too.
   const old = { ...plugin('whatsapp', [chat('c2', [wrote('1', 'Eve')])]), instances: [{ id: 'c2', title: 'Home', health: 'stale', detail: null }] } as unknown as PluginState;
-  assert.deepEqual([says([old]), says([five, old])], [['1 person wrote, when last read', ['Eve']], ['5 people wrote, when last read', ['Ana', 'Luis', 'Marta', 'Dr. Soto']]]);
+  assert.deepEqual([says([old]), says([five, old])], [['1 person wrote', ['Eve']], ['5 people wrote', ['Ana', 'Luis', 'Marta', 'Dr. Soto']]]);
+  assert.deepEqual([people([old])!.old, people([five, old])!.old, people([five])!.old], [true, true, false]);
   assert.deepEqual([says([calendar]), says([])], [null, null]);
 
   const p = await draw(tray([five, calendar], {}, [asks]));
   assert.equal(p.text('people-wrote'), '5 people wroteAna, Luis, Marta, Dr. Soto');
   assert.ok(p.text('needs-you')!.endsWith('5 people wroteAna, Luis, Marta, Dr. Soto'), 'behind the permission and the clash');
+  // Of a connection that is not read now a clock stands before the line, and the words where the names end: a phone cuts those, never how many wrote nor a name for them.
+  const mark = () => (p.node('people-wrote') as { all(): Array<{ attributes: Record<string, string> }> }).all().find((n) => 'd' in n.attributes)!.attributes.d;
+  const bubble = mark();
+  await p.show(tray([five, old]));
+  assert.deepEqual([p.text('people-wrote'), mark() === bubble], ['5 people wroteAna, Luis, Marta, Dr. Soto (when last read)', false]);
+  await p.show(tray([old], { open: false }));
+  assert.equal(p.text('needs-you-toggle'), 'No decision waits.1 person wrote, when last read', 'the head names nobody and says it whole');
+  await p.show(tray([five, calendar], {}, [asks]));
+  assert.equal(mark(), bubble);
   // Folded beside the canvas none of the line is in sight: the head says it, as narrow as a count.
   await p.show(tray([five], { open: false }));
   assert.deepEqual([p.text('needs-you-toggle'), p.text('people-wrote')], ['No decision waits.5 people wrote', null]);
@@ -123,7 +133,7 @@ test('H-22 AC-3: on a phone the folded line, or the arrow at its end, opens the 
 });
 
 test('H-22 AC-4, AC-5, AC-6: where nothing is counted the head of the tray says what the page may say: that no decision waits, which computer is away, or no claim at all: then it is named by what the tray holds', async () => {
-  for (const [calm, says] of [['No decision waits.', 'No decision waits.'], ['shed is offline.', 'shed is offline.'], [null, '5 people wrote']] as const) {
+  for (const [calm, says] of [['No decision waits.', 'No decision waits.'], ['Offline: shed.', 'Offline: shed.'], [null, '5 people wrote']] as const) {
     const p = await draw(tray([five], { calm }));
     assert.equal(p.text('needs-you-toggle'), says);
     assert.equal(p.text('people-wrote'), '5 people wroteAna, Luis, Marta, Dr. Soto', 'who wrote is said all the same: the hub told it before it went');

@@ -80,8 +80,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const shown = usePageShown(), seen = shown && !hidden && !dialog && !far;
   const moves = useMoves(sessions, seen);
   const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
-  const { tasks, look } = useTasksDrawn(tidied, shown);
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
+  const { tasks, look, known: tasksKnown } = useTasksDrawn(tidied, shown);
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full: full ?? undefined, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
   const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);
   const herAccount = useMemo(() => live.her && onAccount(live.her, accounts, moves, nodes), [live.her, accounts, moves, nodes]);
 
@@ -112,9 +112,11 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const waiting = waitingCount(items, plugins);
   // People who wrote are no decision (H-22): counted nowhere, and one line of the tray, its last.
   const wrote = useMemo(() => people(plugins), [plugins]);
-  // Where no amber count stands the page says that no decision waits, or which computer is offline or full; nothing while the hub is away, or has not itself said
-  // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word).
-  const says = useMemo(() => calm({ heard: fleet.connected && fleet.told && lost === null, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full.has(n.id) })) }), [fleet.connected, fleet.told, lost, waiting, nodes, full]);
+  // Where no amber count stands the page says that no decision waits, or which computer is full or offline; nothing while the hub is away, or has not itself said
+  // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word), nor while what comes by a request of its own is not the hub's
+  // answer: the tasks, of which one may wait for the owner's yes, and the reading that says which computer is full.
+  const heard = fleet.connected && fleet.told && lost === null && tasksKnown && full !== null;
+  const says = useMemo(() => calm({ heard, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full?.has(n.id) ?? false })) }), [heard, waiting, nodes, full]);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
 
   const at = useRef<Partial<Record<Tone, string>>>({});
@@ -134,7 +136,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
     canvas.current?.show(id);
   }, [zones, sheAsks, setTrayOpen, sheets, inTray.length, cover]);
   // The line that names a computer (calm.ts) goes to it, and to the next of them: a name that is cut there stands whole on the map.
-  const amiss = useMemo(() => nodes.filter((n) => !n.online || full.has(n.id)).map((n) => `n:${n.id}`), [nodes, full]);
+  const amiss = useMemo(() => [...nodes.filter((n) => n.online && full?.has(n.id)), ...nodes.filter((n) => !n.online)].map((n) => `n:${n.id}`), [nodes, full]);
   const named = useRef('');
   const where = useCallback(() => { canvas.current?.show(named.current = amiss[(amiss.indexOf(named.current) + 1) % amiss.length]); }, [amiss]);
   const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);

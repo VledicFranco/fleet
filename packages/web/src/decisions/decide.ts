@@ -203,13 +203,13 @@ const inOrder = (all: Decision[], rest: ReadonlyMap<string, Decision>): Decision
 
 /** How many of the people who wrote the tray's line names. */
 const NAMED = 4;
-/** `says`: how many they are, and that this is from an old read where it is. `names`: at most four of them. `messages`: what they wrote, with its answers, as the tray lists a card's items. */
-export interface People { says: string; names: string[]; messages: Decision[] }
+/** `says`: how many they are. `old`: of a connection that is not read now: the line is from when it was last read. `names`: at most four of them. `messages`: what they wrote, with its answers, as the tray lists a card's items. */
+export interface People { says: string; old: boolean; names: string[]; messages: Decision[] }
 /**
  * The people who wrote and wait for an answer (H-22, kit `wrote`): news and no decision, so the tray counts none of them and
  * says them on one quiet line, its last. Whoever wrote in two chats is one person, by their name: who wrote last in a group, else the chat's
  * own. One whose name is not known (`unnamed`) is a person of their own, as each line a full list left out, and is named nowhere. Of a
- * connection that is not read now (its card says «When last read»), the line says so too: it must not be read as now. Null: nobody wrote.
+ * connection that is not read now (its card says «When last read»), the line is `old`: it must not be read as now. Null: nobody wrote.
  */
 export function people(plugins: readonly PluginState[]): People | null {
   const { items, more } = wrote(plugins);
@@ -217,7 +217,7 @@ export function people(plugins: readonly PluginState[]): People | null {
   const names = [...new Set(items.filter((w) => !w.item!.unnamed).map((w) => w.item!.who || w.item!.title))], rest = new Map<string, Decision>();
   const count = names.length + items.filter((w) => w.item!.unnamed).length + more;
   const old = items.some((w) => { const i = instanceOf(w.plugin, w.item!.instance ?? w.card.instance); return i !== null && i.health !== 'ok'; });
-  return { says: `${count} ${count === 1 ? 'person' : 'people'} wrote${old ? ', when last read' : ''}`, names: names.slice(0, NAMED), messages: inOrder(byCard(items, rest, true), rest) };
+  return { says: `${count} ${count === 1 ? 'person' : 'people'} wrote`, old, names: names.slice(0, NAMED), messages: inOrder(byCard(items, rest, true), rest) };
 }
 
 /** The session that asks by a card, as the page has it. While it has none of it, as when she is not running, what the card says: one made with the supervisor's credential is hers (V-8). Null: nobody's, Fleet asks. */

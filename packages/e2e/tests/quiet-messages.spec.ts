@@ -157,7 +157,7 @@ test('H-22 AC-5: with a computer stopped the page names it there and does not sa
   await fleet.stopNode('beta');
   for (const size of SIZES) {
     const page = await open(browser, size), says = page.getByTestId('no-decision');
-    await expect(says, at(size)).toHaveText('beta is offline.');
+    await expect(says, at(size)).toHaveText('Offline: beta.');
     expect(await says.evaluate(WHOLE), `in words, whole, at ${at(size)}`).toBe(true);
     await shot(page, `offline-${at(size)}`);
     if (size === SIZES.at(-1)) {
@@ -171,7 +171,7 @@ test('H-22 AC-5: with a computer stopped the page names it there and does not sa
 /** What the status line holds on a phone: the words where no decision is counted (`says`; null: something is, and they are not there), and what is counted beside them. */
 const LINES: Array<{ says: string | null; counts: string[] }> = [
   { says: 'No decision waits.', counts: ['working'] }, { says: 'No decision waits.', counts: ['working', 'unknown'] }, { says: 'No decision waits.', counts: ['broken', 'working', 'unknown'] },
-  { says: 'beta is offline.', counts: ['unknown'] }, { says: 'beta is offline.', counts: ['working', 'unknown'] }, { says: 'beta is offline.', counts: ['broken', 'working', 'unknown'] },
+  { says: 'Offline: beta.', counts: ['unknown'] }, { says: 'Offline: beta.', counts: ['working', 'unknown'] }, { says: 'Offline: beta.', counts: ['broken', 'working', 'unknown'] },
   { says: null, counts: ['needs-you', 'broken', 'working', 'unknown'] },
 ];
 const WIDTHS = [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 390, height: 844 }];
@@ -182,7 +182,7 @@ type Told = { sessions?: Array<{ state: string }>; session?: { state: string }; 
  */
 async function told(browser: Browser, line: (typeof LINES)[number]): Promise<Page> {
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: WIDTHS[0], hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
-  const has = (tone: string) => line.counts.includes(tone), away = line.says?.startsWith('beta') ?? false;
+  const has = (tone: string) => line.counts.includes(tone), away = line.says?.startsWith('Offline') ?? false;
   const as = (m: Told): Told => {
     for (const s of [...(m.sessions ?? []), ...(m.session ? [m.session] : [])]) if (has('working')) s.state = 'busy';
     for (const a of [...(m.accounts ?? []), ...(m.account ? [m.account] : [])]) if (has('unknown') && !away) a.status = has('needs-you') && a.name === 'main' ? 'needs-login' : 'unknown';
@@ -202,16 +202,18 @@ async function told(browser: Browser, line: (typeof LINES)[number]): Promise<Pag
 
 /**
  * How the line says it at this width beside so many counts (mission.css, where the numbers come from): in words, by the decision's shape with 0 where the
- * words have no room, or not at all where the shape has none either. A computer's name is never a shape: its line is whole where the row has room for it on
- * one line (91 px in this image's letters), and where it has not it takes two lines, after which it may be cut: the tap goes to the computer.
+ * words have no room, or not at all where the shape has none either. A computer's name is never a shape, and its line is never left out: it is whole where the
+ * row has 95 px for it, and where it has not it takes two lines, after which it may be cut: the tap goes to the computer. What is wrong stands first in it
+ * (decisions/calm.ts), so the cut takes the end of a name.
  */
 const drawn = (line: (typeof LINES)[number], width: number): string[] => {
-  const beside = line.counts.length, room = width - 158 - 44 * beside - 19;
+  const beside = line.counts.length;
   if (!line.says) return ['none'];
-  if (beside === 3 && width < 353) return ['left out'];
-  if (line.says === 'No decision waits.') return [width < [0, 340, 384, 440][beside] ? 'a shape' : 'whole'];
-  return room >= 95 ? ['whole'] : ['whole', 'cut'];
+  if (line.says === 'No decision waits.') return [beside === 3 && width < 353 ? 'left out' : width < [0, 340, 384, 440][beside] ? 'a shape' : 'whole'];
+  return width - 158 - 44 * (beside - gone(line, width).length) - 19 >= 95 ? ['whole'] : ['whole', 'cut'];
 };
+/** The count that gives way to a computer's line beside three of them under 353 px: the least urgent, of what is not known. Who hears the page still hears it. */
+const gone = (line: (typeof LINES)[number], width: number): string[] => (line.says?.startsWith('Offline') && line.counts.length === 3 && width < 353 ? ['unknown'] : []);
 
 test('H-22 AC-4, AC-5: on a phone 320, 360 and 390 px wide the status line stays one line beside one, two or three counts: its words are whole, or the decision\'s shape with 0 stands for them, no count is under the note below the bar, and four counts stand as before', async ({ browser }) => {
   const rows: string[] = [], amiss: string[] = [];
@@ -219,7 +221,10 @@ test('H-22 AC-4, AC-5: on a phone 320, 360 and 390 px wide the status line stays
     const page = await told(browser, line);
     for (const size of WIDTHS) {
       await page.setViewportSize(size);
-      for (const tone of line.counts) await expect(page.getByTestId(`count-${tone}`), `${tone} is counted beside «${line.says}»`).toBeVisible();
+      for (const tone of line.counts) {
+        if (gone(line, size.width).includes(tone)) await expect(page.getByTestId(`count-${tone}`), `${tone} is counted beside «${line.says}» for who hears the page`).toBeAttached();
+        else await expect(page.getByTestId(`count-${tone}`), `${tone} is counted beside «${line.says}»`).toBeVisible();
+      }
       // Whatever the eye gets, who hears the page hears the words.
       if (line.says) await expect(page.getByTestId('no-decision')).toHaveText(line.says); else await expect(page.getByTestId('no-decision')).toHaveCount(0);
       await expect(page.getByTestId('lys-drive-warning')).toBeVisible();
@@ -231,16 +236,20 @@ test('H-22 AC-4, AC-5: on a phone 320, 360 and 390 px wide the status line stays
         const words = !says ? 'none' : box(says).width <= 1 ? 'left out'
           : shape && box(shape).width > 1 ? (inside(shape) && box(text!).width <= 1 ? 'a shape' : 'a shape that is cut, or beside its words')
             : cut(says) || cut(text!) || !inside(text!) ? 'cut' : 'whole';
-        return { high: Math.round(box(status).height), wide: Math.round(box(status).width), words, under, note: Math.round(box(document.querySelector('[data-testid="lys-drive-warning"]')!).top - box(status).bottom) };
+        const counts = [...status.querySelectorAll('.hud-count')].filter((b) => box(b).width > 1).map((b) => b.getAttribute('data-testid')!.replace('count-', ''));
+        return { high: Math.round(box(status).height), wide: Math.round(box(status).width), words, under, counts, note: Math.round(box(document.querySelector('[data-testid="lys-drive-warning"]')!).top - box(status).bottom) };
       });
-      const row = `${size.width} px, «${line.says ?? 'a decision'}» beside ${line.counts.length}: ${seen.high} px high, ${seen.wide} wide, said: ${seen.words}, the note ${seen.note} px under it, not to be pressed: ${seen.under.join(', ') || 'none'}`;
+      const row = `${size.width} px, «${line.says ?? 'a decision'}» beside ${line.counts.length}: ${seen.high} px high, ${seen.wide} wide, said: ${seen.words}, counts drawn: ${seen.counts.join(', ') || 'none'}, the note ${seen.note} px under it, not to be pressed: ${seen.under.join(', ') || 'none'}`;
       rows.push(row);
       // Four counts have had the line's width since before H-22: under 353 px they take a second line, which the note lies over. That is not H-22's, and stands as it was.
       if (line.says === null && size.width < 353) continue;
       if (seen.under.length || seen.note < 0 || seen.high > 50 || !drawn(line, size.width).includes(seen.words)) amiss.push(`${row} (to be said: ${drawn(line, size.width).join(' or ')})`);
+      // Every count is drawn but the one that gives way to a computer's line.
+      const stay = line.counts.filter((tone) => !gone(line, size.width).includes(tone));
+      if (seen.counts.join() !== stay.join()) amiss.push(`${row} (counts to be drawn: ${stay.join(', ')})`);
     }
     // The line that names a computer goes to it: a name that a phone cuts stands whole on the map.
-    if (line.says?.startsWith('beta') && line.counts.length === 1) {
+    if (line.says?.startsWith('Offline') && line.counts.length === 1) {
       const view = () => page.locator('.react-flow__viewport').evaluate((e) => (e as HTMLElement).style.transform);
       const whole = await view();
       await page.getByTestId('count-unknown').tap();

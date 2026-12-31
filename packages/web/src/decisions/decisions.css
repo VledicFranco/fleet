@@ -42,7 +42,7 @@
 .tray-sheet:not(.open) .tray-calm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .decision-rule .decision-icon { background: rgba(255, 255, 255, .08); color: var(--muted); }
 /* People who wrote are no decision (H-22): one quiet line, the tray's last, and nothing of them amber. It begins where a card's words do;
-   how many they are is never cut, their names are. */
+   how many they are is never cut, their names are, and after them that the line is from when its connection was last read: the clock before it stays. */
 .tray-people { flex: none; display: flex; align-items: center; gap: 15px; min-height: 44px; padding: 0 12px 0 18px; border: 0; border-radius: var(--r-2); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .tray-people:hover { background: rgba(255, 255, 255, .065); }
 .tray-people:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

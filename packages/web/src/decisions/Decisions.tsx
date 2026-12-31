@@ -142,6 +142,9 @@ export function Decisions({ items, count, elsewhere = false, calm = null, people
   // what the tray holds, and by that it is drawn quiet, as all in it is (decisions.css, .tray-head:has(.tray-calm)).
   const unsaid = count === 0 && !named && !wrote && (elsewhere || !calm);
   const holds = items.some((d) => d.kind === 'rule') ? 'A rule is offered' : people ? 'People who wrote' : 'Answered';
+  // A line of a connection that is not read now is from when it was: a clock stands before it, which no width cuts, and the words where the names end, so that
+  // on a phone the names keep their room. The head, which names nobody, says them whole.
+  const wroteIcon = people?.old ? 'clock' : 'chat', wroteWhen = people?.old ? ', when last read' : '';
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0 || people !== null || said.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
@@ -160,8 +163,8 @@ export function Decisions({ items, count, elsewhere = false, calm = null, people
           : <>
             {!elsewhere && calm && <span className={named || wrote ? 'sr' : 'tray-calm'} role="status">{calm}</span>}
             {named && <span className="tray-calm tray-rule"><Icon name="sliders" size={16} />A rule?</span>}
-            {wrote && <span className="tray-calm tray-rule"><Icon name="chat" size={16} />{people.says}</span>}
-            {unsaid && <span className="sr tray-calm">{items.some((d) => d.kind === 'rule') ? 'A rule?' : people ? people.says : 'Answered'}</span>}
+            {wrote && <span className="tray-calm tray-rule"><Icon name={wroteIcon} size={16} />{people.says}{wroteWhen}</span>}
+            {unsaid && <span className="sr tray-calm">{items.some((d) => d.kind === 'rule') ? 'A rule?' : people ? `${people.says}${wroteWhen}` : 'Answered'}</span>}
           </>}
         <span className="grow" />{(!sheet || rows.length + Number(people !== null) > 1 || !rows.length || ['card', 'rule'].includes(rows[0].item.kind)) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
@@ -170,7 +173,7 @@ export function Decisions({ items, count, elsewhere = false, calm = null, people
           {shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}
           {line && (
             <button ref={lineAt} type="button" className="tray-people" aria-expanded={open && told} onClick={() => { setTold(!open || !told); if (!open) onOpen(true); }} data-testid="people-wrote">
-              <Icon name="chat" size={16} /><b>{people.says}</b><span className="tray-people-names">{people.names.join(', ')}</span><Icon name={open && told ? 'up' : 'down'} size={14} />
+              <Icon name={wroteIcon} size={16} /><b>{people.says}</b><span className="tray-people-names">{people.names.join(', ')}{people.old && ' (when last read)'}</span><Icon name={open && told ? 'up' : 'down'} size={14} />
             </button>
           )}
           {said.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}

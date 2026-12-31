@@ -18,12 +18,15 @@ test('H-22 AC-4: while nothing amber waits and every computer answers and has ro
 
 test('H-22 AC-5: a computer that is offline or full is named there, and «no decision» is not said of a fleet with one', () => {
   const says = (...computers: Computer[]) => calm({ heard: true, waiting: 0, computers });
-  assert.equal(says(desk, off(shed)), 'shed is offline.');
-  assert.equal(says(full(desk), shed), 'desk is full.');
-  assert.equal(says(off({ ...desk, name: 'attic' }), off(shed)), 'attic and shed are offline.');
-  assert.equal(says(off({ ...desk, name: 'attic' }), off(shed), off(desk)), 'attic and 2 more are offline.');
-  assert.equal(says(full(desk), off(shed)), 'shed is offline, desk is full.');
-  assert.equal(says(off(full(desk))), 'desk is offline.', 'what one that does not answer last said of its room is old');
+  assert.equal(says(desk, off(shed)), 'Offline: shed.');
+  assert.equal(says(full(desk), shed), 'Full: desk.');
+  assert.equal(says(off({ ...desk, name: 'attic' }), off(shed)), 'Offline: attic and shed.');
+  assert.equal(says(off({ ...desk, name: 'attic' }), off(shed), off(desk)), 'Offline: attic and 2 more.');
+  // What is wrong stands before the names, and the full ones, which wait for the owner, first: a line that a phone cuts loses the end of a name, never those.
+  assert.equal(says(off(shed), full(desk)), 'Full: desk. Offline: shed.');
+  assert.equal(says(off({ ...desk, name: 'attic' }), off(shed), full(desk)), 'Full: desk. Offline: attic and shed.');
+  for (const one of [says(off({ ...desk, name: 'kitchen-laptop' })), says(full(desk)), says(off(shed), full(desk))]) assert.match(one!, /^(Full|Offline): /, one!);
+  assert.equal(says(off(full(desk))), 'Offline: desk.', 'what one that does not answer last said of its room is old');
   for (const one of [says(desk, off(shed)), says(full(desk)), says(full(desk), off(shed))]) assert.ok(!one!.includes('No decision'), one!);
 });
 

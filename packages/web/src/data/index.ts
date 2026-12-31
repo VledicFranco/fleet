@@ -15,7 +15,7 @@ export { reads, readsIt, type Counted } from './reads.ts';
 export { CUT, CUT_ELSEWHERE, goesBack, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, saidOf, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
 export { isStuck, trayOf, useTray, type Attached, type Tray, type Waiting } from './pictures.ts';
 export * from './saved.ts';
-export { useNodeUse, useResources } from './resources.ts';
+export { useNodeUse, useResources, useResourcesKnown } from './resources.ts';
 export { measureApi } from './measure.ts';
 export * from './lysica.ts';
 export * from './persona.ts';

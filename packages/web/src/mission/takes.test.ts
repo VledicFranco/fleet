@@ -39,7 +39,7 @@ test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, a
 });
 
 test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is the owner\'s to act on; one where sessions just started, or a short check of Fleet\'s own runs, has no room for now, and is not', async () => {
-  const Full = () => h('i', { 'data-testid': 'full' }, [...useFull()].join());
+  const Full = () => h('i', { 'data-testid': 'full' }, [...(useFull() ?? ['not known'])].join());
   const says = () => [p.text('full'), p.text('zone-takes')];
   const now = (refuses: string | null, limitMb: number | null = 4000) => hub.set('/api/resources', () => reading(2760, 1, { limitMb, refuses }));
   now('node memory cap held: its sessions take 2760 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 2 just started and will grow, so they count as 4500 MB for now');
@@ -60,6 +60,10 @@ test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is th
   now('node memory cap reached: with a check of Fleet\'s own that did not end, its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB)', 1000);
   await wait(10_000);
   assert.deepEqual(says(), ['n1', 'no room']);
+  // A reading that fails is none: that is neither «none is full» nor what the last one said (H-22).
+  hub.set('/api/resources', () => { throw new TypeError('Failed to fetch'); });
+  await wait(10_000);
+  assert.equal(p.text('full'), 'not known');
   now(null);
   await wait(10_000);
   assert.deepEqual(says(), ['', '69% full']);
