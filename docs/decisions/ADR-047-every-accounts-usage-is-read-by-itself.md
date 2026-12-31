@@ -31,7 +31,7 @@
 9. **It never stands in the owner's way:** an account they remove meanwhile has its reading ended first. It takes no place of a session, and types in none but its own.
 10. **An old figure sends no work anywhere.** Where nobody said when an account is back, its own figures having had it used up, the next reading says it and not the guessed hour: after a sleep that hour has passed for each. The hour decides where none can be had: they are turned off, held for memory or a login, or failed twice in a row.
    A status line repeats what its session was told last, so one that speaks of a window that is over, or of less than was known to be used, changes nothing; one that says nothing new does not make a figure look read just now. The hub picks the account a session moves to, or a new one starts on, by figures whose window still runs.
-   One that was read as used up last, and is ready only because the guessed hour passed, comes after every other there: the hour is a guess, and a session sent there may stop at once.
+   One that was read as used up last, and is ready only because the guessed hour passed, comes after every other there: the hour is a guess, and a session sent there may stop at once. Lysica, started again after her session ended, leaves such an account of hers for one with usage left.
 
 ## Alternatives rejected
 - **The hub asks each node:** a second clock over the network, that stops with the hub, for something only the node can do.
@@ -49,6 +49,6 @@
 - Where the panel shows no «Current session», no five-hour figure is made up, and one from before is dropped unless its end is known and still to come: the page shows «—».
 - On a real Claude Code (2.1.341 on Linux, without a login and without a network), `/usage` alone wrote no transcript but a line in the account's `history.jsonl`; told to keep none, it wrote neither, and its panel opened as before.
 
-**Wrong if:** an automatic check typed anything but `/usage`, or left a transcript or a line of its prompt history in the account's folder; or two checks ran on one computer at once, or one beside a login of its account; or an event of one is on the timeline; or a session is sent to an account last read as used up while another
-that is ready there was read with usage left; or an account that is logged in on a computer that is on says «read» more than 75 minutes ago with no line in that computer's log that its usage could not be read, and nothing holds the readings back that
+**Wrong if:** an automatic check typed anything but `/usage`, or left a transcript or a line of its prompt history in the account's folder; or two checks ran on one computer at once, or one beside a login of its account; or an event of one is on the timeline; or Fleet puts a session that it moves or starts anew, or Lysica's that it starts again, on an account last read as used up while another
+that is ready there, and not at its session cap, was read with usage left; or an account that is logged in on a computer that is on says «read» more than 75 minutes ago with no line in that computer's log that its usage could not be read, and nothing holds the readings back that
 no log tells: less memory free there than the owner wants, a login page of that account left open, or `FLEET_USAGE_CHECK_MS=0`.

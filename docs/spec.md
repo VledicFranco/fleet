@@ -764,7 +764,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   computers, never revived) and killed, `lysica.retire`. Only sessions on a computer that has reported since it
   connected count.
   When her session exited it starts it again on its own account with `session.revive` (`--resume`, her conversation
-  kept), or hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
+  kept), or, where that one cannot take her or may still be out of usage («An account's usage»), hands it off to the account with the most headroom; otherwise it starts a new one where she last lived (or
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
@@ -2534,7 +2534,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   That guessed hour makes an account whose own figures had it at 100 % `ready` only where the node reads none by itself (`0`, `presence.low`, a login left open, two failures in a row): else the next reading does.
   A statusline changes nothing where a window it speaks of is over, or where it has less of the same window used than was known (more than a point); where it says nothing new, `usage.observedAt` stays.
   A reading whose panel has no five hours drops the figure from before, unless its reset is known and still to come. Of an account logged in as somebody else, the figures read before are dropped, and the reading that follows says whether it is still out of usage; seen logged out in between, it is `ready` at once. `DELETE` of an account ends the node's own reading first; any other session there refuses it.
-  The hub's pick of an account («the most headroom») goes by the week's figure and then the five hours'; one that is not known, or whose window is over, counts as 50 %. An account last read at 100 % in a window that is not known to be over, so `ready` by that guessed hour alone, comes after every other.
+  The hub's pick of an account («the most headroom») goes by the week's figure and then the five hours'; one that is not known, or whose window is over, counts as 50 %. An account last read at 100 % in a window that is not known to be over, so `ready` by that guessed hour alone, comes after every other; Lysica too is started again on such a one of her own only where no other there has usage left.
   The session of the node's own reading sends no event, and a limit notice on the screen of any reading changes nothing: its panel is what counts. Any reading is started with `--strict-mcp-config`, `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` and `DISABLE_AUTOUPDATER=1`, and a transcript of it is deleted. `usage.observedAt` says when it was last read, and the page shows it, from 75 minutes on without a level's colour; `fleet_status` gives it as `usageReadAt`, beside figures whose window is not over (`usageNow`).
 - If it names another address than the account had, the node emits `account.login.changed {from, email}`, once: the account's sessions go on under that login. An account that is logged out, or whose login tells no address, keeps the one it had, for the login that comes next. Only addresses are compared («A handoff and whose conversation it is»).
 

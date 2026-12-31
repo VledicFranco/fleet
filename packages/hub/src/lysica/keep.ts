@@ -7,7 +7,7 @@
 // that timed out but happened, or a superseded one the owner is typing into when its computer comes back), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
-import { folderKey, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { folderKey, usageSpent, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import { ignoresCase, pickAccount } from '../rules/index.ts';
 import { LYSICA_NAME } from './persona.ts';
 
@@ -136,8 +136,9 @@ export function planKeep(i: KeepInput): KeepPlan {
   if (exited) {
     const own = i.accounts.find((a) => a.id === exited.accountId);
     const ownOk = own && own.status === 'ready' && (!own.depletedUntil || Date.parse(own.depletedUntil) <= i.now) && !full.includes(own.id);
-    if (ownOk) return { do: 'revive', session: exited };
     const other = pickAccount(i.accounts, exited.nodeId, [exited.accountId, ...full], i.now);
+    // Ready by a guessed hour alone, hers may be empty still (usageSpent): then one that is not goes first, as in every pick (ADR-047).
+    if (ownOk && !(other && usageSpent(own, i.now) && !usageSpent(other, i.now))) return { do: 'revive', session: exited };
     if (other) return { do: 'move', session: exited, accountId: other.id };
     // Her conversation lives on this computer: she waits for headroom here rather than start a new one elsewhere. Only
     // the owner gives it up ("start her afresh"); only a computer that went offline makes her start elsewhere.

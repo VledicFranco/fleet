@@ -127,6 +127,24 @@ test('her account is out of usage: her session moves to one with headroom; with 
   assert.equal(none.do, 'wait');
 });
 
+test('AUTO-USAGE: her account was read as used up and is ready by a guessed hour alone: she moves to one with some left, and goes on there where none has', () => {
+  const asleep = lys('a', 'n1', { state: 'exited' });
+  const read = (figures: object, minutes: number) => ({ usage: { ...figures, observedAt: new Date(NOW - minutes * 60_000).toISOString(), source: 'probe' } }) as Partial<AccountInfo>;
+  const does = (own: Partial<AccountInfo>, other: Partial<AccountInfo> | null, full: string[] = []) => {
+    const plan = planKeep(input({ nodes: [node('n1')], sessions: [asleep], accounts: [acc('n1-a', 'n1', own), ...(other ? [acc('n1-b', 'n1', other)] : [])], full: new Set(full) }));
+    return plan.do === 'move' ? plan.accountId : plan.do;
+  };
+  const empty = read({ weekPct: 100 }, 90);
+  assert.equal(does(empty, read({ weekPct: 60 }, 1)), 'n1-b', 'she would stop at her first turn, and be moved then');
+  assert.equal(does(read({ weekPct: 20, sessionPct: 100 }, 90), {}), 'n1-b', 'her five hours, and one that nobody ever read is the better guess');
+  assert.equal(does(empty, null), 'revive', 'no other there: her own is tried');
+  assert.equal(does(empty, read({ weekPct: 100 }, 80)), 'revive', 'the other may be empty still too');
+  assert.equal(does(empty, read({ weekPct: 60 }, 1), ['n1-b']), 'revive', 'the other is at its session cap');
+  assert.equal(does(empty, { ...read({ weekPct: 60 }, 1), status: 'needs-login' }), 'revive');
+  assert.equal(does(read({ weekPct: 97 }, 1), read({ weekPct: 3 }, 1)), 'revive', 'nearly used up is not used up: she stays where she was');
+  assert.equal(does(read({ weekPct: 100 }, 8 * 24 * 60), read({ weekPct: 3 }, 1)), 'revive', 'that week is over');
+});
+
 test('an account at its session cap (H-3) is never hers: her session moves off it, and a new start skips it', () => {
   const asleep = lys('a', 'n1', { state: 'exited' });
   const accounts = [acc('n1-a', 'n1'), acc('n1-b', 'n1')];
