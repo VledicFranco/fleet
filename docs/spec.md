@@ -1470,7 +1470,7 @@ A program of the owner's that starts or stops on one of their computers, and its
 source `presence`, one origin per computer (`presence.<its name>`; its id where the name cannot be an origin or another computer has it too).
 Nothing acts on them by itself: that is O-13's. What to look out for is written **on the computer it is about**, in
 `<FLEET_NODE_DATA>/presence.json`; [`packages/node/presence.example.json`](../packages/node/presence.example.json) is a made-up one.
-Without the file nothing is asked of the computer and nothing is told of it.
+Without the file nothing is asked of the computer for this and no event comes of it: its node says only that it watches nothing, and how much memory is free.
 Code: `packages/node/src/presence/` (the file, and how the computer stands), `packages/hub/src/presence/` (what of that is news), the
 shapes `packages/protocol/src/presence.ts` (`PresenceFile`, `PresenceMessage`).
 - **The file:** `programs` (at most 50; each its file's name alone, such as `game.exe`, no folder) and `freeMemoryMb` (a whole number of MB), both
@@ -1491,6 +1491,8 @@ shapes `packages/protocol/src/presence.ts` (`PresenceFile`, `PresenceMessage`).
 - **A mistake in the file** ends nothing that was told. The source's `problem` in `GET /api/events` says the line (`presence.json on that computer has a
   mistake on line 3: its node's log says what`), in the hub's words; the node's log says what is wrong there. Neither quotes the file. A computer that is offline says so there too.
 - **A file that is taken away** ends what it had told, at the next reading, and the source with it.
+- **A computer that is gone for good** stays among the sources as offline, for the hub forgets none. One set up anew under the same name with an empty data folder is
+  another computer of that name: both go by their ids from then on.
 - **Not seen:** a program that starts and ends between two readings; one inside a virtual machine (WSL and Docker Desktop
   are), and by a node in a container any outside that container; on Linux a program of another user, and a Windows game under Wine (it is Wine's own
   program that runs). A node that starts anew within the minute for which a program is gone tells its stop at once. A node put back to a release from

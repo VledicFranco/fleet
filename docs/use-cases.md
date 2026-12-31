@@ -217,8 +217,9 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 - «Why is this computer slow?» → what each session takes, and they shrink while the owner needs it.
 - **Today:** limits by count: 8 sessions per computer by default (`packages/node/src/daemon/daemon.ts:320`), a cap per
   account if one is set (`packages/hub/src/api/caps.test.ts:24`). Each session's memory and CPU show on the map, in the list and on its page, and
-  a computer past the owner's memory limit starts no new worker and says why (O-12, `resources.spec.ts`).
-  **Missing:** S-4, S-18, E-11, O-13. **Owner:** S-4 spends tokens.
+  a computer past the owner's memory limit starts no new worker and says why (O-12, `resources.spec.ts`). A program the owner
+  listed on a computer that starts or stops there, and its memory running short, are outside events (E-11,
+  `presence.spec.ts`); nothing acts on them yet: that is O-13's. **Missing:** S-4, S-18, O-13. **Owner:** S-4 spends tokens.
 - **Passes when** `[free]` a test process holding 500 MB under a session shows on it within 10 %, past the limit a new
   session is refused with the reason, and a listed program starting parks idle sessions that later return whole.
 

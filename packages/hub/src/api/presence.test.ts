@@ -85,6 +85,35 @@ test('E-11 AC-5: a hub that starts again brings only what changed while it was d
   } finally { await w.end(true); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('E-11 AC-5: a hub that ended after an event was kept and before it wrote down that it was told keeps it no second time, and tells what comes after it', async () => {
+  let w = await hub();
+  const { dir } = w;
+  const told = () => w.hub.db.state('presence.computers', (v) => v as object);
+  try {
+    let n = await w.node();
+    n.send(says());
+    await n.heard();
+    const before = told().get('n1')!;
+    n.send(says({ programs: runs(['game.exe', 40]) }));
+    await n.heard();
+    assert.deepEqual(w.kept(), ['game.exe started on desk']);
+    n.close();
+    await n.left();
+    told().set('n1', before); // as that hub left it
+    await w.end(true);
+
+    w = await hub(dir);
+    n = await w.node();
+    n.send(says({ programs: runs(['game.exe', 40]) }));
+    await n.heard();
+    assert.deepEqual(w.kept(), ['game.exe started on desk']);
+    n.send(says());
+    await n.heard();
+    assert.deepEqual(w.kept(), ['game.exe started on desk', 'game.exe stopped on desk, or is no longer on its list']);
+    n.close();
+  } finally { await w.end(true); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('E-11 AC-5: what the door has no room for is told once it has, from how the computer stands then', async (t) => {
   const w = await hub(undefined, false);
   // The source's own minute, by hand.

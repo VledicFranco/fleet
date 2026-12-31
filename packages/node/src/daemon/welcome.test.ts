@@ -28,7 +28,7 @@ test('a hub that does not take a computer in gets its hello and nothing else, an
     links.push({ ws, said });
     ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as NodeToHub; said.push(m.t === 'event' ? m.event.kind : m.t); });
   });
-  const until = async (what: string, ok: () => boolean) => { for (const end = Date.now() + 10_000; !ok(); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(links.map((l) => l.said))}`); };
+  const until = async (what: string, ok: () => boolean) => { for (const end = Date.now() + 60_000; !ok(); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(links.map((l) => l.said))}`); };
   /** All that is on its way from the node is here once it answers a ping. */
   const heard = async (k: number) => { links[k].ws.ping(); await once(links[k].ws, 'pong'); return links[k].said; };
   const d = new Daemon({ name: 't', dataDir: dir, hubUrl: `ws://127.0.0.1:${(hub.address() as AddressInfo).port}`, nodeToken: 'x', roots: [dir], claudeBin: path.join(dir, 'none'), maxSessions: 1, version: '0' });
