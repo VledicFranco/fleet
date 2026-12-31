@@ -1,9 +1,5 @@
-// How a daemon is set up: read from the environment here for main.ts (docs/spec.md «Configuration»), by hand in tests.
-import os from 'node:os';
-import path from 'node:path';
-import { numberEnv } from '@fleet/protocol';
-import { USAGE_CHECK_MS } from '../accounts/index.ts';
-import { limitsOf, type MemoryLimit } from '../resources/index.ts';
+// How a daemon is set up: built from the environment by ../config.ts (docs/spec.md «Configuration»), by hand in tests.
+import type { MemoryLimit } from '../resources/index.ts';
 import type { Attach } from '../browser/index.ts';
 import type { KeeperPort } from './update.ts';
 
@@ -40,31 +36,4 @@ export interface DaemonConfig {
   noSessionBrowser?: boolean;
   /** How the node attaches to a session's running browser; absent, Playwright's own client (browser/playwright.ts). A stand-in in tests. */
   attachBrowser?: Attach;
-}
-
-/** Each reading starts a `claude`: an interval shorter than this is a mistake (15 meant as minutes), never what the owner wants of it. */
-const USAGE_CHECK_LEAST_MS = 3000;
-
-/** What the owner's settings make of a daemon, and each that makes no sense, for the log: its default holds then, but for a limit, which lets nothing new start. */
-export function configFrom(env: Readonly<Record<string, string | undefined>>): { settings: Omit<DaemonConfig, 'version' | 'release' | 'keeper' | 'onTrial'>; problems: string[] } {
-  const problems: string[] = [];
-  /** A setting in ms; undefined where it is unset, or is none. */
-  const ms = (key: string, min: number) => numberEnv(env, key, { min, max: 3_600_000, whole: true, unit: 'ms' }, (what) => problems.push(`${what}: using the default`));
-  const { problems: unreadable, ...limits } = limitsOf(env);
-  const settings = {
-    name: env.FLEET_NODE_NAME ?? os.hostname().split('.')[0],
-    dataDir: path.resolve(env.FLEET_NODE_DATA ?? path.join(os.homedir(), '.fleet', 'node')),
-    hubUrl: env.FLEET_HUB_URL ?? 'ws://127.0.0.1:7300',
-    nodeToken: env.FLEET_NODE_TOKEN ?? '',
-    roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
-    claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
-    ...limits,
-    accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
-    heartbeatMs: ms('FLEET_HEARTBEAT_MS', 100) ?? 15_000,
-    firstPromptMs: ms('FLEET_FIRST_PROMPT_MS', 1000),
-    usageCheckMs: (env.FLEET_USAGE_CHECK_MS?.trim() === '0' ? 0 : ms('FLEET_USAGE_CHECK_MS', USAGE_CHECK_LEAST_MS)) ?? USAGE_CHECK_MS,
-    browser: env.FLEET_BROWSER?.trim() || null,
-    noSessionBrowser: env.FLEET_SESSION_BROWSER?.trim().toLowerCase() === 'off',
-  };
-  return { settings, problems: [...problems, ...unreadable] };
 }

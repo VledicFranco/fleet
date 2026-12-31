@@ -693,7 +693,7 @@ ADR-020 the inbox's payloads; for the event log the owner accepts it until O-16 
 A session reads its secrets from the hub its node reaches, over the node's own link. The node proves itself with the
 shared token and checks nothing of the hub but TLS when there is any. In a cluster the node dials `ws://hub:7300`
 inside the namespace (`deploy/helm/fleet/templates/node.yaml#ws://hub:7300`); the default is loopback
-(`packages/node/src/daemon/config.ts#FLEET_HUB_URL`).
+(`packages/node/src/config.ts#FLEET_HUB_URL`).
 
 **(a) The link in the clear.** ADR-010 accepts the cost: a node on another computer should reach the hub over `wss://`
 or a tailnet, or its secrets cross the network in the clear.
@@ -718,7 +718,7 @@ is done as covered by the rule, and not `fleet_kill`, which the drive switch ope
 - Test: `packages/hub/src/api/rules.test.ts` — H-10 AC-5: a rule without its limit is refused with the card, and nobody but Lysica drafts one
 
 ### T-29 A session reaches the owner's other credentials and the account's connectors
-A session's folder defaults to the home folder (`packages/node/src/daemon/config.ts#FLEET_ROOTS`), but a shell reads whatever the
+A session's folder defaults to the home folder (`packages/node/src/config.ts#FLEET_ROOTS`), but a shell reads whatever the
 uid can, whatever the folder. Every variable of the node's environment that the strip list does not name reaches every
 session, Lysica's included: `packages/claude/src/launch.ts#STRIPPED_ENV` is a list of names to remove, so a `GH_TOKEN` or a
 cloud key set for the node is each session's too. With the owner's git credentials a session can push to the release

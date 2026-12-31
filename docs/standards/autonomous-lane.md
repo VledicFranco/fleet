@@ -23,8 +23,9 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   `docs/spikes/`, `docs/rfcs/*` and `docs/research/*` (removed: ADR-009, `docs/decisions/README.md`); any
   `package.json`, the lockfile, `.npmrc`; the hub's `auth/`, all of `api/` (which routes are owner-only, arbitration
   and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's
-  and the MCP server's `main.ts`, the hub's `config.ts` and `parts.ts` (bind address, data dir, roots, limits, wiring, which
-  tools the supervisor gets); what holds the plugins (the hub's `plugins/`, `@fleet/plugin-kit`, the node's
+  and the MCP server's `main.ts`, the hub's and the node's `config.ts` and the hub's `parts.ts` (bind address, data dir, roots,
+  which binary every worker is, limits, wiring, which tools the supervisor gets; a setting that `STARTS` in the classifier's test
+  names, read from the environment in a file that is not the owner's, turns that test red); what holds the plugins (the hub's `plugins/`, `@fleet/plugin-kit`, the node's
   `daemon/reader.ts`: ADR-017); what is done without asking the owner (the hub's `standing-rules/` and `rule-ports.ts`, `@fleet/protocol`'s
   `rules.ts`, `@fleet/mcp`'s `rules.ts`: H-10); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
   `proctree.ts`, `winstop.ts` and `winnative.ts` (which processes Fleet may signal, and on Windows end), and so the node's `workdirs/git.ts` (the same for the git it ends:

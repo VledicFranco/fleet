@@ -1,7 +1,8 @@
-// fleet-node's entry: configuration from the environment (daemon/config.ts, docs/spec.md «Configuration»), the Daemon started, and a
+// fleet-node's entry: configuration from the environment (config.ts, docs/spec.md «Configuration»), the Daemon started, and a
 // graceful stop on SIGINT, SIGTERM or SIGHUP (a second signal, or 20 s, kills the sessions at once). Run by fleet-keeper
 // (ADR-006), it can update itself: it stops with its sessions saved and the keeper starts the new release.
-import { configFrom, Daemon } from './daemon/index.ts';
+import { configFrom } from './config.ts';
+import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';

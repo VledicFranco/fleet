@@ -34,7 +34,7 @@ const OWNER_ONLY = [
   { re: /^packages\/hub\/src\/rules\/(arbitration|index)\.ts$/i, why: 'who may act on a session (arbitration, and the door that exports it)' },
   { re: /^packages\/hub\/src\/(standing-rules\/|rule-ports\.ts$)|^packages\/protocol\/src\/rules\.ts$|^packages\/mcp\/src\/rules\.ts$/i, why: 'what is done without asking the owner: which acts a standing rule may cover and how far, who grants one, and what the supervisor may do with it (H-10)' },
   { re: /^packages\/mcp\/src\/main\.ts$/i, why: 'the supervisor\'s MCP process, which decides which tools it registers' },
-  { re: /^packages\/(hub|node)\/src\/main\.ts$|^packages\/hub\/src\/(config|parts)\.ts$/i, why: 'how a process starts: bind address, data dir, roots, the supervisor\'s limits, auth, vault and plugin wiring' },
+  { re: /^packages\/(hub|node)\/src\/(main|config)\.ts$|^packages\/hub\/src\/parts\.ts$/i, why: 'how a process starts: bind address, data dir, roots, the binary every worker is, the supervisor\'s limits, auth, vault and plugin wiring' },
   { re: /^packages\/hub\/src\/plugins\//i, why: 'what holds the plugins: their secrets, the hosts they reach, their child processes, what Lysica may read (ADR-017)' },
   { re: /^packages\/plugin-kit\//i, why: 'the contract every plugin is held to, and how to write one (ADR-017)' },
   { re: /^packages\/mcp\/src\/plugins\.ts$/i, why: 'which of the plugins\' tools the supervisor gets' },

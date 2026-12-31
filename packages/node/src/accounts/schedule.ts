@@ -4,7 +4,7 @@ import type { AccountInfo } from '@fleet/protocol';
 
 /** 15 minutes: a twentieth of the five-hour window, so what the page says is never far behind, for a session of some seconds. */
 export const USAGE_CHECK_MS = 15 * 60_000;
-/** The longest wait after a failure; the interval itself is never longer (main.ts). */
+/** The longest wait after a failure; the interval itself is never longer (../config.ts). */
 const MOST_WAIT_MS = 60 * 60_000;
 
 /** The last check of an account that this node remembers: when it ended, how many have failed in a row, and whose login it was. */

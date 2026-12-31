@@ -268,7 +268,7 @@ test('the switch, the fast-forward and local CI each close it', () => {
 test('the rules, dependencies and the code that holds the scope rules are the owner\'s', () => {
   for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'packages/terminal/src/winstop.ts', 'packages/terminal/src/winnative.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/vision.md', 'docs/decisions/ADR-001-x.md', 'docs/rfcs/001-fleet.md', 'docs/rfcs/002-x.md', 'docs/research/x.md', 'docs/rfcs/001-FLEET.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
     'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts', 'packages/protocol/src/keeper.ts', 'packages/e2e/src/repo.ts',
-    'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts',
+    'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/node/src/main.ts', 'packages/node/src/config.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts',
     'packages/node/src/workdirs/git.ts', 'packages/node/src/workdirs/worktree-rules.ts', 'packages/node/src/workdirs/repo-settings.ts',
     'packages/hub/src/standing-rules/rules.ts', 'packages/hub/src/standing-rules/desk.ts', 'packages/hub/src/rule-ports.ts', 'packages/protocol/src/rules.ts', 'packages/mcp/src/rules.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
@@ -278,6 +278,26 @@ test('the rules, dependencies and the code that holds the scope rules are the ow
     assert.ok(v.lane === 'autonomous' && v.attention.some((a) => a.includes(p)), `${p} is named for the reviewer`);
   }
   assert.equal(classify({ ...ok, files: [{ status: 'R100', path: 'packages/web/src/x.ts', oldPath: 'tools/x.mjs' }] }).lane, 'owner', 'a rename out of tools/ is a change to tools/');
+});
+
+// How a process starts, as it is read out of the environment: where it listens, where its data is, in which folders and with which program
+// sessions run, what a node proves itself with, and what the supervisor may. A change that moves the reading of one takes its list with it.
+// Not among them: FLEET_HUB_URL, which daemon/extras.ts reads out of the supervisor's MCP config too, and the node's own two caps, which
+// resources/rules.ts reads in the lane. A word scan, as WIRING's: one read under another name (`const { FLEET_ROOTS } = env`) is not seen.
+const STARTS = ['HUB_HOST', 'HUB_DATA', 'NODE_DATA', 'ROOTS', 'CLAUDE_BIN', 'NODE_TOKEN', 'ALLOWED_PERMISSION_MODES', 'SUPERVISOR_GATE', 'SUPERVISOR_MAX_WORKERS', 'SUPERVISOR_STARTS_PER_HOUR', 'SUPERVISOR_STUDIO_PER_DAY'].map((s) => `FLEET_${s}`);
+/** Read by its name (`env.X`, `env?.X`) or named to a reader (`env['X']`, `numberEnv(env, 'X', …)`); a word of a comment or a message is neither. */
+const readsSetting = (text, name) => new RegExp(String.raw`\benv\??\.${name}\b|(["'\`])${name}\1`).test(text);
+/** Those of the files that read one and that an agent may push unasked. */
+const startsUnheld = (files, text) => files.filter((f) => STARTS.some((s) => readsSetting(text(f), s)) && classify({ ...ok, files: [{ status: 'M', path: f }] }).lane !== 'owner');
+
+test('AUTO-USAGE: where a process reads how it starts is the owner\'s, in whichever file that is', () => {
+  const files = repoFiles().filter(scanned);
+  assert.deepEqual(startsUnheld(files, readRepo), [], 'add the file to OWNER_ONLY and to docs/standards/autonomous-lane.md §2');
+  for (const s of STARTS) assert.ok(files.some((f) => readsSetting(readRepo(f), s)), `${s} is read nowhere: take it off this list, or name what it is called now`);
+  const moved = (text, file = 'packages/node/src/daemon/settings.ts') => startsUnheld([file], () => text).length;
+  for (const t of ['env.FLEET_ROOTS ?? os.homedir()', 'process.env?.FLEET_CLAUDE_BIN', "env['FLEET_NODE_DATA']", "numberEnv(env, 'FLEET_SUPERVISOR_MAX_WORKERS', rule, say)"]) assert.equal(moved(t), 1, t);
+  for (const t of ['// FLEET_ROOTS typed anew', 'throw new Error(`set FLEET_CLAUDE_BIN${hint}`)', 'env.FLEET_ROOTS_SEEN']) assert.equal(moved(t), 0, t);
+  assert.equal(moved('env.FLEET_ROOTS', 'packages/node/src/main.ts'), 0, 'a file of the owner\'s may');
 });
 
 test('held tests may gain a sibling but not change; no test is deleted', () => {
