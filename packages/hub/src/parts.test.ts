@@ -9,6 +9,7 @@ import { readHubEnv } from './config.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
+import { Measure } from './measure/index.ts';
 import { Observe } from './observe/index.ts';
 import { DRIVE_ALL } from './rules/index.ts';
 import { readProposal } from './standing-rules/index.ts';
@@ -127,7 +128,7 @@ test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the f
   }
 });
 
-test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own parts, on the clock of the owner\'s file, else of their page, else in UTC; that it came back is no failure where those are counted (O-4)', (t) => {
+test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own parts, on the clock of the owner\'s file, else the one their page told with what it was looked at (POST /api/measure), whatever the plugins have, else in UTC; that it came back is no failure where those are counted (O-4)', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-14T20:00:00Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
@@ -136,6 +137,7 @@ test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own pa
   const { parts } = openParts(hub, config, 'token');
   const desk = parts.events.desk!;
   const workstreams = new Workstreams(db);
+  const page = new Measure(hub), told = (zone: string) => page.looked({ zone, looked: [] });
   const observe = new Observe(hub, { zone: () => 'UTC' });
   observe.start();
   /** What waits once a hub starts to serve now. */
@@ -146,13 +148,14 @@ test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own pa
     assert.deepEqual(brought(), [], 'in UTC it is still the fourteenth');
     const file = path.join(dir, 'time-place.json');
     fs.writeFileSync(file, '{"timeZone": "Etc/GMT+8"}');
-    parts.plugins.host!.setZone('Etc/GMT-9');
+    told('Etc/GMT-9');
+    parts.plugins.host!.setZone('Etc/GMT+8');
     assert.deepEqual(brought(), [], 'and where their file says they live, whatever their page says');
     fs.rmSync(file);
     const due = ['workstream.due', { workstream: first, day: '2030-01-15' }];
-    assert.deepEqual(brought(), [due], 'where their page is, nine hours ahead, it has come');
+    assert.deepEqual(brought(), [due], 'where their page is, nine hours ahead, it has come, whatever the plugins were told');
     fs.writeFileSync(file, '{"timeZone": "Etc/GMT-9"}');
-    parts.plugins.host!.setZone('Etc/GMT+8');
+    told('Etc/GMT+8');
     workstreams.update(second, { waits: { kind: 'date', what: '2030-01-15' } }, 'supervisor');
     assert.deepEqual(brought(), [due, ['workstream.due', { workstream: second, day: '2030-01-15' }]]);
     hub.event({ kind: 'lysica.events.failed', actor: 'system', sessionId: null, nodeId: null, accountId: null, data: {} });

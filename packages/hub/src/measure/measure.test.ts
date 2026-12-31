@@ -10,7 +10,7 @@ import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { addDays, dayIn } from '../days.ts';
 import { outcome, type Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
-import { Measure } from './index.ts';
+import { Measure, pageZone } from './index.ts';
 import { isAct, merged, mondayOf, quarters, seconds, union } from './rules.ts';
 
 /** A Tuesday, noon in UTC. */
@@ -72,6 +72,13 @@ test('H-12 AC-2: the time is by the owner\'s own week, also across midnight on S
   assert.deepEqual([week.from, week.seconds, before.from, before.seconds], ['2026-12-21', 300, '2026-12-14', 600]);
   d.clock.now += 7 * DAY;
   assert.deepEqual([measure.read().week.seconds, measure.read().before.seconds], [0, 300]);
+});
+
+test('where the owner is, for whoever else goes by their day: the zone their page last told, also after a restart, and null before any', (t) => {
+  const d = desk(t), { measure, db } = d.open();
+  assert.equal(pageZone(db), null);
+  for (const zone of ['Etc/GMT-13', 'Etc/GMT+8']) { measure.looked({ zone, looked: [] }); assert.equal(pageZone(db), zone); }
+  assert.equal(pageZone(d.restart().db), 'Etc/GMT+8');
 });
 
 test('H-12 AC-2: a report that is none is refused, and what a wrong clock says of a time to come or long ago counts nothing', (t) => {

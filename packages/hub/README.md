@@ -128,6 +128,10 @@ and reads off the session's log what became of it. While that is open the task r
 ([README](src/observe/README.md)). `api/server.ts` tells every feature of each such answer (`Feature.answered`; of what has a mark once, as it ends: `Ctx.countOnce`), by its route and the feature the router keeps with it; its route is `api/observe.ts`.
 Both keep by the owner's day (`days.ts`), which `reminders/` goes by too.
 
+Where the owner is, for whatever goes by their day, `ownerZone` in `parts.ts` says: the zone of their `time-place.json`, else the one their page last said with what it was
+looked at (`pageZone` of `measure/`), else null, which the reminders take for UTC. `measure/` itself goes by `pageZone` alone. The plugins keep
+a second answer, the zone the page tells them as it opens (`PluginHost.zone`), for what they draw and read; `observe/` still counts its days by that one (`api/features.ts`), to be moved to `ownerZone`.
+
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
 decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`); its records are `store/outside.ts`.
@@ -188,7 +192,7 @@ What sessions take, each node's last reading in memory only, and how long it hol
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); the address a real hub listens on, bare and under a keeper (`main.test.ts`); a folder's domain and the
 warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off, or is slow over many (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
 release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
-The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock, the weather and the workstreams that come back, by the owner's own zone (`parts.test.ts`).
+The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock, the weather and the workstreams that come back, by the owner's own zone: their file's, else their page's, else UTC (`parts.test.ts`).
 The plugins: what one that fails, hangs or lies does to its own card and to nothing else, two hubs on one database, a login
 used once, whose words reach Lysica, what is left of a connection that was removed (`plugins/host.test.ts`), which run and where
 (`plugins/running.test.ts`), a disk that takes no writes and a lease that is lost (`plugins/trouble.test.ts`), what a plugin

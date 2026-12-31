@@ -1124,7 +1124,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   - `workstream.quiet`: nothing was written on an open one in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
     3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan or parent and the end of a linked task all count as written.
   - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
-    their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said (`PUT /api/plugins/zone`), else UTC.
+    their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said with what it was looked at (`POST /api/measure`; a hub without plugins has it too), else UTC.
   - **Within a minute:** the hub looks every 30 s, and as it starts to serve, so a day that began while no hub ran is brought then. One closed, or set to wait
     for another day, before the hub has looked brings nothing for the old one.
   - **Once:** the event's key is `<id>:<day>`, or `<id>:<updatedAt>` for a silence, and the event door keeps a key once. So a restart, a release, a change of zone and the same day set

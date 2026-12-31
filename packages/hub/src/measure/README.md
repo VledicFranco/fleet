@@ -5,7 +5,8 @@ How long the owner looked at Fleet, what was asked of them, and what the supervi
 
 ## Interface
 [`index.ts`](index.ts): `Measure`. `looked(report)` takes a page's report, `read()` gives this week and last; `start`/`stop` and
-`serve`/`standby` are its feature's (`api/features.ts`). The routes are `api/measure.ts`, the shapes `@fleet/protocol`'s
+`serve`/`standby` are its feature's (`api/features.ts`). `pageZone(db)`: the time zone the owner's page last said, or null, for `parts.ts`, which says
+where the owner is to whatever goes by their day. The routes are `api/measure.ts`, the shapes `@fleet/protocol`'s
 `measure.ts`, the contract [`docs/spec.md`](../../../../docs/spec.md) «The owner's week».
 
 ## Boundary

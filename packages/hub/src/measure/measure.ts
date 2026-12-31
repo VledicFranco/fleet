@@ -6,6 +6,7 @@ import { z } from '@fleet/plugin-kit';
 import { addDays, dayIn } from '../days.ts';
 import { HttpError } from '../errors.ts';
 import { onOutcome, type Hub } from '../fleet/index.ts';
+import type { Db } from '../store/index.ts';
 import { Answers } from './answers.ts';
 import { isAct, isZone, merged, mondayOf, quarters, seconds, TOLD_AFTER, union, type Span } from './rules.ts';
 
@@ -24,6 +25,10 @@ const OLDEST_MS = 60 * 86_400_000, AHEAD_MS = 5 * 60_000;
 /** What can answer a question of Claude Code's: the last of these to go through is who answered, unless the owner typed there since. */
 const ANSWERS: ReadonlySet<string> = new Set(['audit.answer', 'audit.keys', 'audit.interrupt']);
 
+const zonesOf = (db: Pick<Db, 'state'>) => db.state('measure.zone', (v) => z.string().refine(isZone).parse(v));
+/** Where the owner is, as their page last said (`looked`); null until it did. */
+export const pageZone = (db: Pick<Db, 'state'>): string | null => zonesOf(db).get('owner');
+
 export class Measure {
   /** Answers under way, by their record: to which session. How one ended can come after the session went on. */
   private readonly trying = new Map<FleetEvent, string>();
@@ -41,10 +46,8 @@ export class Measure {
   private get days() { return this.hub.db.state('measure.days', (v) => Day.parse(v)); }
   private get weeks() { return this.hub.db.state('measure.weeks', (v) => Counts.parse(v)); }
   private get questions() { return this.hub.db.state('measure.questions', (v) => Questions.parse(v)); }
-  private get zones() { return this.hub.db.state('measure.zone', (v) => z.string().refine(isZone).parse(v)); }
 
-  /** Where the owner is, as their page last said; until it did, UTC. */
-  private get zone(): string { return this.zones.get('owner') ?? 'UTC'; }
+  private get zone(): string { return pageZone(this.hub.db) ?? 'UTC'; }
   private get week(): string { return mondayOf(dayIn(this.zone)(this.now())); }
 
   // ================================================================== what is heard
@@ -155,7 +158,7 @@ export class Measure {
       }
     }
     this.hub.db.atomic(() => {
-      if (zone !== this.zones.get('owner')) this.zones.set('owner', zone);
+      if (zone !== pageZone(this.hub.db)) zonesOf(this.hub.db).set('owner', zone);
       for (const [day, said] of byDay) {
         const pages = new Map(this.days.get(day));
         for (const [page, spans] of said) pages.set(page, union([...(pages.get(page) ?? []), ...spans]));

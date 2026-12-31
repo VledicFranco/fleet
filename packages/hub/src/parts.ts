@@ -16,6 +16,7 @@ import { EventDesk, EventTeller } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { IdleDesk, WorkerPreferences } from './idle/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
+import { pageZone } from './measure/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { HerNotes } from './notes/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
@@ -59,6 +60,9 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
   hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
+  // Where the owner is, for whatever goes by their day: the zone of their own file, else the one their page last said (H-12), else null.
+  const timePlace = new TimePlaceFile(path.join(dataDir, TIME_PLACE_FILE));
+  const ownerZone = (): string | null => timePlace.read().plans?.timeZone ?? pageZone(hub.db);
   return {
     parts: {
       lysica,
@@ -70,7 +74,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
       plugins,
-      events: openEvents(hub, c, vault, cards, plugins, notes),
+      events: openEvents(hub, vault, cards, notes, { timePlace, zone: () => ownerZone() ?? 'UTC' }),
       cards,
       cuts,
       rules,
@@ -134,14 +138,12 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
 /**
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
  * event carded to a decision card names one the card desk keeps, and that waits for the owner. The clock and the weather
- * bring nothing, and the weather asks nothing, until the owner writes their file (E-3). A day of the owner's, for the
- * workstreams that come back (V-13), is one in that file's time zone, else in the one their page last said, else in UTC.
+ * bring nothing, and the weather asks nothing, until the owner writes their file, `timePlace` (E-3). `zone`: whose day it is as a
+ * workstream comes back (V-13).
  */
-function openEvents(hub: Hub, { dataDir }: HubEnv, { vault }: VaultDeps, cards: CardDesk, plugins: PluginDeps, notes: HerNotes): EventDeps {
+function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk, notes: HerNotes, on: { timePlace: TimePlaceFile; zone: () => string }): EventDeps {
   const webhooks = new WebhookSource(vault);
-  const timePlace = new TimePlaceFile(path.join(dataDir, TIME_PLACE_FILE));
-  const reminders = new WorkstreamReminders(hub.db, () => timePlace.read().plans?.timeZone ?? plugins.host?.zone ?? 'UTC');
-  const sources = [webhooks, new ClockSource(timePlace, hub.db), new WeatherSource(timePlace, hub.db, openMeteo()), reminders];
+  const sources = [webhooks, new ClockSource(on.timePlace, hub.db), new WeatherSource(on.timePlace, hub.db, openMeteo()), new WorkstreamReminders(hub.db, on.zone)];
   return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub, { notes }) };
 }
 
