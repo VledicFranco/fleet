@@ -91,6 +91,20 @@ test('H-13: she gives a workstream one of the owner\'s domains by its id, as she
   for (const name of ['fleet_workstream_open', 'fleet_workstream_next']) assert.match((t.shapes.get(name)!.domain as z.ZodType).description ?? '', /^the id of one of the owner's domains \(fleet_status lists them\)/, name);
 });
 
+test('H-13: the tools that write say whether a workstream is in a domain, never which; and that one she gave did not take, on a hub from before that sets the rest and drops it', async () => {
+  let domain: string | undefined;
+  const t = tools(() => ({ ...record, domain }));
+  const says = async (name: string, args: Record<string, unknown>, now: string | undefined) => { domain = now; return (await t.run(name, args)).domain; };
+  assert.equal(await says('fleet_workstream_open', { objective: 'o', done: 'd', domain: 'home' }, 'home'), 'set');
+  assert.equal(await says('fleet_workstream_open', { objective: 'o', done: 'd' }, undefined), 'none');
+  assert.equal(await says('fleet_workstream_next', { id: 4, domain: 'home' }, 'home'), 'set');
+  assert.equal(await says('fleet_workstream_next', { id: 4, next: 'n' }, 'home'), 'set', 'none was given');
+  for (const none of [null, '', 'default']) assert.equal(await says('fleet_workstream_next', { id: 4, domain: none }, undefined), 'none', String(none));
+  for (const [given, now] of [['home', undefined], ['home', 'bakery'], [null, 'bakery'], ['default', 'bakery']] as const) {
+    assert.match(String(await says('fleet_workstream_next', { id: 4, next: 'n', domain: given }, now)), /^unchanged/, `${given} on ${now}`);
+  }
+});
+
 test('the list gives each with its next step, what it waits for and whose words they are, and nothing a newer hub adds unseen', async () => {
   const t = tools(() => ({ workstreams: [{ ...record, mail: 'PLANTED' }, { ...record, id: 5, next: undefined, waits: undefined, last: undefined }], total: 9 }));
   const out = await t.run('fleet_workstreams') as { workstreams: Array<Record<string, unknown>>; total: number };
@@ -141,5 +155,5 @@ test('the tools that write answer with ids and states, never with a word anyone 
     assert.equal(out.id, 4, name);
     assert.ok(!JSON.stringify(out).includes(words), `${name}: ${JSON.stringify(out)}`);
   }
-  assert.deepEqual(await t.run('fleet_workstream_close', { id: 4, lesson: 'l' }), { id: 4, status: 'closed', parent: 2, next: 'set', waits: 'person' });
+  assert.deepEqual(await t.run('fleet_workstream_close', { id: 4, lesson: 'l' }), { id: 4, status: 'closed', parent: 2, domain: 'set', next: 'set', waits: 'person' });
 });

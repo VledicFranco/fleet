@@ -75,6 +75,9 @@ export function checkClose(all: ReadonlyMap<number, Workstream>, id: number): vo
   if (open.length) throw new HttpError(409, `workstream ${id} still has open ones under it: ${open.join(', ')}. Close them first, or move them`);
 }
 
+/** The timeline's line for a changed domain. It names the one it was in, given as it was opened too, so it can be put back there. */
+export const domainText = (was: string | undefined, now: string | undefined): string => `${now ? `Domain: ${now}` : 'No domain'} (before: ${was ?? 'none'})`;
+
 /** The timeline's line for a changed plan, so the step it replaced is never lost. */
 export function planText(w: Pick<Workstream, 'next' | 'waits'>): string {
   return `${w.next ? `Next: ${w.next.step}` : 'No next step'}${w.waits ? `; waits for ${w.waits.what}` : ''}`;

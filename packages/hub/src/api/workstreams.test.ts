@@ -69,10 +69,10 @@ test('A-21 AC-2: the source is the credential\'s, whatever the request says; eve
     assert.equal((await call(w, 'lysica', '/1/entries', { kind: 'task_finished', text: 'It is done', task: 1 })).status, 400, 'only Fleet says a task ended');
     assert.equal((await call(w, 'lysica', '/1/close', { lesson: 'Words are kept out of the audit.', ...claims })).body.closed?.by, 'lysica');
     assert.deepEqual(audits(w).map((e) => [e.kind, e.actor, e.data]), [
-      ['audit.workstream.open', 'supervisor', { workstream: 1, parent: null }],
+      ['audit.workstream.open', 'supervisor', { workstream: 1, parent: null, domain: null }],
       ['audit.workstream.entry', 'supervisor', { workstream: 1, kind: 'note', outside: false, task: null }],
       ['audit.workstream.entry', 'human', { workstream: 1, kind: 'note', outside: false, task: null }],
-      ['audit.workstream.update', 'supervisor', { workstream: 1, parent: null, changed: ['next'] }],
+      ['audit.workstream.update', 'supervisor', { workstream: 1, parent: null, domain: null, changed: ['next'] }],
       ['audit.workstream.close', 'supervisor', { workstream: 1 }],
     ]);
     assert.deepEqual(w.db.auditEvents().filter((e) => e.kind === 'audit.gate.shadow').map((e) => (e.data as { action: string }).action).reverse(),
@@ -171,12 +171,12 @@ test('what Lysica closed the owner can take up again, with its timeline, its les
     assert.equal((await call(w, 'lysica', '/1/reopen', {})).status, 409, 'it is open');
     assert.deepEqual(audits(w).slice(-2).map((e) => [e.kind, e.actor, e.data]), [
       ['audit.workstream.reopen', 'human', { workstream: 1 }],
-      ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next'] }],
+      ['audit.workstream.update', 'human', { workstream: 1, parent: null, domain: null, changed: ['next'] }],
     ]);
   } finally { await w.done(); }
 });
 
-test('H-13 AC-1, a workstream\'s domain: it is the id of one of the owner\'s domains, given as it is opened or later, by the owner or by Lysica; null and default are none; a name or any other word is refused by the ids there are', async () => {
+test('H-13: a workstream\'s domain is the id of one of the owner\'s domains, given as it is opened or later, by the owner or by Lysica; null and default are none; a name or any other word is refused by the ids there are', async () => {
   const w = await world(undefined, null, undefined, { domains: lives });
   try {
     const says = async (r: Promise<Answer>) => { const { status, body } = await r; return status === 200 ? body.domain ?? null : [status, body.error]; };
@@ -200,23 +200,35 @@ test('H-13 AC-1, a workstream\'s domain: it is the id of one of the owner\'s dom
   } finally { await w.done(); }
 });
 
-test('H-13 AC-2, a workstream\'s domain: the page hears of each change at once, by its audit, which says that the domain changed and not to what', async () => {
+test('H-13: a workstream Lysica moved to another domain can be put back where it was: its timeline names that one, and each change sends an audit event with the domain\'s id', async () => {
   const w = await world(undefined, null, undefined, { domains: lives });
   try {
-    await call(w, 'owner', '', { objective: 'Move house', done: 'the keys are handed over' });
     const heard: FleetEvent[] = [];
     w.hub.bus.on('event', (e: FleetEvent) => { if (e.kind.startsWith('audit.workstream.')) heard.push(e); });
-    await call(w, 'lysica', '/1', { domain: 'home' });
+    await call(w, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
+    await call(w, 'owner', '/1', { domain: 'home' });
+    await call(w, 'lysica', '/1', { domain: 'bakery' });
     await call(w, 'lysica', '/1', { domain: 'shop' });
+    const was = / \(before: (.+)\)$/.exec((await call(w, 'lysica', '/1')).body.entries.at(-1)!.text)?.[1];
+    assert.equal(was, 'home', 'which the record says no more');
+    assert.equal((await call(w, 'lysica', '/1', { domain: was })).body.domain, 'home');
     await call(w, 'owner', '/1', { domain: null, next: 'Choose a mover' });
-    assert.deepEqual(heard.map((e) => [e.kind, e.actor, e.data]), [
-      ['audit.workstream.update', 'supervisor', { workstream: 1, parent: null, changed: ['domain'] }],
-      ['audit.workstream.update', 'human', { workstream: 1, parent: null, changed: ['next', 'domain'] }],
+    assert.deepEqual((await call(w, 'owner', '/1')).body.entries.map((e) => [e.kind, e.source, e.text]), [
+      ['plan', 'owner', 'Domain: home (before: none)'], ['plan', 'lysica', 'Domain: bakery (before: home)'], ['plan', 'lysica', 'Domain: home (before: bakery)'],
+      ['plan', 'owner', 'Next: Choose a mover; No domain (before: home)'],
     ]);
+    const update = 'audit.workstream.update';
+    assert.deepEqual(heard.map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.open', 'supervisor', { workstream: 1, parent: null, domain: null }],
+      [update, 'human', { workstream: 1, parent: null, domain: 'home', changed: ['domain'] }],
+      [update, 'supervisor', { workstream: 1, parent: null, domain: 'bakery', changed: ['domain'] }],
+      [update, 'supervisor', { workstream: 1, parent: null, domain: 'home', changed: ['domain'] }],
+      [update, 'human', { workstream: 1, parent: null, domain: null, changed: ['next', 'domain'] }],
+    ], 'the refused one left none');
   } finally { await w.done(); }
 });
 
-test('H-13: without a domains file a workstream is opened with a label, and no other can be written over it; once there is a file, the label stays until an id takes its place', async () => {
+test('H-13: without a domains file a workstream is opened with a label, and no other can be written over it; once there is a file, the label stays until an id takes its place, and is told on the timeline from then on, never in the log', async () => {
   const w = await world();
   try {
     await call(w, 'owner', '', { objective: 'Bake for the fair', done: 'the stall is empty', domain: 'The shop' });
@@ -230,6 +242,9 @@ test('H-13: without a domains file a workstream is opened with a label, and no o
     assert.equal((await call(r, 'lysica', '/1', { domain: 'The shop' })).status, 200);
     assert.equal((await call(r, 'lysica', '/1', { domain: 'bakery' })).body.domain, 'bakery');
     assert.equal((await call(r, 'lysica', '/1', { domain: 'The shop' })).status, 400, 'and does not come back');
+    assert.deepEqual((await call(r, 'owner', '/1')).body.entries.map((e) => e.text), ['Next: Buy flour', 'Domain: bakery (before: The shop)']);
+    const log = audits(r).filter((e) => e.data.workstream === 1);
+    assert.deepEqual([log.length, log.at(-1)!.data.domain, JSON.stringify(log).includes('The shop')], [4, 'bakery', false], 'a label is words');
   } finally { await r.done(); }
 });
 

@@ -82,7 +82,7 @@ test('Fleet writes the end of a linked task on the timeline', async () => {
   expect(entries[1].text).toContain('canceled');
 });
 
-test('H-13 AC-1, a workstream\'s domain: once the owner has domains, Lysica puts it in one by the id fleet_status lists, in place of the label it had', async () => {
+test('H-13: once the owner has domains, Lysica puts a workstream in one by the id fleet_status lists, in place of the label it had, and its timeline says where it was', async () => {
   const { id } = await call('fleet_workstream_open', { objective: 'Bake for the fair', done: 'the stall is empty', domain: 'The shop' });
   const domain = async () => (await call('fleet_workstream', { id })).domain;
   const listed = async () => (await call<{ domains?: Array<{ id: string; name: string }> }>('fleet_status')).domains;
@@ -96,4 +96,5 @@ test('H-13 AC-1, a workstream\'s domain: once the owner has domains, Lysica puts
   expect(await domain()).toBe('bakery');
   await call('fleet_workstream_next', { id, domain: null });
   expect(await domain()).toBeUndefined();
+  expect((await call('fleet_workstream', { id })).entries.map((e) => e.text)).toEqual(['Domain: bakery (before: The shop)', 'No domain (before: bakery)']);
 });

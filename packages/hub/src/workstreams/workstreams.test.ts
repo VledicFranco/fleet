@@ -141,16 +141,36 @@ test('A-21 AC-3: the next step and what it waits for: a person, a document or a 
   assert.equal(ws.get(1).last, undefined, 'a plan is not something that happened');
 }));
 
-test('H-13: a new domain is written on the record as a new parent is, with no entry; with a new step it goes in the same write; null clears it', () => on((ws) => {
+test('H-13: a new domain is written on the record, and the timeline keeps the one it was in, the one it was opened with too; with a new step both are one entry; null clears it', () => on((ws) => {
   const { updatedAt } = ws.open({ ...trip, domain: 'home' }, 'supervisor', 'principal');
   const moved = ws.update(1, { domain: 'bak\u200bery' }, 'supervisor', 'untrusted');
-  assert.deepEqual([moved.domain, moved.integrity, moved.updatedAt > updatedAt, ws.timeline(1).total], ['bakery', 'principal', true, 0], 'it counts as written, and the objective is as trusted as it was');
+  assert.deepEqual([moved.domain, moved.integrity, moved.updatedAt > updatedAt, moved.last], ['bakery', 'principal', true, undefined], 'it counts as written and is nothing that happened, and the objective is as trusted as it was');
+  ws.update(1, { domain: 'bakery' }, 'human');
+  ws.update(1, { parent: null }, 'human');
+  assert.equal(ws.timeline(1).total, 1, 'the one it has already, or a request that names none, changes nothing');
   const both = ws.update(1, { domain: null, next: 'Pack' }, 'human');
-  assert.deepEqual([both.domain, both.next?.step, ws.get(1).domain, ws.timeline(1).entries.map((e) => e.text)], [undefined, 'Pack', undefined, ['Next: Pack']]);
+  assert.deepEqual([both.domain, both.next?.step, ws.get(1).domain], [undefined, 'Pack', undefined]);
+  ws.update(1, { domain: 'home' }, 'human');
+  assert.deepEqual(ws.timeline(1).entries.map((e) => [e.kind, e.source, e.text]), [
+    ['plan', 'lysica', 'Domain: bakery (before: home)'], ['plan', 'owner', 'Next: Pack; No domain (before: bakery)'], ['plan', 'owner', 'Domain: home (before: none)'],
+  ]);
   refuses(() => ws.update(1, { domain: 'x'.repeat(WORKSTREAM_LIMITS.domain + 1) }, 'human'), 400, /domain is longer than 40/);
   refuses(() => ws.update(1, { domain: ' ' }, 'human'), 400, /domain is required/);
   ws.close(1, { lesson: 'We stayed at home after all.' }, 'human');
   refuses(() => ws.update(1, { domain: 'home' }, 'human'), 409, /workstream 1 is closed/);
+}));
+
+test('H-13: the line that keeps a replaced domain is trusted no further than who gave it: a label Lysica wrote after outside text stays so when the owner replaces it', () => on((ws) => {
+  ws.open({ ...trip, domain: 'Pay the agent' }, 'supervisor', 'untrusted');
+  ws.open({ ...trip, domain: 'Family' }, 'supervisor', 'model');
+  ws.open({ ...trip, domain: 'Family' }, 'human');
+  ws.open(trip, 'supervisor', 'untrusted');
+  for (const id of [1, 2, 3, 4]) ws.update(id, { domain: 'home', ...(id === 4 ? { next: 'Pack' } : {}) }, 'human');
+  assert.deepEqual([1, 2, 3, 4].map((id) => { const e = ws.timeline(id).entries[0]; return [e.source, e.integrity, e.text]; }), [
+    ['owner', 'untrusted', 'Domain: home (before: Pay the agent)'], ['owner', undefined, 'Domain: home (before: Family)'], ['owner', undefined, 'Domain: home (before: Family)'],
+    ['owner', undefined, 'Next: Pack; Domain: home (before: none)'],
+  ]);
+  assert.deepEqual([1, 2, 3, 4].map((id) => ws.outsideWords(id).filter((t) => /before/.test(t)).length), [1, 0, 0, 0], 'so a fact that quotes it is told as outside text');
 }));
 
 test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and the list\'s last one is never outside words', () => on((ws, db) => {
@@ -167,6 +187,8 @@ test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and th
   for (let i = 2; i < WORKSTREAM_LIMITS.entries; i++) ws.add(1, { kind: 'note', text: `n${i}` }, 'human');
   refuses(() => ws.add(1, { kind: 'note', text: 'one too many' }, 'human'), 409, /1000 entries/);
   refuses(() => ws.update(1, { next: 'one too many' }, 'human'), 409, /1000 entries/);
+  refuses(() => ws.update(1, { domain: 'home' }, 'human'), 409, /1000 entries/);
+  assert.equal(ws.get(1).domain, undefined, 'a refused one is not on the record either');
   const last = ws.timeline(1, 2);
   assert.deepEqual([last.entries.map((e) => e.text), last.total], [['n998', 'n999'], WORKSTREAM_LIMITS.entries], 'in the order they came, past nine and ninety-nine');
   assert.equal(ws.timeline(1).entries.length, WORKSTREAM_LIMITS.timeline.default);

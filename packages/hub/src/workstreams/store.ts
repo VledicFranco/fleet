@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { idOf, textOf } from '../given.ts';
 import { FINAL, trustOfWords } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
-import { checkClose, checkParent, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
+import { checkClose, checkParent, domainText, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
 /** What a request gave, unchecked. */
 export type Input = Record<string, unknown>;
@@ -17,6 +17,8 @@ const given = (v: unknown): boolean => v !== undefined && v !== null;
 const DAY_MS = 86_400_000;
 /** Entries about the record itself: never `last`, which is something that happened. */
 const OF_THE_RECORD: readonly WorkstreamEntry['kind'][] = ['plan', 'closed', 'reopened'];
+/** Lysica wrote it while her conversation held outside text, or on a hub from before that was recorded; or it names a label she wrote so. */
+const doubted = (by: WorkstreamEntry['source'], integrity?: WrittenWith): boolean => (by === 'lysica' ? trustOfWords(false, integrity) : integrity) === 'untrusted';
 
 export class Workstreams {
   private readonly records: FeatureState<Workstream>;
@@ -48,12 +50,11 @@ export class Workstreams {
   }
 
   /**
-   * The texts in one that are outside text: the entries marked so, and what Lysica wrote, the objective too, while her conversation
-   * held some, or on a hub from before that was recorded (`trustOfWords`). That one was taken up again is said in words of Fleet's own.
+   * The texts in one that are outside text: the entries marked so, and those that are `doubted`, the objective too. That one was
+   * taken up again is said in words of Fleet's own.
    */
   outsideWords(id: number): string[] {
     const w = this.get(id);
-    const doubted = (by: WorkstreamEntry['source'], integrity?: WrittenWith) => by === 'lysica' && trustOfWords(false, integrity) === 'untrusted';
     return [...(doubted(w.by, w.integrity) ? [w.objective, w.done] : []),
       ...[...this.entries(id).all().values()].filter((e) => e.outside || (e.kind !== 'reopened' && doubted(e.source, e.integrity))).map((e) => e.text)];
   }
@@ -104,11 +105,12 @@ export class Workstreams {
 
   /**
    * Changes the plan, the parent or the domain. A new next step replaces what it waited for too (nothing, unless given with
-   * it); `null` clears. The timeline keeps every plan. Whether a domain is one of the owner's is the route's to say.
+   * it); `null` clears. The timeline keeps every plan and every domain. Whether a domain is one of the owner's is the route's to say.
    */
   update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
+    const was = w.domain;
     const { next, waits, parent, domain } = input;
     if ([next, waits, parent, domain].every((v) => v === undefined)) throw new HttpError(400, 'give next, waits, parent or domain');
     const said = { by: sourceOf(actor), at: this.iso(), ...(integrity ? { integrity } : {}) };
@@ -119,8 +121,11 @@ export class Workstreams {
       w.parent = parent === null ? undefined : idOf(parent, 'parent');
       if (w.parent !== undefined) checkParent(this.all(), id, w.parent);
     }
-    if (next === undefined && waits === undefined) return this.save({ ...w, updatedAt: said.at });
-    return this.append(w, this.entry(actor, 'plan', planText(w), integrity));
+    const moved = w.domain !== was;
+    const lines = [...(next !== undefined || waits !== undefined ? [planText(w)] : []), ...(moved ? [domainText(was, w.domain)] : [])];
+    if (!lines.length) return this.save({ ...w, updatedAt: said.at });
+    // The one it was in may be a label in the words of whoever opened it: the line is trusted no further than those.
+    return this.append(w, this.entry(actor, 'plan', lines.join('; '), moved && was !== undefined && doubted(w.by, w.integrity) ? 'untrusted' : integrity));
   }
 
   /** Ends it with what was learned; it stays readable and takes nothing more until it is taken up again. */

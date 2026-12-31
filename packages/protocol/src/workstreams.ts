@@ -17,7 +17,7 @@ export type WaitsFor = z.infer<typeof WaitsFor>;
 /** What the owner or Lysica adds. `task_started` links a task to the workstream. */
 export const ADDED_KINDS = ['note', 'event', 'decision', 'task_started'] as const;
 /**
- * Every entry: `plan` records each change of the next step, `closed` (with the lesson) and `reopened` each end and each
+ * Every entry: `plan` records each change of the next step and of the domain, `closed` (with the lesson) and `reopened` each end and each
  * return, and `task_finished` is written by the hub alone.
  */
 export const ENTRY_KINDS = [...ADDED_KINDS, 'plan', 'closed', 'reopened', 'task_finished'] as const;
@@ -30,7 +30,7 @@ export const WorkstreamEntry = z.object({
   text: z.string(),
   /** The words are a worker's, a page's or another person's: data, whoever added them, never the owner's word. */
   outside: z.literal(true).optional(),
-  /** Of the text, when it is Lysica's. */
+  /** Of the text, when it is Lysica's; `untrusted` also on another's that names a label she wrote so (`domain` below). */
   integrity: WrittenWith.optional(),
   /** The task it is about. */
   task: z.number().optional(),

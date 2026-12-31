@@ -7,7 +7,7 @@
 // itself (V-13, hub/src/reminders/): the tool that sets what it waits for says so, and `fleet_workstream` what to do then.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ADDED_KINDS, WAIT_KINDS, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
+import { ADDED_KINDS, DEFAULT_DOMAIN, WAIT_KINDS, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -62,14 +62,20 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none; its timeline says which one it was in before. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD') }).nullable().optional(),
     parent: id.nullable().optional(),
     domain: z.string().nullable().optional().describe(DOMAIN),
     outside,
-  }, async ({ id: ws, ...change }) => state((await c.call<Workstream>('POST', `/api/workstreams/${ws}`, change)).data));
+  }, async ({ id: ws, ...change }) => {
+    const w = (await c.call<Workstream>('POST', `/api/workstreams/${ws}`, change)).data;
+    const { domain } = change;
+    // A hub from before it took a domain here sets the rest and says nothing of it.
+    const asked = !domain || domain === DEFAULT_DOMAIN ? undefined : domain;
+    return { ...state(w), ...(domain !== undefined && asked !== w.domain ? { domain: 'unchanged: this hub does not take one yet' } : {}) };
+  });
 
   tool('fleet_workstream_close', 'Close a workstream that is finished or given up, with what was learned in a sentence or more. It stays readable and takes nothing more; fleet_workstream_reopen undoes it. Refused while one under it is open. ' + OWN_WORDS, {
     id,
@@ -83,7 +89,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
 
 /** What a write answers: ids and states, never a word. */
 function state(w: Workstream) {
-  return { id: w.id, status: w.closed ? 'closed' : 'open', parent: w.parent ?? null, next: w.next ? 'set' : 'none', waits: w.waits?.kind ?? 'nothing' };
+  return { id: w.id, status: w.closed ? 'closed' : 'open', parent: w.parent ?? null, domain: w.domain ? 'set' : 'none', next: w.next ? 'set' : 'none', waits: w.waits?.kind ?? 'nothing' };
 }
 
 /** A workstream as she reads it. */

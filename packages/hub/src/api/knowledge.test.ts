@@ -75,7 +75,7 @@ test('A-18 AC-1 and AC-5: a note is filed in the domain of the session or the ta
   assert.equal(await domainOf({ text: 'From a task of the band', source: `task:${t.id}` }), 'band');
   assert.equal(await domainOf({ text: 'From a session in none', source: 'session:s-loose', quote: 'is warm' }), null);
   assert.equal((await call(w, 'owner', 'POST', 'workstreams', { objective: 'New oven', done: 'it bakes', domain: 'bakery' })).status, 200);
-  assert.equal(await domainOf({ text: 'From a workstream', source: 'workstream:1' }), null, 'its domain is free words, and is not used');
+  assert.equal(await domainOf({ text: 'From a workstream', source: 'workstream:1' }), null, 'Lysica may change its domain, so nothing is filed by it');
   assert.equal(await domainOf({ text: 'From the web', source: 'https://example.com/ovens' }), null);
   assert.equal(await domainOf({ text: 'Her own' }), null);
 

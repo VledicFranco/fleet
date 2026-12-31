@@ -23,7 +23,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_card_ask: ['Went to ask you', 'order'], fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
-  fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
+  fleet_workstream_next: ['Changed a workstream', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
   fleet_health: ['Checked the computers', 'read'],
   fleet_counts: ['Checked what fails', 'read'], fleet_digest: ['Read where things stand', 'read'], fleet_connections: ['Looked at your accounts', 'read'],
   fleet_rules: ['Looked at your rules', 'read'], fleet_rule_take_back: ['Took back a rule of yours', 'order'],

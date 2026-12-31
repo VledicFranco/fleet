@@ -1,5 +1,6 @@
-// What a request gave, as whoever keeps it needs it: a text and an id, each checked once here and refused with a 400 that says
-// what was asked for, by the field's name and never with what was given. Pure.
+// What a request gave, as whoever keeps it needs it: a text and an id, each checked here and refused with a 400 that says what
+// was asked for, by the field's name and never with what was given. Used by the workstreams; the memory, tasks, events and idle
+// routes still have an `idOf` of their own. Pure.
 import { redact } from '@fleet/memory';
 import { visible } from '@fleet/protocol';
 import { HttpError } from './errors.ts';

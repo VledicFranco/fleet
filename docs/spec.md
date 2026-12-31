@@ -293,7 +293,7 @@ POST   /api/rules/:id/take-back {mark?} -> {rule, takenBack: true, underWay}  (m
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (domain: the id of one of the owner's; null, an empty one or `default` for none; 400 for another; without a domains file any label; 404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
-POST   /api/workstreams/:id {next?, waits?, parent?, domain?} -> Workstream  (null clears; a new next replaces waits too; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next and waits, 1,000 entries already)
+POST   /api/workstreams/:id {next?, waits?, parent?, domain?} -> Workstream  (null clears; a new next replaces waits too; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next, waits and another domain, 1,000 entries already)
 POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
 POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
 POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
@@ -1022,7 +1022,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   reader to judge, who is shown them. A fact of hers that quotes a session, a task or a web page is `untrusted`, as those are outside text; in a session also the
   words of a prompt, which may repeat what the worker answered. The owner's
   words never lift one. One that quotes a workstream is `untrusted` when an entry of it holds those words, by the same comparison, and is marked `outside` or was
-  written by Lysica while her conversation held outside text, or on a hub from before that was recorded (A-17), and so for its objective and `done`; words that stand in none of these, or nowhere in it, are not
+  written by Lysica while her conversation held outside text, or on a hub from before that was recorded (A-17), and so for its objective and `done`; an entry that says which domain it was in before counts as Lysica's then too when she had opened it so, whoever wrote the entry. Words that stand in none of these, or nowhere in it, are not
   refused and leave the fact trusted as her conversation is. Nothing else checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
   session did say takes the day of those words all the same. Without a quote such a fact is trusted as her conversation is. Secret-shaped
   text in either is refused, and so is an address with a parameter (after a `?`, `&`, `#` or `;`, percent-encoded or not, also in an address inside a value) whose name says it is a key
@@ -1105,11 +1105,11 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   owner's domains** («Domains»), held to the file by the rule of their accounts («Connections»): null, an empty one and
   `default` are none, and any other word, a domain's name too, is refused (400) with the ids there are. The owner and Lysica set it, as it is opened or later.
   Without a file it is a label in the words of whoever opened it, and no other is written over it later. A label from then, or an id the file has dropped, stays
-  until an id or null takes its place. It groups and shows, and **opens and closes nothing:** no permission, secret or folder is ever decided by it, for Lysica
+  until an id or null takes its place, and is not taken again after that. Whichever is replaced stands on the timeline, so an id can be put back. It groups and shows, and **opens and closes nothing:** no permission, secret or folder is ever decided by it, for Lysica
   may change it also after she has read outside text.
 - **The timeline only grows.** An entry is `{at, kind, source, text, outside?, integrity?, task?}` (text ≤ 1,000; `integrity` on Lysica's, as above), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
-  of the plan adds a `plan`, so a step that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
+  of the plan or the domain adds a `plan` (`Next: …`, `Domain: bakery (before: home)`, or both in one), so a step or a domain that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
   `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
   status and closed reason. One that ended on a hub already replaced (ADR-006), while its workstream was closed, or while the
   database did not answer is written after the next pass of the task runner (every 5 s).
@@ -1138,11 +1138,12 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
     («Outside events»). So a day is brought only until it is 80 days ago, and never again after that, whatever is written or set meanwhile; within those days only 5,000 newer decisions
     could bring it twice. A silence nobody ends is brought again each time its key is forgotten, about every 90 days.
   - **If no hub runs from such a day until 80 days after it,** the day is not brought: the first look of the next hub brings the silence in its place.
-- **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
+- **Audited** by ids, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate. `.open` and `.update` have the
+  `parent` and the `domain` it is in from then on: null for none, and for one that is no id of the file, which is a label and so words. `changed` names what the request gave.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
   `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_open` and `fleet_workstream_next` take the domain by its id, which `fleet_status` lists. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
-  with one that came back. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
+  with one that came back. The last five answer with ids and states (whether it is in a domain, never which; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)
