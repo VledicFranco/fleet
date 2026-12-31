@@ -1,0 +1,136 @@
+// A press beside a field that is written in, and what is written next: it goes into that field, never to the page's shortcuts, in every place of the page that is written in
+// (kit/keys.ts, `data-writes`). At a session's prompt box: keys.spec.ts and pictures.spec.ts too.
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { Fleet } from '../src/harness.ts';
+import { FakeGemini, FAKE_GEMINI_KEY } from '../src/fake-gemini.ts';
+import { login } from '../src/ui.ts';
+
+// It holds a request back, which a page the service worker has taken could slip past.
+test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+let fleet: Fleet, gem: FakeGemini;
+test.beforeAll(async () => {
+  gem = await FakeGemini.start();
+  fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { GEMINI_API_KEY: FAKE_GEMINI_KEY, FLEET_GEMINI_BASE_URL: `${gem.url}/v1beta` } });
+  await fleet.loggedInAccount('alpha', 'main');
+  await fleet.readyLysica();
+});
+test.afterAll(async () => { await fleet?.stop(); await gem?.close(); });
+
+/** Its letters are keys of the page: A adds an account, N opens «New session», E and C a page each, a dot moves the canvas. */
+const WORDS = 'an apple, no: ence. 0 + y';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+/** The middle of it, also where it is off, once its page has come to rest. */
+const press = async (page: Page, on: Locator) => {
+  await on.scrollIntoViewIfNeeded();
+  let was = '';
+  await expect.poll(async () => { const now = JSON.stringify(await on.boundingBox()), rests = now === was; was = now; return rests; }, { intervals: [150] }).toBe(true);
+  const at = (await on.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+};
+/** What is typed is in the field, behind what it had, and the page is as it was. */
+const goesInto = async (page: Page, field: Locator, how: string, had = '', dialogs = 0) => {
+  const { hash } = new URL(page.url());
+  await page.keyboard.type(WORDS);
+  await expect(field, how).toHaveValue(had + WORDS, { timeout: 5000 });
+  await expect(page.locator('.modal'), how).toHaveCount(dialogs);
+  expect(new URL(page.url()).hash, how).toBe(hash);
+  await field.fill('');
+};
+
+test('beside Lysica\'s line on the map, never written in before: a picture that is picked, and what is asked about it while it goes up; her stickers; a press on her words, and a letter is a shortcut', async ({ page }) => {
+  await login(page, fleet);
+  const line = page.getByTestId('lys-input');
+  let go = () => undefined as void;
+  const held = new Promise<void>((is) => { go = is; });
+  await page.route('**/api/lysica/media', async (route) => { await held; await route.continue(); });
+  await expect(line).toBeVisible();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Attach a picture' }).click()]);
+  await picker.setFiles([{ name: 'a.png', mimeType: 'image/png', buffer: PNG }]);
+  await expect(page.getByRole('button', { name: 'Attach a picture' }), 'it goes up').toBeDisabled();
+  await page.keyboard.type(WORDS);
+  await expect(line).toHaveValue(WORDS, { timeout: 5000 });
+  await expect(page.locator('.modal')).toHaveCount(0);
+  go();
+  await expect(line, 'and the picture comes under them').toHaveValue(new RegExp(`^${WORDS.replace(/[.+]/g, '\\$&')}\\n!\\[`));
+  await line.fill('');
+  await page.reload();
+  await page.getByTestId('lys-stickers').click();
+  await goesInto(page, line, 'her stickers opened');
+  await page.getByTestId('lys-stickers').click();
+  await press(page, page.getByTestId('lys-thread'));
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+});
+
+test('beside the fields of her other tabs, on the map: «Paint», and the button that keeps how workers are to be managed, both off as nothing is written', async ({ page }) => {
+  await login(page, fleet);
+  await page.getByTestId('lys-tab-studio').click();
+  await press(page, page.getByTestId('lys-paint'));
+  await goesInto(page, page.getByTestId('lys-paint-input'), 'Paint');
+  await page.reload();
+  await page.getByTestId('lys-tab-her').click();
+  await page.getByTestId('lys-workers').locator('summary').click();
+  await press(page, page.getByTestId('preference-keep'));
+  await goesInto(page, page.getByTestId('preference-text'), 'Add');
+});
+
+test('in a form beside the map a press on a button that is off, a heading or a label\'s hint leads the words to the field written in last, and before that nowhere', async ({ page }) => {
+  await login(page, fleet);
+  for (const [at, form] of [['_browser', 'browser-form'], ['whatsapp', 'plugin-form']] as const) {
+    await page.goto(`${fleet.url}/#/plugins/new/${at}`);
+    const purpose = page.getByTestId('pf-purpose'), title = page.getByTestId('pf-title'), here = `#/plugins/new/${at}`;
+    for (const on of [page.getByTestId('pf-submit'), page.getByTestId(form).locator('h2')]) {
+      await press(page, on);
+      await page.keyboard.type(WORDS);
+      await expect(page.locator('.modal'), `${at}, nobody wrote yet`).toHaveCount(0);
+      expect(new URL(page.url()).hash, at).toBe(here);
+      expect([await title.inputValue(), await purpose.inputValue(), await page.getByTestId('lys-input').inputValue()], at).toEqual(['', '', '']);
+    }
+    await title.fill('Mine');
+    await purpose.fill('for ');
+    await press(page, page.getByTestId(form).locator('h2'));
+    await goesInto(page, purpose, at, 'for ');
+    await expect(title).toHaveValue('Mine');
+  }
+});
+
+test('in a dialog a letter is no shortcut, and after the button beside a field it goes on in that field', async ({ page }) => {
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/vault`);
+  await page.getByTestId('vault-add').or(page.getByTestId('vault-add-first')).first().click();
+  const name = page.getByTestId('vault-name-input'), value = page.getByTestId('vault-value-input');
+  await name.fill('KEY');
+  await value.fill('half ');
+  await page.getByTestId('vault-value-show').click();
+  await goesInto(page, value, 'Show', 'half ', 1);
+  await page.getByTestId('vault-secret-dialog').locator('h2').click();
+  await page.keyboard.type(WORDS);
+  await expect(page.getByTestId('vault-secret-dialog')).toBeVisible();
+  expect([await name.inputValue(), await value.inputValue(), await page.locator('.modal').count()]).toEqual(['KEY', '', 1]);
+});
+
+test('at a session\'s terminal, after a press on a key of its bar, the owner types on where they typed: in the terminal; and one that ended has no field, so a letter there is a shortcut', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'types'), box = page.getByTestId('composer'), text = async () => (await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text;
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await page.getByTestId('view-terminal').click();
+  await page.getByTestId('terminal').click();
+  await page.keyboard.type('say ');
+  await fleet.shows(s.id, 'say');
+  await page.waitForTimeout(600); // the bar was laid elsewhere: it takes no press for a moment
+  for (const key of ['key-right', 'key-right']) await press(page, page.getByTestId(key));
+  await page.keyboard.type('yes and no');
+  await expect.poll(text).toContain('say yes and no');
+  await expect(box).toHaveValue('');
+  await expect(page.locator('.modal')).toHaveCount(0);
+  // From the prompt box it goes on there.
+  await box.fill('and ');
+  await press(page, page.getByTestId('key-right'));
+  await goesInto(page, box, 'a key of the bar, from the prompt box', 'and ');
+  await box.fill('left over');
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await expect(box).toBeDisabled();
+  await press(page, page.getByTestId('composer-send'));
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+});

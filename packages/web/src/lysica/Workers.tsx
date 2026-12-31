@@ -85,7 +85,7 @@ export function WorkerWishes({ lost, wishes: { page, setPage, again } }: { lost:
               </li>
             ))}
           </ul>
-          <form data-testid="preference-form" onSubmit={(e) => void write(e)}>
+          <form data-writes data-testid="preference-form" onSubmit={(e) => void write(e)}>
             <input ref={field} value={text} maxLength={WORKER_PREFERENCES.chars} onChange={(e) => setText(e.target.value)} placeholder="How should workers be managed?" aria-label={changing ? `In place of: ${changing.text}` : 'How you want workers managed'} data-testid="preference-text" />
             <button className="btn btn-small" disabled={off || !text.trim()} data-testid="preference-keep">{changing ? 'Change it' : 'Add'}</button>
             {changing && <button type="button" className="btn btn-small" onClick={() => { setText(''); setChanging(null); }}>Cancel</button>}

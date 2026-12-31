@@ -300,7 +300,7 @@ export function BrowserView({ session: s, onClose, wide, onWide, onDrives }: {
         )}
       </div>
       {driving && touch && (
-        <form className="bv-type" onSubmit={(e) => { e.preventDefault(); if (typed) { for (const ev of textOf(typed)) act(ev); setTyped(''); } else press('Enter'); }}>
+        <form className="bv-type" data-writes onSubmit={(e) => { e.preventDefault(); if (typed) { for (const ev of textOf(typed)) act(ev); setTyped(''); } else press('Enter'); }}>
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type into the page" aria-label="Type into the page" enterKeyHint="send" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} data-testid="view-type" />
           <button type="button" className="btn btn-small" onClick={() => press('Backspace')} aria-label="Delete a letter in the page" data-testid="view-backspace">⌫</button>
           <button type="button" className="btn btn-small" onClick={() => { if (typed) { for (const ev of textOf(typed)) act(ev); setTyped(''); } press('Enter'); }} data-testid="view-enter">Enter</button>

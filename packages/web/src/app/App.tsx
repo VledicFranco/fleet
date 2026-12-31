@@ -217,12 +217,14 @@ function Shell() {
       // Her address has no panel to close: Esc leaves it for the canvas, as it leaves any other page, from her line too.
       // (Esc in her line gives the focus back when the page itself led there, kit/keys.ts: that leaves too. Gone to by the owner, it is theirs: it stops her.)
       if (e.key === 'Escape' && !ui.get().dialog && parseRoute(location.hash).name === 'lysica' && (takesLetters(e.target) ? e.defaultPrevented && (e.target as HTMLElement).matches('[data-testid="lys-input"]') : !e.defaultPrevented)) { closePanel(); return; }
-      if (takesLetters(e.target) || e.defaultPrevented || ui.get().dialog) return;
+      if (takesLetters(e.target) || e.defaultPrevented) return;
       // What is written goes on in the field the focus fell off, and on her page into the line to her, wherever the focus was. Neither is ever a shortcut, also
       // where nothing takes it just now. Only as the focus is there does the letter go in, so a key still held down from before writes nothing.
       // «/» leads to her line, and in any other field it is written.
       const left = leftIn(), word = writes(e) || (e.key === '/' && !!left && left !== herLine());
-      if (word && (left !== undefined || parseRoute(location.hash).name === 'lysica')) { const line = left ?? herLine(); if (line && !e.repeat) writeOn(line); return; }
+      // Over a dialog no key is a shortcut, and only its own fields take a word.
+      if (ui.get().dialog && !(word && left?.closest('[role="dialog"]'))) return;
+      if (word && (left !== undefined || parseRoute(location.hash).name === 'lysica')) { const line = left === undefined ? herLine() : left; if (line && !e.repeat) writeOn(line); return; }
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const page = pageOfKey(e.key);
       if (page) { navigate(`/${page}`); return; }

@@ -163,7 +163,7 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
   // The talk button is always where her line begins. Where it cannot hear (no voice on the hub; a browser opens the microphone only on https or localhost) it says why.
   const noMic = canVoice ? null : !voice ? 'Talking to her needs GEMINI_API_KEY on the hub.' : window.isSecureContext ? 'This browser cannot record audio.' : 'Voice needs https or localhost: browsers only open the microphone there.';
   return (
-    <div className="lys-composer">
+    <div className="lys-composer" data-writes>
       {stickers && manifest && (
         <div className="lys-stickerbar" data-testid="lys-stickerbar">
           {[...manifest.stickers, ...(manifest.animated ?? [])].map((s) => (

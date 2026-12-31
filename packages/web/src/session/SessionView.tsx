@@ -84,7 +84,7 @@ function Page({ s }: { s: SessionInfo }) {
           {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
             : <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />}
           {(live || box) && (
-            <div className="session-foot" data-writes>
+            <div className="session-foot" data-writes={live || undefined}>
               {live && !chat && <KeyBar sessionId={s.id} />}
               {box && <Composer key={s.id} s={s} asks={asks} onGoOn={goToTerminal} />}
             </div>

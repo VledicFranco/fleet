@@ -1,6 +1,8 @@
 // Which keys write something: the others stay shortcuts, or the browser's. Where the letters go is a browser's to show (e2e, keys.spec.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { happens, put } from '../page.testkit.ts';
 import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
 
@@ -77,23 +79,34 @@ test('a line the page gives the keys to by itself scrolls nothing for it, and is
   assert.deepEqual(did, ['the keys, in sight', 'the keys, in sight'], 'a letter on its way there');
 });
 
-test('a press anywhere in a box that says it is there for its field leads the words to it, written in before or not, also where the browser puts the focus on what the box stands in; a press or a focus elsewhere does not', async () => {
-  /** The least of an element the rule looks at: its name, what it stands in, and the mark. */
-  class El {
-    hidden = false; isConnected = true; isContentEditable = false; in: El[] = [];
-    constructor(readonly tagName: string, readonly parentElement: El | null = null, private readonly mark = '') { parentElement?.in.push(this); }
-    matches(what: string) { return what === `[${this.mark}]` || what.toUpperCase().split(', ').includes(this.tagName); }
-    closest(what: string): El | null { return this.matches(what) ? this : this.parentElement?.closest(what) ?? null; }
-    contains(e: El | null): boolean { return e !== null && (e === this || this.contains(e.parentElement)); }
-    querySelector(what: string): El | null { for (const e of this.in) { const is = e.matches(what) ? e : e.querySelector(what); if (is) return is; } return null; }
+/** The least of an element the rule looks at: its name, what it stands in, and its mark. */
+class El {
+  hidden = false; disabled = false; isConnected = true; isContentEditable = false; in: El[] = [];
+  constructor(readonly tagName: string, readonly parentElement: El | null = null, public mark = '', readonly dataset: Record<string, string> = {}) { parentElement?.in.push(this); }
+  matches(what: string): boolean {
+    const [names, types] = what.split(':is(');
+    return what === `[${this.mark}]` || (names.toUpperCase().split(', ').includes(this.tagName) && (!types || (this.mark !== '' && types.includes(`[${this.mark}]`))));
   }
-  const body = new El('BODY'), panel = new El('DIV', body), chat = new El('DIV', panel), foot = new El('DIV', panel, 'data-writes'), key = new El('BUTTON', foot), box = new El('DIV', foot);
-  const words = new El('TEXTAREA', box), send = new El('BUTTON', box), terminal = new El('DIV', panel), typed = new El('TEXTAREA', new El('DIV', terminal));
-  const page = { body, activeElement: body };
+  closest(what: string): El | null { return this.matches(what) ? this : this.parentElement?.closest(what) ?? null; }
+  contains(e: El | null): boolean { return e !== null && (e === this || this.contains(e.parentElement)); }
+  querySelectorAll(what: string): El[] { return this.in.flatMap((e) => [...(e.matches(what) ? [e] : []), ...e.querySelectorAll(what)]); }
+}
+/** A page of these, followed as the app does. */
+function follows(body: El) {
+  const page: { body: El; activeElement: El | null } = { body, activeElement: body };
   put('document', page);
-  const ends = followWriting();
   /** Where the focus is after a press on `on`: a browser tells of it only where it is not on nothing. */
   const press = async (on: El, focus: El = body) => { page.activeElement = focus; await happens('pointerdown', { target: on }); if (focus !== body) await happens('focusin', { target: focus }); await happens('click', { target: on }); };
+  /** Written in, as a letter there says. */
+  const writesIn = async (field: El) => { await press(field, field); await happens('keydown', { target: field, key: 'a' }); };
+  return { page, press, writesIn, ends: followWriting() };
+}
+
+test('a press anywhere in a box that says it is there for its field leads the words to it, written in before or not, also where the browser puts the focus on what the box stands in; a press or a focus elsewhere does not', async () => {
+  const body = new El('BODY'), panel = new El('DIV', body), chat = new El('DIV', panel), foot = new El('DIV', panel, 'data-writes'), key = new El('BUTTON', foot), box = new El('DIV', foot);
+  const words = new El('TEXTAREA', box), send = new El('BUTTON', box), terminal = new El('DIV', panel), typed = new El('TEXTAREA', new El('DIV', terminal));
+  new El('INPUT', box, 'type="file"'); // the picker's own, which nobody writes in
+  const { page, press, ends } = follows(body);
   for (const [name, on] of Object.entries({ send, 'a key of the terminal': key, 'the box itself': box })) for (const focus of [body, panel, on]) {
     await press(chat);
     assert.equal(leftIn(), undefined, 'pressed elsewhere: a letter is a shortcut');
@@ -106,6 +119,14 @@ test('a press anywhere in a box that says it is there for its field leads the wo
   page.activeElement = send;
   await happens('click', { target: send });
   assert.equal(leftIn(), words);
+  page.activeElement = null;
+  assert.equal(leftIn(), words, 'a browser may say that nothing has the focus so too');
+  // A press that moves no focus: it stays in the conversation, until that is gone to again.
+  await press(chat, chat);
+  await happens('pointerdown', { target: send });
+  assert.equal(leftIn(), words, 'the focus stayed where it was');
+  await happens('focusin', { target: chat });
+  assert.equal(leftIn(), undefined, 'and now it was gone to');
   // Out of the terminal by F6: what it stands in has the focus then too, and nothing of it was pressed.
   page.activeElement = typed;
   await happens('focusin', { target: typed });
@@ -113,4 +134,74 @@ test('a press anywhere in a box that says it is there for its field leads the wo
   await happens('focusin', { target: terminal });
   assert.equal(leftIn(), undefined);
   ends();
+});
+
+test('who types in the terminal goes on there after a press on one of its keys, wherever the browser puts the focus; who was in the prompt box, or in neither, goes on in the prompt box', async () => {
+  const body = new El('BODY'), panel = new El('DIV', body), foot = new El('DIV', panel, 'data-writes'), bar = new El('DIV', foot, 'data-keys-of', { keysOf: '[the terminal]' }), key = new El('BUTTON', bar), words = new El('TEXTAREA', foot), send = new El('BUTTON', foot);
+  const typed = new El('TEXTAREA', new El('DIV', panel), 'the terminal'), hers = new El('TEXTAREA', new El('DIV', body));
+  const { press, writesIn, ends } = follows(body);
+  for (const focus of [body, panel, key]) {
+    await writesIn(typed);
+    await press(key, focus);
+    await press(key, focus);
+    assert.equal(leftIn(), typed, `twice, the focus on ${focus.tagName}`);
+    await press(send, focus === key ? send : focus);
+    assert.equal(leftIn(), words, 'then «Send»');
+    await press(key, focus);
+    assert.equal(leftIn(), words, 'they are in the prompt box by now');
+    await writesIn(hers);
+    await press(key, focus);
+    assert.equal(leftIn(), words, 'who wrote to Lysica was not in the terminal');
+  }
+  await writesIn(typed);
+  await press(key);
+  await press(panel);
+  assert.equal(leftIn(), undefined);
+  ends();
+});
+
+test('in a form of several fields a press on anything leads the words to the one written in last, and before that to none, though never to a shortcut; on a switch they go nowhere', async () => {
+  const body = new El('BODY'), panel = new El('DIV', body), form = new El('FORM', panel, 'data-writes'), name = new El('INPUT', new El('DIV', form)), purpose = new El('INPUT', new El('DIV', form)), save = new El('BUTTON', form), risk = new El('INPUT', form, 'type="checkbox"');
+  const { page, press, writesIn, ends } = follows(body);
+  for (const focus of [body, panel, save]) {
+    await press(panel);
+    assert.equal(leftIn(), undefined);
+    await press(save, focus);
+    assert.equal(leftIn(), null, 'which was meant, nobody knows');
+    await writesIn(name);
+    await writesIn(purpose);
+    await press(save, focus);
+    assert.equal(leftIn(), purpose);
+  }
+  page.activeElement = risk;
+  await press(risk, risk);
+  assert.equal(leftIn(), undefined, 'the page has a rule of its own for a switch');
+  await press(save);
+  assert.equal(leftIn(), purpose);
+  await happens('keydown', { target: body, key: 'Escape' });
+  assert.equal(leftIn(), undefined);
+  ends();
+});
+
+test('a field that is off while it works keeps the words from being shortcuts; one that is off for good, whose place says no more that it is written in, does not', async () => {
+  const body = new El('BODY'), foot = new El('DIV', body, 'data-writes'), box = new El('DIV', foot), words = new El('TEXTAREA', box), send = new El('BUTTON', box);
+  const { press, writesIn, ends } = follows(body);
+  await writesIn(words);
+  words.disabled = true;
+  await press(send);
+  assert.equal(leftIn(), words);
+  foot.mark = '';
+  assert.equal(leftIn(), undefined, 'the session ended in the middle of a word');
+  await press(send);
+  assert.equal(leftIn(), undefined);
+  ends();
+});
+
+test('every field that words are written in stands in a place that leads them to it, or in a dialog, over which no key is a shortcut', () => {
+  const src = path.join(import.meta.dirname, '..'), read = (file: string) => fs.readFileSync(path.join(src, file), 'utf8');
+  /** Fields that other files draw in theirs. */
+  const DRAWN_IN: Record<string, string[]> = { 'session/Composer.tsx': ['session/SessionView.tsx'], 'plugins/PlaceFields.tsx': ['plugins/Form.tsx', 'plugins/BrowserAccount.tsx'], 'new-session/VaultFields.tsx': ['new-session/NewSession.tsx'] };
+  const has = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx') && /<textarea|<input(?![^>]*type="(?:checkbox|file)")/.test(read(f)));
+  assert.ok(has.includes('lysica/Composer.tsx') && has.includes('browser/BrowserView.tsx'), has.join(' '));
+  assert.deepEqual(has.flatMap((f) => DRAWN_IN[f] ?? [f]).filter((f) => !/ data-writes[ =>]/.test(read(f)) && !read(f).includes('<Modal ')), []);
 });

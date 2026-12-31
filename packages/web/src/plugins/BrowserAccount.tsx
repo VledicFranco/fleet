@@ -61,7 +61,7 @@ export function BrowserForm({ accounts, was }: { accounts: Accounts; was: Browse
   };
 
   return (
-    <form className="card form plugin-form" onSubmit={(e) => void submit(e)} data-testid="browser-form">
+    <form className="card form plugin-form" data-writes onSubmit={(e) => void submit(e)} data-testid="browser-form">
       <h2><Icon name="globe" size={18} /> {was ? was.title : 'Add an account in a browser'}</h2>
       {!was && <p className="muted small">{named('For a bank, a shop or a utility that has no plugin. You log in once yourself, in a browser on one of your computers; Lysica can then have a session look there, once you open that browser to her.')}</p>}
       <div className="field">

@@ -24,7 +24,7 @@ export function KeyBar({ sessionId }: { sessionId: string }) {
   const lost = useLost() !== null;
   const send = (key: string) => { wsManager.type(sessionId, key in KEYS ? KEYS[key as KeyName] : key); };
   return (
-    <StillBox className="keybar" aria-label="Send a key to the session">
+    <StillBox className="keybar" aria-label="Send a key to the session" data-keys-of=".xterm-helper-textarea">
       {KEY_BAR.map((k) => (
         <button key={k.testId} className="btn btn-key" disabled={lost} onClick={() => send(k.key)} data-testid={k.testId}>{k.label}</button>
       ))}

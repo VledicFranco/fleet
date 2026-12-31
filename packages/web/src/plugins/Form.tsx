@@ -45,7 +45,7 @@ export function ConnectionForm({ plugin, instance, onDone }: { plugin: PluginSta
   };
 
   return (
-    <form className="card form plugin-form" onSubmit={(e) => void submit(e)} data-testid="plugin-form">
+    <form className="card form plugin-form" data-writes onSubmit={(e) => void submit(e)} data-testid="plugin-form">
       <h2><Glyph icon={info.icon} size={18} /> {instance ? instance.title : `Connect ${info.title}`}</h2>
       {!instance && <p className="muted small">{info.summary}.</p>}
       <div className="field">
