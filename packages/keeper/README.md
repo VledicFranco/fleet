@@ -74,7 +74,7 @@ role runs) ← `run/`
 (`child.ts` one process and its channel, `teller.ts` what the hubs are told of a release, `hub-keeper.ts`, `node-keeper.ts`) ← `main.ts` (configuration, signals).
 
 ## Verification
-`npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
+`npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); the address a real keeper holds the hub's port on (`main.test.ts`, not on Windows); building, resolving and collecting releases in a
 throwaway git repository, what one changes against another, a moved local `origin/main` and a branch named like it refused, a replace ref ignored
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero

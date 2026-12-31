@@ -68,6 +68,24 @@ function refuseSharedData(made) {
   if (others.length) throw new Failure(`the cluster's data is in use by ${others.join(', ')}, and two databases on the same files destroy them. Stop the Docker Compose deployment first (docs/standards/kubernetes.md, «Moving from Docker Compose»)`);
 }
 
+/**
+ * What k3d is told, as data, so that a test reads every port it publishes without making a cluster (O-15). Each is on
+ * 127.0.0.1: Fleet's page has no password, so whoever reaches it is the owner (ADR-013, the threat model's TM-3), and
+ * whoever reaches the registry can replace an environment's image.
+ */
+export const REGISTRY_ARGS = ['registry', 'create', 'fleet-registry', '--port', REGISTRY_HOST];
+/** `folder`: this computer's folder that the node's sessions work in. */
+export function clusterArgs({ prodPort, volumes, folder }) {
+  const last = ENV_PORTS.count - 1;
+  return ['cluster', 'create', CLUSTER, '--no-lb', '--servers', '1', '--registry-use', `${REGISTRY}:5111`, '--api-port', '127.0.0.1:6560',
+    ...Object.entries(volumes).flatMap(([role, name]) => ['--volume', `${name}:${PROD_DATA}/${role}@server:0`]), '--volume', `${folder}:/fleet-work@server:0`,
+    '--port', `127.0.0.1:${prodPort}:30300@server:0:direct`,
+    '--port', `127.0.0.1:${ENV_PORTS.first}-${ENV_PORTS.first + last}:${ENV_PORTS.nodePort}-${ENV_PORTS.nodePort + last}@server:0:direct`,
+    '--k3s-arg', '--disable=traefik,servicelb,metrics-server@server:0',
+    // Never the owner's default kubeconfig: it points at other clusters.
+    '--kubeconfig-update-default=false', '--kubeconfig-switch-context=false', '--wait', '--timeout', '180s'];
+}
+
 /** `prodPort`: where production answers on 127.0.0.1 (another one to rehearse beside a live hub). */
 export function clusterUp({ prodPort = PROD_PORT, data, work } = {}) {
   const volumes = prodVolumes(data);
@@ -79,22 +97,15 @@ export function clusterUp({ prodPort = PROD_PORT, data, work } = {}) {
     // Production's pods start with the cluster.
     refuseSharedData(current());
   }
-  if (!exists('container', REGISTRY)) run('k3d', ['registry', 'create', 'fleet-registry', '--port', REGISTRY_HOST], { show: true });
+  if (!exists('container', REGISTRY)) run('k3d', REGISTRY_ARGS, { show: true });
   docker(['update', '--restart', 'unless-stopped', REGISTRY]);
   if (made) {
     docker(['start', SERVER]);
   } else {
-    const last = ENV_PORTS.count - 1;
     const folder = work ?? path.join(os.homedir(), 'fleet-work');
     fs.mkdirSync(folder, { recursive: true });
     for (const [role, name] of Object.entries(volumes)) ensureVolume(name, role);
-    run('k3d', ['cluster', 'create', CLUSTER, '--no-lb', '--servers', '1', '--registry-use', `${REGISTRY}:5111`, '--api-port', '127.0.0.1:6560',
-      ...Object.entries(volumes).flatMap(([role, name]) => ['--volume', `${name}:${PROD_DATA}/${role}@server:0`]), '--volume', `${folder}:/fleet-work@server:0`,
-      '--port', `127.0.0.1:${prodPort}:30300@server:0:direct`,
-      '--port', `127.0.0.1:${ENV_PORTS.first}-${ENV_PORTS.first + last}:${ENV_PORTS.nodePort}-${ENV_PORTS.nodePort + last}@server:0:direct`,
-      '--k3s-arg', '--disable=traefik,servicelb,metrics-server@server:0',
-      // Never the owner's default kubeconfig: it points at other clusters.
-      '--kubeconfig-update-default=false', '--kubeconfig-switch-context=false', '--wait', '--timeout', '180s'], { show: true });
+    run('k3d', clusterArgs({ prodPort, volumes, folder }), { show: true });
   }
   fs.mkdirSync(path.dirname(KUBECONFIG), { recursive: true });
   fs.writeFileSync(KUBECONFIG, run('k3d', ['kubeconfig', 'get', CLUSTER]), { mode: 0o600 });

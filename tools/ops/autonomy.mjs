@@ -196,6 +196,8 @@ export const HELD_TESTS = [
   // The reader's test (ADR-017 §10): it holds the lockdown daemon/launch.ts keeps for it (no tools, no MCP server, no
   // history) and rpc.ts's door, both in the lane; without it held, one lane change could drop the lockdown and its test.
   'packages/node/src/daemon/reader.test.ts',
+  // Where the hub listens when nobody says (O-15, TM-3): config.ts and main.ts decide it, both the owner's, and only this test sees it.
+  'packages/hub/src/main.test.ts',
 ];
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster, run } from './kube.mjs';
-import { ENV_PORTS, PROD_PORT, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
+import { ENV_PORTS, PROD_PORT, REGISTRY_ARGS, clusterArgs, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
 import { chartReads, publicUrlFlags, settingsWrong, wayOn } from './prod.mjs';
 import { IMAGE_INPUTS, snapshot } from './snapshot.mjs';
@@ -53,6 +53,21 @@ test('a program reads an open file and writes to one, whole, and its failure is 
     } finally { fs.closeSync(stdin); fs.closeSync(out); }
     assert.ok(fs.readFileSync(path.join(dir, 'out')).equals(bytes));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub\'s, the test environments\', the cluster\'s API and its registry\'s', () => {
+  const args = [...REGISTRY_ARGS, ...clusterArgs({ prodPort: 7310, volumes: prodVolumes('x'), folder: '/w' })];
+  const ports = args.flatMap((a, i) => { const m = /^--(?:api-)?port(?:=(.*))?$/.exec(a); return m ? [m[1] ?? args[i + 1]] : []; });
+  for (const p of ports) assert.match(p, /^127\.0\.0\.1:/);
+  for (const known of [':5111', ':6560', ':7310:30300@', ':7500-7531:30500-30531@']) assert.ok(ports.some((p) => p.includes(known)), `it finds ${known}`);
+  // No other flag publishes one unread, as --registry-create, --config and -p would: a new flag is judged here first.
+  assert.deepEqual([...new Set(args.filter((a) => a.startsWith('-')).map((a) => a.split('=')[0]))].sort(), ['--api-port', '--disable', '--k3s-arg', '--kubeconfig-switch-context',
+    '--kubeconfig-update-default', '--no-lb', '--port', '--registry-use', '--servers', '--timeout', '--volume', '--wait']);
+  // And k3d is started with these arguments, or to read the kubeconfig, and with nothing else.
+  const source = fs.readFileSync(path.join(ROOT, 'tools/k8s/cluster.mjs'), 'utf8');
+  const calls = [...source.matchAll(/\brun\('k3d', (\w+|\[[^\]]*\])/g)].map((m) => m[1]);
+  assert.deepEqual(calls.sort(), ['REGISTRY_ARGS', "['kubeconfig', 'get', CLUSTER]", 'clusterArgs']);
+  assert.equal(source.split(/['"`]k3d['"`]/).length - 1, calls.length);
 });
 
 test('names, times and ports', () => {

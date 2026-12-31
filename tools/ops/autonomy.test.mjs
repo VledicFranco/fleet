@@ -95,6 +95,12 @@ test('LANE AC-5: the reader\'s test, which holds the lockdown launch.ts and rpc.
   assert.equal(classify({ ...ok, files: [{ status: 'A', path: 'packages/node/src/daemon/reader-more.test.ts' }] }).lane, 'autonomous', 'a new test beside it stays in the lane');
 });
 
+test('O-15: the test that holds where the hub listens is held, as the files that decide it are', () => {
+  const t = 'packages/hub/src/main.test.ts';
+  assert.ok(new Set(repoFiles()).has(t), `${t} exists`);
+  for (const status of ['M', 'D']) assert.match(why({ files: [{ status, path: t }] }), /packages\/hub\/src\/main\.test\.ts: an existing test that holds the rules/, status);
+});
+
 test('LANE-OD: a lane change to the token\'s path on the hub or the node, or to where a reader\'s lockdown is asked for or kept, is named for the review with what it holds', () => {
   const why = (p) => {
     const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
