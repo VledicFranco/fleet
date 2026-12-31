@@ -56,7 +56,7 @@ test('whatever the hub or a computer puts in the log has a sentence of its own o
   const kinds = logged([...code('hub'), ...code('node')]), words = worded(read('web/src/kit/events.ts'));
   assert.ok(kinds.size > 130, `it finds them: ${kinds.size}`);
   // What is told within the hub or a computer and never logged, and what an event from outside is, which the log has as `event.kept`.
-  for (const inside of ['session.removed', 'waits.end', 'tasks.ticked', 'schedule.due', 'weather.threshold', 'program.started', 'program.stopped']) assert.ok(kinds.delete(inside), inside);
+  for (const inside of ['session.removed', 'waits.end', 'tasks.ticked', 'key.took', 'schedule.due', 'weather.threshold', 'program.started', 'program.stopped']) assert.ok(kinds.delete(inside), inside);
   assert.deepEqual([...kinds].filter((kind) => !words.has(kind)), []);
 });
 
