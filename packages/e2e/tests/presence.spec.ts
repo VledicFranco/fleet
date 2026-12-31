@@ -12,13 +12,14 @@ const LISTED = 'fleet-game', OTHER = 'fleet-diary';
 let fleet: Fleet;
 const programs: ChildProcess[] = [];
 
-test.skip(process.platform !== 'linux', 'its programs are copies of /bin/sleep');
+test.skip(process.platform !== 'linux', 'its programs are copies of /bin/sh');
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: [] });
   for (const name of [LISTED, OTHER]) {
     const file = path.join(fleet.dir, name);
-    fs.copyFileSync('/bin/sleep', file);
-    programs.push(spawn(file, ['300'], { stdio: 'ignore' }));
+    // A shell that waits for a line which never comes. Not `sleep`: where that is one program with many names (Ubuntu 26.04), a copy under another name ends at once.
+    fs.copyFileSync('/bin/sh', file);
+    programs.push(spawn(file, ['-c', 'read line'], { stdio: ['pipe', 'ignore', 'ignore'] }));
   }
 });
 test.afterAll(async () => {
@@ -37,6 +38,7 @@ test('E-11 AC-1, AC-2: a listed program that runs, and memory that is short, are
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ programs: [LISTED.toUpperCase()], freeMemoryMb: 1_000_000 }));
   await fleet.startNode('alpha');
+  expect(programs.map((p) => p.exitCode), 'both programs of this test run').toEqual([null, null]);
   // Told at the first reading; short for 30 s, with readings 10 s apart.
   await expect.poll(kinds, { timeout: 90_000 }).toEqual(['program.started', 'memory.low']);
   const [started, low] = await events();
