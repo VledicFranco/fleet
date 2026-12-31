@@ -12,6 +12,7 @@
   "dependencies": {
     "@fleet/fake-providers": "*",
     "@fleet/gemini": "*",
+    "@fleet/harness": "*",
     "@fleet/hub": "*",
     "@fleet/node": "*",
     "@fleet/protocol": "*",

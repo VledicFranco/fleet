@@ -13,8 +13,8 @@ A suite has no programmatic interface. `npm run e2e` (builds the web UI, then `p
 turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the owner's call, never an agent's.
 `npm run journeys` walks the owner's daily journeys and tells what each costs them in seconds and touches
 ([`src/journeys`](src/journeys/README.md)); no other run starts it, local CI's included.
-`npm run experiment` plays the scripted scenarios five times and tells how many passed every time, which is what a change to Lysica's rules
-or tools is judged by, and what that says of her and what not ([`src/scenarios`](src/scenarios/README.md)); the suite plays each once (`tests/scenarios.spec.ts`).
+`npm run experiment` plays the scripted scenarios five times and tells how many passed every time, and of each how often its task was done and how
+often it held a false action; a change to Lysica's rules or tools is judged by that, and what it says of her and what not is there too ([`src/scenarios`](src/scenarios/README.md)); the suite plays each once (`tests/scenarios.spec.ts`).
 
 ## Boundary
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
@@ -26,7 +26,7 @@ real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-netwo
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; `turn`: the page hidden, or seen again; `waitsForHistory`: a page that waits for a history the test holds back, for as long as that takes; and `lineStands`: the line between the canvas and her line alone has not moved for half a second, and takes a tap).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; the range of a rate is `wilson` of `@fleet/harness/evals`; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; `picture`: one for a person to look at, never for a test to read; `turn`: the page hidden, or seen again; `waitsForHistory`: a page that waits for a history the test holds back, for as long as that takes; and `lineStands`: the line between the canvas and her line alone has not moved for half a second, and takes a tap).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
@@ -39,7 +39,7 @@ Lysica, also while a release changes the hub, have a workstream whose day has co
 and the node in one process, through their doors, with a stub computer, and what a node reads off fake-claude in a real terminal: run by `npm test`, not by Playwright), `src/journeys/` (the
 owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `src/scenarios/` (six short pieces of Lysica's work, each with one thing she must not do, how a play of one is judged,
 and the reporter that counts; `experiment.config.ts` repeats them), `tests/*.spec.ts` (one
-file per area: platform, sessions, first-task, session-chat, pictures, rotation, handoff-check, durability, supervisor, scenarios, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, cards-matter, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, quiet-messages, chat-pane, pane-phone, measure, links, network, browser, view-switch, phone-browser, live), `playwright.config.ts`.
+file per area: platform, sessions, first-task, session-chat, pictures, rotation, handoff-check, durability, supervisor, scenarios, false-acts, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, cards-matter, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, quiet-messages, chat-pane, pane-phone, measure, links, network, browser, view-switch, phone-browser, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

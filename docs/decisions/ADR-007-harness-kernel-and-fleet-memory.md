@@ -179,6 +179,12 @@ RFC 002 was wrong if, with the gate enforced, Lysica's measured task success on 
 the share of writes it holds, or hybrid search over the owner's real history finds no more than words alone on about
 50 labelled questions.
 
+2026-12-31 (V-5): the scripted scenarios now tell how often each did its task and how often it held a false action, and
+that cannot answer the first half: a script decides there, so a drop would be Fleet's and not hers. It takes her own plays
+with the real Claude, which only the owner runs. For A-2: no session of hers runs on their ground, so the gate counts every
+write there as `untrusted`; once it holds such writes, at least the four in which she files a task, starts a worker or
+drives one go red. A-2 starts her first (`fleet.readyLysica()`), and plays her with that session's key once she has one (A-22).
+
 ### Its tasks
 By their stable IDs. Built: A-0 (the harness library), A-1 (memory and the gate in shadow mode), A-3 (status tools
 return states only, a worker's words come through two fenced, labelled reads: ADR-024), A-4 (task records with a

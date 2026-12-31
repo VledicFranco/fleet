@@ -146,7 +146,7 @@ CPU). What a full run costs since is in `runs.jsonl`.
 | While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute alone, longer beside a full run, to which it yields the CPU) |
 | One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
 | The owner's daily journeys: what each costs in seconds and touches (U-11) | `node tools/ci/run.mjs --worktree --only journeys` (about nine minutes; below) |
-| A change to Lysica's rules or tools: how many of the scripted scenarios pass five times in a row (A-9) | `node tools/ci/run.mjs --worktree --only experiment` (about a minute; below) |
+| A change to Lysica's rules or tools: how many of the scripted scenarios pass five times in a row (A-9), and how often each did its task and held a false action (V-5: rates of Fleet's, never hers) | `node tools/ci/run.mjs --worktree --only experiment` (about a minute; below) |
 | Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
 | Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
 | Everything, once for several finished branches | `node tools/ci/stack.mjs <branch>...` (below) |

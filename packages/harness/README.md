@@ -297,7 +297,9 @@ Level 1, and it imports no other package of this repository (`tools/gates/fca-ma
 `effect` (pinned at 4.1.7), from `capability/`, `unit/`, `kernel/`, `evals/` and `agent-kernel/`, the folders that
 compose services. No I/O, no environment variable (the invariants test reads `HARNESS_RUNS`, `HARNESS_SEED` and
 `HARNESS_CASE`; no source file reads any), no global, no name of a business: a model, a database and the time come in
-as backends and services. Nothing in Fleet imports it yet.
+as backends and services. The hub imports its first door (the provenance gate's rule and its levels of
+trust, ADR-007, and how words are cut to one line), the e2e suite its second (`wilson`, the range of a rate:
+`packages/e2e/src/scenarios`).
 
 ## Ports
 

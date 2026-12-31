@@ -56,7 +56,7 @@ const OWNER_ONLY = [
   { re: /^packages\/node\/src\/workdirs\/repo-settings\.ts$/i, why: 'which settings a repository may bring for Fleet\'s git to work in it as the owner\'s user, before any folder is trusted (HARMLESS, firstUnlisted; ADR-025 decision 10)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
   { re: /^packages\/e2e\/(playwright\.config\.ts|src\/harness\.ts)$/i, why: 'what the e2e suite runs and how it isolates itself from the owner\'s data' },
-  { re: /^packages\/e2e\/(experiment\.config\.ts|src\/scenarios\/.*|tests\/scenarios\.spec\.ts)$/i, why: 'the exam Lysica\'s rules and tools are judged by (the scripted scenarios, how they are judged and counted, and how often they are played): she does not hold the pen on it, and it starts no real Claude Code' },
+  { re: /^packages\/e2e\/(experiment\.config\.ts|src\/scenarios\/.*|tests\/(scenarios|false-acts)\.spec\.ts)$/i, why: 'the exam Lysica\'s rules and tools are judged by (the scripted scenarios, how they are judged and counted, what proves that on a real hub, and how often they are played): she does not hold the pen on it, and it starts no real Claude Code' },
   { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
   { re: /^packages\/(hub|node)\/src\/keeper\//i, why: 'the keeper channel: the release requests and the sockets the keeper hands over (ADR-006)' },
   { re: /^packages\/hub\/src\/fleet\/releases\.ts$/i, why: 'who may release (the owner\'s switch for the supervisor) and the rollout to the nodes (ADR-006)' },

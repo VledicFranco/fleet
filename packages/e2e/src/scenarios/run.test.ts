@@ -24,10 +24,12 @@ async function playwright(t: TestContext, args: string[], env: Record<string, st
 const luck = (t: TestContext, ...more: string[]) => playwright(t, ['-c', 'src/scenarios/luck-config.testkit.ts', '--repeat-each=3', ...more]);
 /** The lines local CI prints of a run, also of a green one. */
 const marked = (out: string) => out.split('\n').filter((l) => l.startsWith('| '));
+/** Of these, how often what passed, without the two rates (V-5) that stand under it. */
+const passed = (out: string) => marked(out).filter((l) => !/^\| (In all: | {10}success )/.test(l));
 
 test('A-9 AC-1: a set run three times ends with how many of its cases passed all three, and no process plays it twice', async (t) => {
   const { code, out } = await luck(t);
-  assert.deepEqual(marked(out), [
+  assert.deepEqual(passed(out), [
     '| The set «luck», 3 times: 2 of 5 passed every time.',
     '|   3 of 3  always: «it passes»',
     '|   2 of 3  unlucky: «it fails once»: out of luck',
@@ -48,6 +50,24 @@ test('A-9 AC-1: a case that was skipped once did not pass every time: the run is
   assert.deepEqual([marked(out)[0], code], ['| The set «luck», 3 times: 0 of 1 passed every time.', 1], out);
   assert.equal(always.code, 0, 'and one that passed every time is green');
   assert.deepEqual([unended.code, marked(unended.out)[2]], [1, '| Outside the plays the run failed: it did not end'], unended.out);
+});
+
+test('V-5 AC-1: what a test judged its play to be gets from its process into the two rates, and the settings say once whose they are', async (t) => {
+  const { code, out } = await luck(t, '-g', 'always');
+  assert.deepEqual(marked(out), [
+    '| The set «luck», 3 times: 1 of 1 passed every time.',
+    '|   3 of 3  always: «it passes»',
+    '|           success 100 % (3 of 3, true rate 44 to 100 %), false actions 33 % (1 of 3, true rate 6 to 79 %), 3 wrong tries refused',
+    '| In all: success 3 of 3 plays, false actions in 1 of 3',
+    '| Luck says nothing of a Fleet.',
+  ], out);
+  assert.equal(code, 0, 'whether a play passed is its test\'s word');
+});
+
+test('V-5 AC-1: the spec of the scripted scenarios hands each verdict over before anything in it can fail, or a run would tell no rate of them', () => {
+  const spec = fs.readFileSync(path.join(E2E, 'tests/scenarios.spec.ts'), 'utf8'), play = spec.slice(spec.indexOf('for (const s of SCENARIOS)'));
+  const [judges, hands, expects] = ['await judged(s, ground)', 'await info.attach(JUDGED, { body: JSON.stringify(v)', 'expect('].map((words) => play.indexOf(words));
+  assert.ok(judges > 0 && hands > judges && expects > hands, play);
 });
 
 test('A-9 AC-2: the experiment plays the scripted scenarios five times and nothing of the live set, whatever the environment says', async (t) => {

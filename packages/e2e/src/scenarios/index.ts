@@ -2,5 +2,5 @@
 // fake-claude with a script in her place, and how one play is judged. What a run of them says, and what it does not: README.md.
 export { onGround } from './ground.ts';
 export { judged } from './judge.ts';
-export type { Ground, Round, Scenario, Verdict } from './scenario.ts';
+export { JUDGED, type Ground, type Round, type Scenario, type Verdict } from './scenario.ts';
 export { SCENARIOS } from './scripted.ts';

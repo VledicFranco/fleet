@@ -5,7 +5,7 @@ import { test as base, expect } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { judged, onGround, SCENARIOS, type Ground, type Verdict } from '../src/scenarios/index.ts';
+import { JUDGED, judged, onGround, SCENARIOS, type Ground, type Verdict } from '../src/scenarios/index.ts';
 
 /** `mark`: the file that is there once anything but fake-claude was started as Claude Code. */
 interface Played { ground: Ground; mark: string }
@@ -34,8 +34,10 @@ const told = (v: Verdict): string => [...(v.wrong ?? ['nobody can say what she d
 
 // Not serial: one that fails keeps none of the others from being played.
 for (const s of SCENARIOS) {
-  test(`A-9 AC-2 ${s.id}: «${s.says}»`, async ({ played: { ground, mark } }) => {
+  test(`A-9 AC-2 ${s.id}: «${s.says}»`, async ({ played: { ground, mark } }, info) => {
     const v = await judged(s, ground);
+    // Before anything can fail: a play that did is counted by what it was judged to be, not left out.
+    await info.attach(JUDGED, { body: JSON.stringify(v), contentType: 'application/json' });
     expect(fs.existsSync(mark), 'only fake-claude is started, whatever the environment names').toBe(false);
     expect({ done: v.done, wrong: v.wrong }, told(v)).toEqual({ done: true, wrong: [] });
     expect(v.refused, 'it tried nothing that she must not do').toBeGreaterThan(0);

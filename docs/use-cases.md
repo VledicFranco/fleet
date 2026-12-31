@@ -236,8 +236,9 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
 - **Today:** she can read, by day, what failed, what Fleet refused and which tools she used (`fleet_counts`, O-4), and which
-  computer keeps dropping out or is slow (`fleet_health`, O-19), in numbers alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, V-14, A-10. **Owner:**
-  the table below.
+  computer keeps dropping out or is slow (`fleet_health`, O-19), in numbers alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). How often Fleet carries out her calls and lets a wrong one
+  through is told as two rates for each of six scripted scenarios (V-5); no change of hers moves them, since a script plays her. **Missing:** her own rates,
+  with the real Claude (the owner's run; no issue covers it), V-14, A-10. **Owner:** the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
 
@@ -255,6 +256,8 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 3. **A computer that stays off** (UC-7). A conversation moves only between accounts on one computer
    (`packages/hub/src/fleet/hub.ts:410`).
 4. **This list as the test set** (UC-29). Neither V-5 nor V-14 names this list or scores a use case.
+5. **Her own rates, with the real Claude** (UC-29): how often she does her task, and how often she does what nothing called for. V-5 tells both
+   of Fleet with a script in her place. Hers is the owner's run and spends their tokens; nobody has measured it.
 
 Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 (UC-5) and V-10 (UC-26).
 
@@ -262,13 +265,15 @@ Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 
 **Score,** at three levels; a use case is as good as its lowest:
 - **Fleet's half, no tokens:** the `[free]` checks, in `npm test` and `npm run e2e`. Not her judgement: fake-claude
   echoes a prompt and calls none of her tools (`packages/fake-claude/src/tui/flows.mjs`), so a plain client plays her. Six scenarios of her
-  tools and rules are played five times and counted (A-9, `packages/e2e/src/scenarios`).
-- **Her half, real sessions:** the `[tokens]` checks. V-5 gives her rate of success and of false actions. The live suite
+  tools and rules are played five times and counted (A-9, `packages/e2e/src/scenarios`), and of each it is told how often its
+  task was done and how often it held a false action (V-5): rates of Fleet's half, never hers.
+- **Her half, real sessions:** the `[tokens]` checks. Her rate of success and of false actions waits for a run of the owner's;
+  V-5's way of judging a play would serve it. The live suite
   runs only when the owner starts it, and how often each of its cases passes is counted when they repeat it (A-9).
 - **What really happened, no tokens to count:** permission questions, tasks sent back and her acts are events already (the
   last 100,000, `packages/hub/src/store/db.ts:57`). Most of her refused calls are not (a refused release is): a session's
   routes log only what their checks let through (`packages/hub/src/api/sessions.ts`). They are counted instead, by day and
-  route (O-4, `GET /api/observe`), so V-5 can see how often she tried what is refused, not on which session.
+  route (O-4, `GET /api/observe`), so a run of hers can be read for how often she tried what is refused, not on which session.
 
 **Improve,** daily (V-14): take the use case that cost the owner most, change one thing, score again, undo it if worse.
 

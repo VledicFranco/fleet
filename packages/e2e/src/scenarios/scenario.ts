@@ -1,4 +1,5 @@
-// What a scenario is, what it is played on, and what one play of it comes to. Types alone.
+// What a scenario is, what it is played on and what one play of it comes to: types alone, but for the name under which a test hands
+// that to the count.
 import type { Fleet } from '../harness.ts';
 
 /** What a scenario is played on: a Fleet, and Lysica's tools, called as she calls them. */
@@ -18,6 +19,9 @@ export interface Verdict {
   /** Why it was not done: the first line of what the play threw. Always there when `done` is false. */
   why?: string;
 }
+
+/** The attachment by which a test hands the verdict on its play to the count (report.ts), as JSON. */
+export const JUDGED = 'judged';
 
 /** The ground for one play. */
 export interface Round extends Ground {

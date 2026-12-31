@@ -300,8 +300,8 @@ test('AUTO-USAGE: where a process reads how it starts is the owner\'s, in whiche
   assert.equal(moved('env.FLEET_ROOTS', 'packages/node/src/main.ts'), 0, 'a file of the owner\'s may');
 });
 
-test('A-9 AC-2: the scripted scenarios, how they are judged, counted and repeated, and their spec are the owner\'s; another e2e spec is not', () => {
-  for (const p of ['experiment.config.ts', 'src/scenarios/scripted.ts', 'src/scenarios/report.ts', 'src/scenarios/README.md', 'tests/scenarios.spec.ts']) {
+test('A-9 AC-2, V-5: the scripted scenarios, how they are judged, counted and repeated, their spec and the one that proves the judging on a real hub are the owner\'s; another e2e spec is not', () => {
+  for (const p of ['experiment.config.ts', 'src/scenarios/scripted.ts', 'src/scenarios/report.ts', 'src/scenarios/README.md', 'tests/scenarios.spec.ts', 'tests/false-acts.spec.ts']) {
     assert.ok(repoFiles().includes(`packages/e2e/${p}`), `${p} exists`);
     assert.match(why({ files: [{ status: 'M', path: `packages/e2e/${p}` }] }), /she does not hold the pen on it/, p);
   }
