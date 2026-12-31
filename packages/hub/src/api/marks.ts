@@ -9,7 +9,7 @@ import { MARK_KEPT_MS, MARK_LATE_MS, MessageMark, type Actor, type RpcResults, t
 import { HttpError, nodeError } from '../errors.ts';
 import { keptMessages, type Hub, type KeptMessage as Kept } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { refs } from './common.ts';
+import { mustBeBack, REDIALS, refs } from './common.ts';
 import { firstOf, hashOf } from './once.ts';
 import { orOldNode } from './pictures.ts';
 import type { Ctx } from './router.ts';
@@ -26,15 +26,12 @@ export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
 
 /** Longer than a hub waits for a computer: until then the one that gave it to a node without marks may still hear what became of it. */
 const HEARD_MS = 35_000;
-/** For this long after it started a computer may still be on its way back to it: it dials again every 10 s at the least (node link/hub-link.ts). */
-const REDIAL_MS = 20_000;
 /** How long a computer has for one with pictures: its turn, reading them, and its words (node session/typing.ts). */
 const PICTURED_MS = 50_000;
 const NOBODY_KNOWS = new HttpError(409, 'nobody can tell whether it arrived: look at the session before you send it again');
 const UNKNOWN: Told = { status: 409, body: { error: NOBODY_KNOWS.message, unknown: true } };
 const NEVER: Told = { status: 409, body: { error: 'It never arrived, and that is too long ago to send it now by itself' } };
 const notYet = () => new HttpError(504, 'what became of it is not known yet: its computer does not answer');
-const REDIALS = new HttpError(504, 'not sent yet: Fleet has just started, and its computer is not back');
 const STOPPED = 'A Stop came after this was sent, so nothing was typed: send it again if you still want it';
 const KEYS_SINCE = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -75,7 +72,7 @@ export class Marks {
   /** Those this hub is about. */
   private readonly flying = new Map<string, Promise<Told>>();
 
-  constructor(private readonly hub: Hub, private readonly hubStartedAt = Date.now()) {}
+  constructor(private readonly hub: Hub, private readonly hubStartedAt = hub.startedAt) {}
 
   private get kept(): FeatureState<Kept> { return keptMessages(this.hub); }
 
@@ -145,7 +142,7 @@ export class Marks {
   /** `asked`: its computer said that it never had it, or it was never sent before. */
   private async first(mark: string, first: Kept, m: Mine, send: Send, asked = m.sentAt >= first.at): Promise<Told> {
     let given = false, old = false;
-    const isBack = (s: SessionInfo) => { if (!this.hub.nodes.get(s.nodeId)?.online && Date.now() < this.hubStartedAt + REDIAL_MS) throw REDIALS; };
+    const isBack = (s: SessionInfo) => mustBeBack(this.hub, s, this.hubStartedAt);
     const had = async (s: SessionInfo) => { if (asked) return null; isBack(s); return this.ask(mark, s, m).catch(() => null); };
     const type = async (s: SessionInfo): Promise<Answer> => {
       isBack(s);

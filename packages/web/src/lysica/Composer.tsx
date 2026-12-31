@@ -3,8 +3,9 @@
 // studio and she can look at it), or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, typing, WhyBack, writes } from '../kit/index.ts';
+import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, typing, WhyBack, writeOn, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { useStays } from './stays.ts';
@@ -140,11 +141,14 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
 
   const attach = async (f: File | undefined) => {
     if (!f) return;
+    // What is asked about it is written while it goes up. Under a finger not yet: a keyboard would come up.
+    if (box.current && !within() && matchMedia('(pointer: fine)').matches) writeOn(box.current, true);
     setUploading(true);
     try {
-      const p = await lysicaApi.upload(f, f.name);
-      setText((t) => `${t ? `${t}\n` : ''}${p.markdown}\n`);
-      box.current?.focus();
+      const p = await lysicaApi.upload(f, f.name), field = box.current, writes = within() && !!field?.value, { selectionStart = 0, selectionEnd = 0 } = field ?? {};
+      flushSync(() => setText((t) => `${t ? `${t}\n` : ''}${p.markdown}\n`));
+      field?.focus();
+      if (writes) field?.setSelectionRange(selectionStart, selectionEnd); // it comes under the words, and they go on where they were
     } catch (e) { onError('The picture was not added', errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
   };
 
@@ -190,7 +194,7 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
             if (e.key === 'Escape') { if (giveBack(box.current)) e.preventDefault(); else if (busy) onStop(); }
           }}
           data-testid="lys-input" />
-        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void attach(e.target.files?.[0])} />
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden data-testid="lys-picture-field" onChange={(e) => void attach(e.target.files?.[0])} />
         <button className="icon-btn" onClick={() => file.current?.click()} disabled={disabled || uploading} title="Show her a picture" aria-label="Attach a picture"><Icon name={uploading ? 'clock' : 'folder'} /></button>
         {manifest && manifest.stickers.length > 0 && (
           <button className={`icon-btn${stickers ? ' on' : ''}`} onClick={() => setStickers((v) => !v)} title="Send a sticker" aria-label="Stickers" data-testid="lys-stickers"><Icon name="sparkles" /></button>

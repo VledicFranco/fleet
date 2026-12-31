@@ -7,6 +7,8 @@
 export const MARK_KEPT_MS = 7 * 86_400_000;
 /** One that has not gone in this long after it was first sent goes in no more: what the owner wants may be another thing by then. */
 export const MARK_LATE_MS = 600_000;
+/** Why the hub sent a message or an image nowhere yet (504): it will go as that computer is back, which a hub that just started waits for. The page sends it again, and counts no try. */
+export const NOT_BACK_YET = 'not sent yet: Fleet has just started, and its computer is not back';
 
 /**
  * Characters that print as nothing (soft hyphen, zero-width, bidi marks and isolates, the tag characters that can spell a

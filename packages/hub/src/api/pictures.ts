@@ -7,7 +7,7 @@ import type { ServerResponse } from 'node:http';
 import { NO_PICTURE, PICTURE_ID, PICTURE_MAX, PICTURE_PIECE, PICTURE_TOO_LARGE, PICTURES_MAX, PICTURES_OLD_NODE, pictureType, TOO_MANY_PICTURES, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { mustSession, refs, str } from './common.ts';
+import { mustBeBack, mustSession, REDIALS, refs, str } from './common.ts';
 import type { Router } from './router.ts';
 
 /** How often its computer may get no whole piece further with a picture, in all, before it is given up. */
@@ -65,6 +65,7 @@ export function pictureRoutes(r: Router, hub: Hub): void {
   const turns = new Turns();
   const hand = async (s: SessionInfo, id: string, bytes: Buffer): Promise<void> => {
     for (let from = 0, stuck = 0; ;) {
+      mustBeBack(hub, s); // each time: it may have gone again before its turn, or in the middle. So none waits in the line for a computer that is away
       const r = await hub.rpc(s.nodeId, 'session.picture', { sessionId: s.id, id, size: bytes.length, from, data: bytes.subarray(from, from + PICTURE_PIECE).toString('base64') }).catch(orOldNode);
       if (r.done) return;
       // It goes on from where the computer has got to: an answer that was lost, or a try before this one, costs nothing twice. Counted in all, so that this ends whatever a computer says.
@@ -82,7 +83,10 @@ export function pictureRoutes(r: Router, hub: Hub): void {
     if (!type) throw new HttpError(415, NO_PICTURE);
     const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
     await turns.mine(s.nodeId, c.res);
-    try { await hand(s, id, bytes); } finally { turns.next(s.nodeId); }
+    try { await hand(s, id, bytes); } catch (e) {
+      if (e === REDIALS) c.countOnce(); // sent again every second or two until its computer is back: that is no series of faults (O-4)
+      throw e;
+    } finally { turns.next(s.nodeId); }
     hub.audit(c.actor, 'picture', refs(s), { type, bytes: bytes.length });
     return { id, type, bytes: bytes.length };
   }, true);

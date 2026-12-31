@@ -51,7 +51,10 @@ test('beside Lysica\'s line on the map, never written in before: a picture that 
   await expect(line).toHaveValue(WORDS, { timeout: 5000 });
   await expect(page.locator('.modal')).toHaveCount(0);
   go();
-  await expect(line, 'and the picture comes under them').toHaveValue(new RegExp(`^${WORDS.replace(/[.+]/g, '\\$&')}\\n!\\[`));
+  const said = WORDS.replace(/[.+]/g, '\\$&');
+  await expect(line, 'and the picture comes under them').toHaveValue(new RegExp(`^${said}\\n!\\[`));
+  await page.keyboard.type(' and why');
+  await expect(line, 'where they go on').toHaveValue(new RegExp(`^${said} and why\\n!\\[`));
   await line.fill('');
   await page.reload();
   await page.getByTestId('lys-stickers').click();

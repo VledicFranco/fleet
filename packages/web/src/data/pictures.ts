@@ -4,7 +4,7 @@
 // of one that was still on its way it has that small picture alone, and says so: the message must not go without it unseen. So it holds the message
 // until that very image is added again, or the owner takes it out; nothing else that is added, or taken out, or refused, stands for it.
 import { useSyncExternalStore } from 'react';
-import { NO_PICTURE, PICTURE_MAX, PICTURE_TOO_LARGE, PICTURES_MAX, pictureType, TOO_MANY_PICTURES } from '@fleet/protocol/browser';
+import { NO_PICTURE, NOT_BACK_YET, PICTURE_MAX, PICTURE_TOO_LARGE, PICTURES_MAX, pictureType, TOO_MANY_PICTURES } from '@fleet/protocol/browser';
 import { api, errorText, unanswered } from './api.ts';
 import { isThere, sleep, TICK_MS } from './reach.ts';
 import { sumBegins, sumOf } from './sum.ts';
@@ -141,7 +141,7 @@ class PictureTray {
     const again = () => this.line(key, file);
     let data = '';
     try { data = base64(new Uint8Array(await file.arrayBuffer())); } catch { return this.fail(key, UNREAD, again); }
-    for (let tries = 1; is();) {
+    for (let tries = 1, waits = false; is();) {
       if (!isThere()) { await sleep(TICK_MS); continue; } // it goes on by itself once the hub is back
       const cut = new AbortController(), t = setTimeout(() => cut.abort(), GIVEN_UP_MS), gone = this.subscribe(() => { if (!is()) cut.abort(); });
       try {
@@ -150,10 +150,11 @@ class PictureTray {
         return this.now.pictures.some((p) => p.id === id) ? this.set({ ...this.now, pictures: this.now.pictures.filter((p) => p.key !== key) }) : this.change(key, { id });
       } catch (e) {
         if (!unanswered(e)) return this.fail(key, errorText(e), again);
+        waits = errorText(e) === NOT_BACK_YET;
       } finally { clearTimeout(t); gone(); }
       await sleep(PAUSE_MS * tries);
-      // The hub went meanwhile: that says nothing of this picture. One that takes too long does: behind a large one on a slow line the hub only seems gone.
-      if (!isThere() && !cut.signal.aborted) tries = 1; else if (++tries > TRIES) return this.fail(key, 'it did not reach the session\'s computer', again);
+      // The hub went meanwhile, or is back before the session's computer is: that says nothing of this picture. One that takes too long does: behind a large one on a slow line the hub only seems gone.
+      if (waits || (!isThere() && !cut.signal.aborted)) tries = 1; else if (++tries > TRIES) return this.fail(key, 'it did not reach the session\'s computer', again);
     }
   }
 

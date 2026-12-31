@@ -366,6 +366,27 @@ test('a second tab of the same session says that an image is not there while the
   }
 });
 
+test('images that wait for a hub that is away go on by themselves once it is back, also where the session\'s computer comes back after the page', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'redials'), wrong = page.getByTestId('pictures-wrong');
+  await open(page, s);
+  await page.getByTestId('composer').fill('look');
+  await fleet.stopHub();
+  await fleet.stopNode('alpha');
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL), file('b.png', VIOLET)]);
+  await expect(page.locator('[data-testid="picture"][data-state="going"]')).toHaveCount(2);
+  const notYet = page.waitForResponse((r) => r.url().endsWith('/pictures') && r.status() >= 500);
+  await fleet.startHub();
+  expect((await notYet).status(), 'the page is back, the computer is not').toBe(504);
+  await expect(page.locator('[data-testid="picture"][data-state="going"]')).toHaveCount(2);
+  await expect(wrong).toHaveCount(0);
+  await fleet.startNode('alpha');
+  await ready(page, 2);
+  await expect(wrong).toHaveCount(0);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'the session to run again');
+  await page.getByTestId('composer-send').click();
+  await last('redials', new RegExp(`^${saw(CORAL, VIOLET)}\\. Echo: look`));
+});
+
 test('three images sent alone in a row while Claude works: that the last one waits is said until Claude has read that one, not one before it', async ({ page }) => {
   // The turn of an image takes long enough to look at the page meanwhile.
   await fleet.startNode('works', { FAKE_CLAUDE_DELAY_MS: '8000' });

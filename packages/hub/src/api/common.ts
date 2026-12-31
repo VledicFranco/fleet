@@ -1,10 +1,10 @@
 // What the route files share: look up a session or an account (404 when there is none), whether a session takes a prompt now
 // (409), a required string field (400), a list's `?limit=`, events as their reader may see them, the references an audit
-// entry carries, arbitration of supervisor writes (rules/arbitration.ts) turned into the API's answer, how far the
+// entry carries, the wait for a computer that still redials a hub that just started, arbitration of supervisor writes (rules/arbitration.ts) turned into the API's answer, how far the
 // supervisor can be trusted now, the reads of hers that count against that (kept facts; the fleet's state served to an MCP
 // server from before A-3, which also shows her each question in it), and the provenance gate in shadow mode
 // (rules/supervisor-gate.ts, RFC 002 §2).
-import { MCP_STATES_ONLY, promptRefusal, WORDS_KEPT, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { MCP_STATES_ONLY, NOT_BACK_YET, promptRefusal, WORDS_KEPT, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { replacedSessions, type Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
@@ -16,6 +16,14 @@ export function mustSession(hub: Hub, id: string): SessionInfo {
   const s = hub.sessions.get(id);
   if (!s) throw new HttpError(404, 'no such session');
   return s;
+}
+
+/** For this long after it started a computer may still be on its way back to it: it dials again every 10 s at the least (node link/hub-link.ts). */
+const REDIAL_MS = 20_000;
+export const REDIALS = new HttpError(504, NOT_BACK_YET);
+/** What the owner sends to a session's computer, a message or an image of one, is not refused for a computer that is away while that may be on its way back: it is to be sent again. */
+export function mustBeBack(hub: Hub, s: SessionInfo, hubStartedAt = hub.startedAt): void {
+  if (!hub.nodes.get(s.nodeId)?.online && Date.now() < hubStartedAt + REDIAL_MS) throw REDIALS;
 }
 
 export function mustAccount(hub: Hub, id: string): AccountInfo {

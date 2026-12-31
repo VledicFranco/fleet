@@ -2,7 +2,7 @@
 // where it does not arrive.
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NO_PICTURE, PICTURE_MAX, PICTURES_MAX } from '@fleet/protocol/browser';
+import { NO_PICTURE, NOT_BACK_YET, PICTURE_MAX, PICTURES_MAX } from '@fleet/protocol/browser';
 import { NOT_TAKEN, takeUp, trayOf, wsManager } from '../data/index.ts';
 import { calls, draw, happens, hub, hubSocket, newPage, put, refusal, takesPrompts, wait } from '../page.testkit.ts';
 import { keepsKeys } from '../kit/index.ts';
@@ -365,6 +365,23 @@ test('a hub that is away while an image is on its way costs no try: it goes on b
   await pick(p, png(2));
   for (let i = 0; i < 4; i++) { await wait(4000); await settled(); }
   assert.deepEqual([asked, states(p)], [5, [2, 'Image 2: It did not reach the session\'s computer.', true]]);
+  await p.close();
+});
+
+test('a hub that is back before the session\'s computer is costs an image no try either: nothing is wrong with it, and it goes on by itself; a computer that stays away is told', async () => {
+  const p = await draw(view(session('h3')));
+  let asked = 0, says: Error | null = refusal(NOT_BACK_YET, 504);
+  hub.set('/api/sessions/h3/pictures', () => { asked++; if (says) throw says; return { id: ID(1) }; });
+  await pick(p, png());
+  for (let i = 0; i < 12; i++) { await wait(1500); await settled(); }
+  assert.deepEqual([asked > 10, states(p)], [true, [1, null, true]], `asked ${asked} times`);
+  says = null;
+  await wait(1500);
+  await settled();
+  assert.deepEqual(states(p), [1, null, false]);
+  says = refusal('node n is offline', 503);
+  await pick(p, png(2));
+  assert.deepEqual(states(p), [2, 'Image 2: Node n is offline.', true]);
   await p.close();
 });
 

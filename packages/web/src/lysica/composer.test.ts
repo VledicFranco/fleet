@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { ApiError, ui, type LysicaManifest } from '../data/index.ts';
-import { calls, draw, happens, hub, microphone, newPage, seen, sight, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, happens, hub, microphone, newPage, put, seen, sight, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { NotTaken, recorder, speaker } from './talk.ts';
 import { MAX_RECORDING_MS } from './voice.ts';
@@ -429,4 +429,27 @@ test('what the microphone heard as it shut by itself is told of also where no li
   assert.equal(box(p), 'we need to acc');
   await type(p, '');
   await p.close();
+});
+
+test('with a mouse her line has the keys as a picture is picked, not once it is there: what is asked meanwhile goes on where it was as the picture comes under it; under a finger it gets them once it is there', async () => {
+  const had = matchMedia;
+  for (const fine of [true, false]) {
+    const p = await draw(line(`picture ${fine}`)), did: Array<string | number[]> = [], field = p.node('lys-input') as { value: string };
+    put('matchMedia', (what: string) => ({ ...had(what), matches: what === '(pointer: fine)' && fine }));
+    try {
+      let there = () => undefined as void;
+      hub.set('/api/lysica/media', () => new Promise((is) => { there = () => is({ markdown: '![a](/a.png)' }); }));
+      await type(p, 'look');
+      Object.assign(field, { selectionStart: 2, selectionEnd: 2, focus: () => { did.push('the keys'); (document as { activeElement: unknown }).activeElement = field; }, setSelectionRange: (...at: number[]) => { did.push(at); } });
+      await p.fire('lys-picture-field', 'onChange', { target: { files: [new File(['x'], 'a.png')] } });
+      assert.deepEqual(did, fine ? ['the keys', [4, 4]] : []);
+      did.length = 0;
+      field.value = 'look';
+      there();
+      await wait(10);
+      assert.deepEqual([box(p), did], ['look\n![a](/a.png)\n', fine ? ['the keys', [2, 2]] : ['the keys']]);
+    } finally { put('matchMedia', had); }
+    await type(p, '');
+    await p.close();
+  }
 });

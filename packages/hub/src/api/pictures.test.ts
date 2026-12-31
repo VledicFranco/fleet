@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { NO_PICTURE, PICTURE_MAX, PICTURE_PIECE, PICTURES_MAX, PICTURES_OLD_NODE } from '@fleet/protocol';
+import { NO_PICTURE, NOT_BACK_YET, PICTURE_MAX, PICTURE_PIECE, PICTURES_MAX, PICTURES_OLD_NODE, type Counted } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { onFile } from './digest.testkit.ts';
 import { WAITING_MAX } from './pictures.ts';
@@ -215,6 +215,37 @@ test('a few wait for one computer: past that one is refused with what to do; one
     n.send({ t: 'rpc.result', id: n.held.at(-1)!.id, ok: true, result: { got: 0, done: true } });
     await next.over;
     assert.equal(next.status, 200);
+  } finally { await w.done(); }
+});
+
+test('a hub that has just started refuses none for a computer that dials it later than the page did: each is to be sent again, takes no place in the line meanwhile and is no fault; later it is refused', async () => {
+  const w = await world();
+  try {
+    const { base, cookie } = await owner(w);
+    const counted = async () => (await (await fetch(`http://${base}/api/observe`, { headers: { cookie } })).json() as Counted).days.flatMap((d) => d.calls).filter((c) => c.route.endsWith('/pictures')).map((c) => [c.refused, c.failed]);
+    const NOT_YET = { status: 504, body: { error: NOT_BACK_YET } }, gone = await w.node('idle', { ...TAKES, hold: ['session.picture'] }), { send } = await at(w);
+    // One goes there and one waits behind it as its link ends: of the first nobody knows, and the second is not refused as its turn comes.
+    const first = send(png(100));
+    await arrived(gone, 'session.picture');
+    let read = 0;
+    w.server.on('request', (req) => { req.once('end', () => { read++; }); });
+    const second = send(png(101));
+    await until('the hub to have read the second', () => read === 1);
+    gone.close();
+    assert.deepEqual([(await first).body.error, await second], ['node disconnected', NOT_YET]);
+    await gone.left();
+    // More than may wait in the line, all at once.
+    const all = Array.from({ length: WAITING_MAX + 3 }, (_, i) => png(200 + i));
+    assert.deepEqual(await Promise.all(all.map((b) => send(b))), all.map(() => NOT_YET));
+    assert.equal((await send(Buffer.from('no image'))).status, 415, 'what can never go is told at once');
+    const back = await w.node('idle', { ...TAKES, results: DONE });
+    assert.deepEqual((await Promise.all(all.slice(0, WAITING_MAX + 1).map((b) => send(b)))).map((r) => r.status), all.slice(0, WAITING_MAX + 1).map(() => 200), 'the whole line is free');
+    assert.equal(back.calls.length, WAITING_MAX + 1);
+    back.close();
+    await back.left();
+    Object.assign(w.hub, { startedAt: Date.now() - 60_000 });
+    assert.deepEqual(await send(png(300)), { status: 503, body: { error: 'node n1 is offline' } });
+    assert.deepEqual(await counted(), [[3, 0]], 'the link that ended, what is no image, and the last');
   } finally { await w.done(); }
 });
 
