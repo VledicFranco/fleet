@@ -68,6 +68,7 @@ test('V-13 AC-9: the tool that shows one workstream says what to do with one tha
   const says = tools(() => record).says.get('fleet_workstream')!;
   assert.match(says, /One that came back to you, by an event workstream\.due .+ or workstream\.quiet .+: take its next step, set a new one with fleet_workstream_next, or, .+, ask them with fleet_card_ask, unless a card of it waits already\./);
   assert.match(says, /settle the event as attached to it, before you close it/, 'the hub refuses an event for a closed one');
+  assert.match(says, / workstream\.quiet \(nothing was written on it for 3 whole days, or as many as its domain has\): /, 'V-17 AC-3');
 });
 
 test('the mark of outside words is never lost on the way: every tool that takes words knows it, and passes it to the hub', async () => {

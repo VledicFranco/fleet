@@ -1,11 +1,11 @@
 // When an open workstream comes back to Lysica (V-13), pure: the day it waits for has come, or nothing was written on it for
-// three whole days. Both go by the days on the owner's clock, so all that comes back on one day comes as that day begins, in
+// three whole days, or as many as its domain has (V-17). Both go by the days on the owner's clock, so all that comes back on one day comes as that day begins, in
 // one go. A to-do of the owner's (A-13) comes for its day alone, and the card that says it ends with it. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
 import { EVENT_LIMITS, type NewOutsideEvent, type OutsideEvent, type Workstream } from '@fleet/protocol';
 import { dayIn } from '../days.ts';
 
 const DAY_MS = 86_400_000;
-/** So many whole days without a word, and it went quiet. */
+/** So many whole days without a word, and it went quiet: where its domain sets no patience of its own (`quietDays`, V-17). */
 const QUIET_DAYS = 3;
 /**
  * For so many days a day that came is brought: ten fewer than the door remembers what was decided, so it still knows the day
@@ -19,11 +19,11 @@ export interface Back { origin: 'due' | 'quiet'; event: NewOutsideEvent }
 const daysTo = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
 /**
- * Why `w`, an open one, has come back by now, on the clock in `zone`. The same answer at every look while it stands: the key is
+ * Why `w`, an open one, has come back by now, on the clock in `zone`; `quietDays`: the patience of its domain. The same answer at every look while it stands: the key is
  * what the door keeps an event once by, so it holds the day itself, or when `w` was last written on, and nothing that a restart
  * or the same day set again would change.
  */
-export function cameBack(w: Workstream, now: number, zone: string): Back[] {
+export function cameBack(w: Workstream, now: number, zone: string, quietDays: number = QUIET_DAYS): Back[] {
   const dayOf = dayIn(zone), today = dayOf(now), written = dayOf(Date.parse(w.updatedAt));
   const waited = w.waits?.kind === 'date' ? w.waits.what : null;
   const back = (origin: Back['origin'], key: string, day: string, summary: string): Back =>
@@ -32,7 +32,7 @@ export function cameBack(w: Workstream, now: number, zone: string): Back[] {
   const over = waited === null ? -1 : daysTo(waited, today);
   if (waited !== null && over >= 0 && over < DUE_DAYS) out.push(back('due', waited, waited, `Workstream ${w.id} waited for ${waited}, and that day has come`));
   // The days before the one it waited for were no silence: they count from that day. A to-do of the owner's is theirs to do, and never asked after.
-  if (w.todo !== 'owner' && Math.min(daysTo(written, today), daysTo(waited ?? written, today)) > QUIET_DAYS) {
+  if (w.todo !== 'owner' && Math.min(daysTo(written, today), daysTo(waited ?? written, today)) > quietDays) {
     out.push(back('quiet', w.updatedAt, written, `Workstream ${w.id} went quiet: nothing was written on it since ${written}`));
   }
   return out;

@@ -140,12 +140,14 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
  * event carded to a decision card names one the card desk keeps, and that waits for the owner. The clock and the weather
  * bring nothing, and the weather asks nothing, until the owner writes their file, `timePlace` (E-3); what a computer is used for,
- * until they write one on that computer (E-11). `zone`: whose day it is as a workstream comes back (V-13); with `cards` it also
- * ends the card that said the day of a to-do (A-13).
+ * until they write one on that computer (E-11). `zone`: whose day it is as a workstream comes back (V-13), after as many
+ * quiet days as its domain has in the owner's file (V-17); with `cards` it also ends the card that said the day of a to-do (A-13).
  */
 function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk, notes: HerNotes, on: { timePlace: TimePlaceFile; zone: () => string }): EventDeps {
   const webhooks = new WebhookSource(vault);
-  const sources = [webhooks, new ClockSource(on.timePlace, hub.db), new WeatherSource(on.timePlace, hub.db, openMeteo()), new PresenceSource(hub), new WorkstreamReminders(hub, on.zone, cards)];
+  const quietDaysOf = (domain: string) => hub.domains.config.domains.find((d) => d.id === domain)?.quietDays;
+  const back = new WorkstreamReminders(hub, on.zone, cards, undefined, quietDaysOf);
+  const sources = [webhooks, new ClockSource(on.timePlace, hub.db), new WeatherSource(on.timePlace, hub.db, openMeteo()), new PresenceSource(hub), back];
   return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub, { notes }) };
 }
 

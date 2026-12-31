@@ -18,8 +18,8 @@ const at = (iso: string): number => Date.parse(iso);
 /** No decision card waits here: how one ends with its to-do is cards.test.ts. */
 const NO_CARDS = { open: () => [], takeBack: () => assert.fail('there is no card') };
 
-/** A hub's data folder with workstreams in it and the source behind the event desk, on the test's clock and in the owner's zone. */
-function bench(start: string, zone = 'Etc/UTC') {
+/** A hub's data folder with workstreams in it and the source behind the event desk, on the test's clock and in the owner's zone. `patience`: the days the owner's file gives a domain (V-17). */
+function bench(start: string, zone = 'Etc/UTC', patience: Record<string, number> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reminders-'));
   const clock = { now: at(start), zone };
   const log: NewFleetEvent[] = [];
@@ -27,7 +27,7 @@ function bench(start: string, zone = 'Etc/UTC') {
   const boot = () => {
     const db = new Db(dir);
     const hub = { db, bus: new EventEmitter(), handingOver: false, event: (e: NewFleetEvent) => { log.push(e); }, audit: () => {} };
-    const source = new WorkstreamReminders(hub, () => clock.zone, NO_CARDS, () => clock.now);
+    const source = new WorkstreamReminders(hub, () => clock.zone, NO_CARDS, () => clock.now, (domain) => patience[domain]);
     const desk = new EventDesk(hub as unknown as Hub, [source], { now: () => new Date(clock.now) });
     return { db, source, desk, end: () => { desk.standby(); db.close(); }, workstreams: new Workstreams(db, () => clock.now) };
   };
@@ -267,6 +267,35 @@ test('A-13: while a to-do is the owner\'s and no day of it has come, nothing of 
     const came = daily(b, 90, (day) => { if (day === 50) b.hub.workstreams.update(handed, { todo: 'lysica' }, 'supervisor'); });
     assert.deepEqual(came, [`2030-01-14 workstream.quiet ${hers}:2030-01-10T00:00:00.000Z`, `2030-03-05 workstream.quiet ${handed}:2030-03-01T00:00:00.000Z`]);
     assert.equal(b.hub.workstreams.get(theirs).closed, undefined, 'it is open, and in the list');
+  } finally { b.done(); }
+});
+
+test('V-17 AC-3: a quiet workstream comes back after the whole days its own domain sets, and after 3 where that sets none, where the file has no such domain and in no domain; its parent\'s do not count', () => {
+  const b = bench('2030-01-10T12:00Z', 'Etc/UTC', { bakery: 1, band: 7 });
+  try {
+    const [bakery, band] = [b.open({ domain: 'bakery' }), b.open({ domain: 'band' })];
+    const rest = [b.open(), b.open({ domain: 'home' }), b.open({ domain: 'an old label' }), b.open({ parent: band })];
+    const quiet = (iso: string) => b.to(iso).map((k) => Number(/^workstream\.quiet (\d+):/.exec(k)?.[1]));
+    assert.deepEqual([quiet('2030-01-11T23:59:59Z'), quiet('2030-01-12T00:00Z')], [[], [bakery]], 'one whole day, the 11th');
+    assert.deepEqual([quiet('2030-01-13T23:59:59Z'), quiet('2030-01-14T00:00Z')], [[bakery], [bakery, ...rest]], 'three');
+    assert.deepEqual([quiet('2030-01-17T23:59:59Z').includes(band), quiet('2030-01-18T00:00Z').includes(band)], [false, true], 'seven, the 11th to the 17th');
+  } finally { b.done(); }
+});
+
+test('V-17 AC-3: the days of its domain count from the day it waited for, begin anew with each word, go by the domain it is in now, and never bring a to-do of the owner\'s', () => {
+  const b = bench('2030-01-10T12:00Z', 'Etc/UTC', { bakery: 1, band: 7 });
+  try {
+    const [dated, written, moved] = [1, 2, 3].map(() => b.open({ domain: 'bakery' }));
+    b.open({ ...todo('owner'), domain: 'bakery' });
+    b.waits(dated, '2030-01-20');
+    const quiet = (iso: string) => b.to(iso).filter((k) => k.startsWith('workstream.quiet')).map((k) => k.split(' ')[1].slice(0, 12));
+    b.clock.now = at('2030-01-11T12:00Z');
+    b.hub.workstreams.add(written, { kind: 'note', text: 'Asked again' }, 'supervisor');
+    b.hub.workstreams.update(moved, { domain: 'band' }, 'supervisor');
+    assert.deepEqual([quiet('2030-01-12T23:59:59Z'), quiet('2030-01-13T00:00Z')], [[], [`${written}:2030-01-11`]]);
+    assert.deepEqual([quiet('2030-01-18T23:59:59Z').length, quiet('2030-01-19T00:00Z').at(-1)], [1, `${moved}:2030-01-11`], 'seven days since it moved');
+    assert.deepEqual([quiet('2030-01-21T23:59:59Z').length, quiet('2030-01-22T00:00Z')[0]], [2, `${dated}:2030-01-10`], 'one whole day after the day it waited for');
+    assert.equal(quiet('2030-04-01T00:00Z').length, 3, 'the owner\'s is never asked after');
   } finally { b.done(); }
 });
 

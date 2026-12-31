@@ -68,7 +68,8 @@ Her workers at once have no limit there; the file says why. The cap per account 
 **Your domains** ([`docs/spec.md`](../spec.md) «Domains») go beside the hub's other data, and it reads them when it starts (about
 10 s without the page; sessions go on). Before the first file, `prod deploy` once (a release does not bring the keeper): a
 keeper from before domains takes a hub that refuses the file for a broken release and starts the one before it, which knows
-no domains and stays once the file is right.
+no domains and stays once the file is right. A key that came with a later release (`quietDays`, V-17) goes in once
+that release has stayed: the one before it refuses such a file, so a rollback would not start.
 ```bash
 FLEET_PROD_ALLOWED=$(npm run -s k8s -- prod allow) && export FLEET_PROD_ALLOWED     # «By hand», below: type fleet-prod
 # MSYS_NO_PATHCONV: without it, Git Bash on Windows turns /data into a folder of its own

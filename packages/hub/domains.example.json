@@ -16,7 +16,8 @@
       "id": "band",
       "name": "The band",
       "folders": [{ "path": "/home/me/music/band" }],
-      "accounts": ["mine"]
+      "accounts": ["mine"],
+      "quietDays": 7
     },
     {
       "id": "home",

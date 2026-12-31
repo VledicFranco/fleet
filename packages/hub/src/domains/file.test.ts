@@ -33,6 +33,15 @@ test('A-14 AC-1, AC-5: domains.example.json, with made-up domains, is a file the
   assert.deepEqual(domains[1].secrets, [], 'a list left out is empty');
 });
 
+test('V-17 AC-3: a domain may set how many whole days its workstreams stay quiet, 1 to 90; anything else is refused with its line, and left out it is not there', () => {
+  const { domains } = loadDomains(fileURLToPath(new URL('../../domains.example.json', import.meta.url)), dir);
+  assert.deepEqual(domains.map((d) => [d.id, d.quietDays]), [['bakery', undefined], ['band', 7], ['home', undefined]]);
+  const says = (quietDays: string) => problems(`{"domains": [\n  {"id": "a", "name": "A",\n   "quietDays": ${quietDays}}]}`);
+  for (const days of ['1', '90']) assert.deepEqual(says(days), [], days);
+  for (const days of ['0', '91', '1.5', '-3']) assert.deepEqual(says(days), ['3: domains[0].quietDays: whole days, 1 to 90'], days);
+  assert.deepEqual(says('"7"'), ['3: domains[0].quietDays: Expected number, received string']);
+});
+
 test('no file at the default place is no domains; one the owner named must be there', () => {
   const empty = fs.mkdtempSync(path.join(dir, 'none-'));
   assert.deepEqual(loadDomains(undefined, empty), { file: null, domains: [] });

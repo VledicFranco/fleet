@@ -24,8 +24,11 @@ export class WorkstreamReminders implements EventSource {
   private readonly workstreams: Workstreams;
   private readonly heard = (e: FleetEvent): void => { if (ENDS.has(e.kind)) this.endCards(); };
 
-  /** `zone`: the owner's time zone. Asked at every look, since they travel. */
-  constructor(private readonly hub: Pick<Hub, 'db' | 'bus'>, private readonly zone: () => string, private readonly cards: AskedCards, private readonly now: () => number = Date.now) {
+  /** `zone`: the owner's time zone. Asked at every look, since they travel. `quietDaysOf`: the patience the owner's file gives a domain (V-17); a workstream in none, or under a label the file does not have, gets the hub's own. */
+  constructor(
+    private readonly hub: Pick<Hub, 'db' | 'bus'>, private readonly zone: () => string, private readonly cards: AskedCards, private readonly now: () => number = Date.now,
+    private readonly quietDaysOf: (domain: string) => number | undefined = () => undefined,
+  ) {
     this.workstreams = new Workstreams(hub.db);
   }
 
@@ -56,7 +59,7 @@ export class WorkstreamReminders implements EventSource {
       // Every open one: there are at most 100 (workstreams/rules.ts).
       for (const w of this.workstreams.list({ limit: 200 }).workstreams) {
         try {
-          for (const { origin, event } of cameBack(w, now, zone)) this.door.offer(origin, event);
+          for (const { origin, event } of cameBack(w, now, zone, w.domain === undefined ? undefined : this.quietDaysOf(w.domain))) this.door.offer(origin, event);
         } catch (e) { console.error(`[fleet-hub] workstream ${w.id} could not come back: ${said(e)}`); }
       }
     } catch (e) { console.error(`[fleet-hub] no workstream can come back: ${said(e)}`); }

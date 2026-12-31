@@ -50,6 +50,7 @@ export const DomainFolder = z.object({
 export type DomainFolder = z.infer<typeof DomainFolder>;
 
 const Names = z.array(z.string().min(1).max(64)).default(() => []);
+const QUIET = 'whole days, 1 to 90';
 
 /**
  * One domain. What it does not list it does not have, and a list left out is an empty one. A folder is one domain's; an
@@ -68,6 +69,8 @@ export const Domain = z.object({
   tools: Names,
   /** Where it hears from and speaks to people, by name. */
   channels: Names,
+  /** Its own patience (V-17): after so many whole days without a word one of its workstreams comes back to Lysica. Left out, after 3. */
+  quietDays: z.number().int(QUIET).min(1, QUIET).max(90, QUIET).optional(),
 }).strict();
 export type Domain = z.infer<typeof Domain>;
 

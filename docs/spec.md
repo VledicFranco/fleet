@@ -516,13 +516,15 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   file, `FLEET_DOMAINS`; [`packages/hub/domains.example.json`](../packages/hub/domains.example.json) is one with made-up domains. Nothing in
   Fleet writes it and no request changes it. The hub reads it once, when it starts: a change takes effect at the next start.
   Putting it in place: [in the cluster](standards/kubernetes.md), [with Docker Compose](../deploy/docker/README.md).
-- **The file:** `{"domains": [{id, name, folders?, accounts?, secrets?, tools?, channels?}]}`. `id`: lowercase letters,
+- **The file:** `{"domains": [{id, name, folders?, accounts?, secrets?, tools?, channels?, quietDays?}]}`. `id`: lowercase letters,
   digits and `-`, starting with a letter, at most 32 long, never `default`; everything refers to a domain by it, so it
   stays when the `name` changes, and is never given to another life. `folders`: `{path, node?}`, a full path without `~`,
   `..` or `*` (on Windows `C:\code`, `C:/code` or `\\server\share`; a path that starts with `//` is refused; a folder on a
   mapped drive by its drive, `Z:\work`, when `FLEET_ROOTS` has it so), on the computer named `node` (its `FLEET_NODE_NAME`) or, without it, on every computer that has the path.
   `accounts`: names of Claude accounts. `secrets`: names of vault secrets. `tools` and `channels`: names, kept and not
   checked yet. A list left out is empty: what a domain does not list it does not have. Only a folder belongs to one domain.
+  `quietDays`, 1 to 90: the domain's own patience (V-17), after how many whole days without a word one of its workstreams comes back to Lysica («Workstreams»);
+  left out, after 3. **A hub of a release from before V-17 does not know this key and does not start with it:** write it once the release that reads it has stayed, and take it out before you go back to one from before.
 - **Refused:** text that is not JSON (no comments, no trailing commas, UTF-8, a `\` inside quotes written `\\`), a key
   written twice or not listed above, two domains with one id, and one folder in two domains (also written in another case,
   or when only one of them names the computer). The hub says every problem on stderr as `<file>:<line>: <what>` (a mistake
@@ -1154,7 +1156,8 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   workstream's number and a day, in the summary and in the payload `{workstream, day}`, never anything written on it. Nothing is written on the workstream for it.
   - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too, one that is 80 days ago or more does not.
   - `workstream.quiet`: nothing was written on an open one, a to-do of the owner's excepted, in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
-    3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan, parent or domain and the end of a linked task all count as written.
+    3 whole days have gone by since that day. **Where the domain it is in now sets `quietDays` («Domains»), it is that many days instead** (V-17): its own domain, never its parent's; in none, and under a label the file does not
+    have, it is 3. `day` is the one it was last written on. An entry, a new plan, parent or domain and the end of a linked task all count as written.
   - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
     their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said with what it was looked at (`POST /api/measure`; a hub without plugins has it too), else UTC.
   - **Within a minute:** the hub looks every 30 s, and as it starts to serve, so a day that began while no hub ran is brought then. One closed, or set to wait
@@ -1169,7 +1172,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
   `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_open` and `fleet_workstream_next` take the domain by its id, which `fleet_status` lists. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
-  with one that came back. Her charter sends every to-do to `fleet_workstream_open` (`todo`, `waits`), and how she handles one stands in the tools' own words, for the charter has no room: only the owner makes one; she confirms it in one sentence with the
+  with one that came back, for the day or for the silence, whose length its domain may set. Her charter sends every to-do to `fleet_workstream_open` (`todo`, `waits`), and how she handles one stands in the tools' own words, for the charter has no room: only the owner makes one; she confirms it in one sentence with the
   day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events and which ends with them. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 

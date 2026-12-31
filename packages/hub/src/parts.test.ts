@@ -194,6 +194,31 @@ test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own pa
   }
 });
 
+test('V-17 AC-3: the patience a domain has in the owner\'s file is what its quiet workstreams come back by, in the hub\'s own parts', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-10T12:00:00Z') });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  fs.writeFileSync(path.join(dir, 'domains.json'), JSON.stringify({ domains: [{ id: 'bakery', name: 'The bakery', quietDays: 1 }, { id: 'home', name: 'Home' }] }));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const desk = parts.events.desk!;
+  try {
+    const workstreams = new Workstreams(db);
+    const [bakery, home] = ['bakery', 'home'].map((domain) => workstreams.open({ objective: 'The oven', done: 'it bakes', domain }, 'human').id);
+    /** The workstreams that came back once a hub starts to serve at `iso`. */
+    const back = (iso: string) => { t.mock.timers.setTime(Date.parse(iso)); desk.standby(); desk.serve(); return desk.list().events.map((e) => desk.get(e.id).payload?.workstream); };
+    assert.deepEqual([back('2030-01-11T23:59:00Z'), back('2030-01-12T00:01:00Z')], [[], [bakery]]);
+    assert.deepEqual([back('2030-01-13T23:59:00Z'), back('2030-01-14T00:01:00Z')], [[bakery], [bakery, home]]);
+  } finally {
+    desk.standby();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('A-17: the digest has what the owner\'s tray shows of the plugins: a line she pinned on the board for the owner waits for them', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
