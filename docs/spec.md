@@ -72,6 +72,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_FIRST_PROMPT_MS` (default 300000; 1000 to 3600000): how long a spawn's first prompt waits for its session to be idle, and then again for its prompt box to take it («A spawn's first prompt»).
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - `FLEET_SESSION_BROWSER`: `off` turns off the browser every worker and the supervisor get by themselves (W-1, ADR-040); a session asked with a browser still has it. Unset, or anything else: every such session has one, from its next start.
+  - No variable: `<FLEET_NODE_DATA>/presence.json`, the owner's own file of what to look out for on this computer (see «What a computer is used for»). Nothing in Fleet writes it.
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
 - **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
   - `FLEET_KEEPER_DATA` (default `~/.fleet/keeper`): `releases/<sha>/` and the state files (`hub.json`, `node-<name>.json`).
@@ -104,6 +105,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config, and `marks.json`, mode 0600: the marks of the owner's messages of the last 7 days, older ones until the next such message comes, and what became of each, never their words, and since when one of them may be missing, «A message sent twice»; and `pictures/`, mode 0700 with files of 0600: the images the owner sent it, «Images with a message»), `scratch/<account>/{login,probe,reader}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
+- `presence.json`: the owner's own, only read («What a computer is used for»).
 - `pw/` (0700; not on Windows): the socket files the sessions' running browsers answer on (ADR-040, «Every session has one»).
 
 ## Auth (single user, P-1)
@@ -1362,7 +1364,7 @@ in `packages/protocol/src/plugin.ts`.
 ## Outside events (E-1, ADR-020)
 What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
 what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and the desk), `packages/hub/src/webhook/` (the first
-source), `packages/hub/src/time-place/` (the clock and the weather), `packages/hub/src/reminders/` (the workstreams that come back, «Workstreams»: the one source that
+source), `packages/hub/src/time-place/` (the clock and the weather), `packages/hub/src/presence/` (what a computer is used for), `packages/hub/src/reminders/` (the workstreams that come back, «Workstreams»: the one source that
 brings something of Fleet's own, and is always there), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
 `FleetEvent`, which is a line of the log of what Fleet did.
 - **A source** implements `EventSource` in its own folder and is one element of the list in `parts.ts`; nothing in `events/`
@@ -1462,6 +1464,37 @@ the file neither source is there, and nothing is asked of anybody.
 - **A forecast that does not come** (asked again in 5 minutes), or lacks hours without one past the threshold, changes nothing; `problem` says it.
 - **All of it is outside text** (ADR-020 §2), the owner's own words in a schedule too: Lysica reads kind, summary and payload between
   the marks, and the log has ids and sources only. Of a forecast only numbers are taken, and `problem` never quotes the provider.
+
+### What a computer is used for (E-11)
+A program of the owner's that starts or stops on one of their computers, and its memory that runs short, are outside events from the
+source `presence`, one origin per computer (`presence.<its name>`; its id where the name cannot be an origin or another computer has it too).
+Nothing acts on them by itself: that is O-13's. What to look out for is written **on the computer it is about**, in
+`<FLEET_NODE_DATA>/presence.json`; [`packages/node/presence.example.json`](../packages/node/presence.example.json) is a made-up one.
+Without the file nothing is asked of the computer and nothing is told of it.
+Code: `packages/node/src/presence/` (the file, and how the computer stands), `packages/hub/src/presence/` (what of that is news), the
+shapes `packages/protocol/src/presence.ts` (`PresenceFile`, `PresenceMessage`).
+- **The file:** `programs` (at most 50; each its file's name alone, such as `game.exe`, no folder) and `freeMemoryMb` (a whole number of MB), both
+  optional. Capitals, a `.exe` at the end and how an accent is written make no difference. It is read at every reading (every 10 s), so an edit needs no restart.
+- **Only names from the list ever leave the computer.** The node compares them itself and sends those that run, as the owner wrote them; of what else
+  runs it sends, logs and keeps no name. Names are asked of the system only while the list has any, in the one question that
+  also says what sessions take («What sessions take»).
+- **A program** starts with the first reading that has it, and stops once none has had it for a minute, so one that starts itself anew is not told.
+  Taken off the list it is over at once.
+- **Memory** is short once less than `freeMemoryMb` has been free for 30 s, and enough again once a quarter more than that has been free for a
+  minute (or halfway to all the computer has, where that is less). Free is what «What sessions take» counts as not in use.
+- **The events:** `program.started` and `program.stopped` (payload `{computer, program, since}`), `memory.low` and `memory.enough`
+  (`{computer, freeMb, belowMb, since}`). `at` is when it began, and for the two that end something when that was read.
+- **Each once.** The node says how the computer stands, whole, after each welcome and when it changes («Node <-> hub»); the hub keeps what it told of each computer
+  (`presence.computers` in `fleet.db`) and brings the difference. So a link that breaks, a hub or a node that starts again and a release repeat nothing, and what changed
+  while the hub was away is brought once, as it stands by then. A node that has just started does not know yet how its memory stands: what was told stands until it does.
+  What the event queue has no room for is tried again every minute, from how the computer stands then.
+- **A mistake in the file** ends nothing that was told. The source's `problem` in `GET /api/events` says the line (`presence.json on that computer has a
+  mistake on line 3: its node's log says what`), in the hub's words; the node's log says what is wrong there. Neither quotes the file. A computer that is offline says so there too.
+- **A file that is taken away** ends what it had told, at the next reading, and the source with it.
+- **Not seen:** a program that starts and ends between two readings; one inside a virtual machine (WSL and Docker Desktop
+  are), and by a node in a container any outside that container; on Linux a program of another user, and a Windows game under Wine (it is Wine's own
+  program that runs). A node that starts anew within the minute for which a program is gone tells its stop at once. A node put back to a release from
+  before this says nothing any more: what was told last stands, and is not known to hold. A program that always runs says nothing about what the owner does.
 
 ## Decision cards (H-9)
 One question for the owner, whoever asks it, answered in one tap (`docs/vision.md` «Decide»). Code: `packages/hub/src/cards/` (the
@@ -1709,7 +1742,8 @@ Every computer is counted from the first hub that does so, whatever release its 
 4. While subscribed, the node streams binary term frames for that session. Between `view.sub` and `view.unsub` it sends `view.state` and binary picture frames (kind 2, `packages/protocol/src/view.ts`). The hub takes a picture only of a session of the node that sent it
    (`frameSession`, against its own registry) and of at most `VIEW_FRAME_MAX` (1 MiB), and a `view.state` only of such a session; anything else is dropped. Both go to the pages that watch, and nowhere else. After each `inventory` on a new link the hub sends `view.sub` again for every session of that node a page watches.
 5. Session and account changes go up as `session` / `account` messages.
-6. Hook-derived and lifecycle events go up as `event`; one raised while the link is down, or not welcomed yet, waits (`outbox.json`). What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
+6. Hook-derived and lifecycle events go up as `event`; one raised while the link is down, or not welcomed yet, waits (`outbox.json`). What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none.
+   What the computer is used for goes up as `presence` (`{at, watching, programs: [{name, since}], freeMb, low?: {since, belowMb} | null, mistake?: {line}}`, «What a computer is used for»): whole, last after each welcome once a reading was taken, and at each change of anything but `at` and `freeMb`; never queued, and with the same two rules for an older hub and node. As a supervisor's conversation starts, the node, once the events before
    it are sent, asks `digest.ask {id, sessionId, source, idleSeconds?}` and the hub answers `digest {id, text|null}` («Her working memory»).
    Neither waits for the other: an older peer ignores the message, and an answer that comes late goes nowhere.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
@@ -2497,7 +2531,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 **What sessions take** (O-12, `packages/node/src/resources`, `packages/protocol/src/resources.ts`)
 - A session is its `claude` and everything it started: its process tree and group, and what outlived the shell that
   started it, once a reading saw it there. Every 10 s the node asks the operating system once for all sessions (nothing
-  while none runs) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
+  while none runs, unless the owner has programs looked out for: «What a computer is used for» goes by the same answer) and sends each one's memory in MB (1024 x 1024 bytes) and its CPU since the reading before in % of
   one core (250 is two and a half cores; null in its first reading), with the node's own total.
 - Memory is what its processes hold for themselves, in RAM or paged out, so sessions can be added up and one the computer
   paged out because it ran short takes no less: Linux `Pss_Anon` + `Pss_Shmem` + `SwapPss` of `smaps_rollup`, where a page that
@@ -2512,7 +2546,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - A command that starts and ends between two readings counts on Linux only, where its parent is given its CPU time.
 - The cost, measured: Linux 6 ms per reading with 300 processes (`/proc`, no process started), and 1 to 9 ms more, off the node's
   own thread, for each process of a session; Windows 10 to 40 ms with
-  650, through one hidden PowerShell that stays while sessions run (35 to 65 MB; the first answer takes 0.5 s); macOS two
+  650, through one hidden PowerShell that stays while sessions run or programs are looked out for (35 to 65 MB; the first answer takes 0.5 s; the programs' names add nothing that shows: 10 ms with and without, 590 processes); macOS two
   short commands per reading (`ps`, `vm_stat`), not measured. Readings take a twentieth of the time at most: a slow one
   moves the next one away, by 100 s at most. One that fails or takes over 5 s, whatever part of it stalls, is logged once and not
   sent, and holds nothing up: its late answer is dropped, and no other is asked until the system lets go of it. A read that the Linux

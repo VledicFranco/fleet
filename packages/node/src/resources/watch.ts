@@ -4,8 +4,8 @@
 // the last reading holds for 2 minutes, and after that new work is refused until there is another. A start asks for no
 // reading and waits for none: it is judged on the last one, and what started since holds a place until it has grown (rules.ts).
 import type { ResourceReading, SessionRole } from '@fleet/protocol';
-import { now } from '../util.ts';
-import { QUERY_MS, type MachineUse, type ProcUse, type ResourceReader } from './port.ts';
+import { now, safely } from '../util.ts';
+import { QUERY_MS, type MachineUse, type ProcUse, type ReadingListener, type ResourceReader } from './port.ts';
 import { cpuPct, firstSentence, isLeftover, isYoung, mb, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured, type MemoryLimit } from './rules.ts';
 
 const EVERY_MS = 10_000;
@@ -19,10 +19,12 @@ export interface ResourceHost {
    */
   running(): Array<{ id: string; name: string | null; pid: number; startedAt: number; outlived?: boolean }>;
   send(reading: ResourceReading): void;
+  /** Goes by each reading too. A fault of its own costs the reading and the limit nothing. */
+  beside?: ReadingListener;
 }
 
-/** One answer of the operating system. `at`: milliseconds on a clock that never jumps. */
-interface Taken { at: number; tookMs: number; procs: Map<string, ProcUse[]>; machine: MachineUse }
+/** One answer of the operating system. `at`: milliseconds on a clock that never jumps. `table`: every process, null when they were not asked for. */
+interface Taken { at: number; tookMs: number; table: Map<number, ProcUse> | null; procs: Map<string, ProcUse[]>; machine: MachineUse }
 
 export class ResourceWatch {
   private last: Taken | null = null;
@@ -88,7 +90,10 @@ export class ResourceWatch {
     }
     this.readAt = this.last.at;
     this.failure = null;
-    return !this.stopped;
+    if (this.stopped) return false;
+    const { table, machine } = this.last;
+    safely('what goes by the reading', () => this.host.beside?.read(table, machine));
+    return true;
   }
 
   /**
@@ -108,12 +113,15 @@ export class ResourceWatch {
   private async take(): Promise<Taken> {
     const from = performance.now();
     const sessions = this.host.running();
-    if (!sessions.length) this.reader.rest();
-    const [table, machine] = await Promise.all([sessions.length ? this.reader.processes() : new Map<number, ProcUse>(), this.reader.machine()]);
+    let named = false;
+    safely('what goes by the reading', () => { named = this.host.beside?.begin() ?? false; });
+    const asks = named || sessions.length > 0;
+    if (!asks) this.reader.rest();
+    const [table, machine] = await Promise.all([asks ? this.reader.processes(named) : null, this.reader.machine()]);
     const at = performance.now();
-    const procs = sessionProcs(table, sessions, this.last?.procs ?? new Map());
+    const procs = sessionProcs(table ?? new Map(), sessions, this.last?.procs ?? new Map());
     await this.reader.weigh?.([...procs.values()].flat());
-    return { at, tookMs: performance.now() - from, procs, machine };
+    return { at, tookMs: performance.now() - from, table, procs, machine };
   }
 
   private report(t: Taken): void {

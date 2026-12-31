@@ -10,6 +10,7 @@ import { VIEW_KEY_MAX, VIEW_TEXT_MAX } from './view.ts';
 import type { PluginState } from './plugin.ts';
 import { WORDS_AT_ONCE, WORDS_LIVE, type MoreWords } from './words.ts';
 import { ResourcesMessage } from './resources.ts';
+import { PresenceMessage } from './presence.ts';
 import type { ReleaseChanges } from './keeper.ts';
 
 /** What a watched browser shows (`view.state`, node->hub and hub->page). */
@@ -76,6 +77,7 @@ export const NodeToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session.removed'), sessionId: z.string() }),
   z.object({ t: z.literal('event'), event: FleetEvent.omit({ id: true }) }),
   ResourcesMessage,
+  PresenceMessage,
   /**
    * `ownerError`, with a refusal only: the same refusal with words a repository may have written (git's own line, a
    * folder's name in full), which the hub gives the owner alone; `error` then says it in Fleet's words, for anyone who

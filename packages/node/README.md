@@ -11,7 +11,7 @@ ADR-017). Under `fleet-keeper` it updates itself when the hub asks, between its 
 ## Interface
 - The process: `bin/fleet-node.mjs` → `src/main.ts`, configured by `FLEET_HUB_URL`, `FLEET_NODE_TOKEN`,
   `FLEET_NODE_NAME`, `FLEET_NODE_DATA`, `FLEET_ROOTS` and the rest of [`docs/spec.md`](../../docs/spec.md)
-  «Configuration». Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up
+  «Configuration», and by the owner's `presence.json` in the data dir ([`presence.example.json`](presence.example.json)). Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up
   (its `hello` says whether it makes a session its own git worktree, N-7, and why not when its git is missing or older than
   2.31, and that it gives every session a browser, shows it and lets the owner hold it, `views`, ADR-040; its inventory lists the spawns whose worktree git still makes),
   and while the hub watches a session's browser, picture frames and `view.state` up, the owner's hand (`view.input`) down.
@@ -35,6 +35,7 @@ session's vault grant (ADR-010) goes into that session's environment alone and i
 never into its `SessionInfo`, an event, a log or its command line; a browser profile outlives its sessions.
 Of a session's browser (ADR-040) a `SessionInfo` says the site in front, never an address or a title; those, and pictures, go up only while the hub watches, and the page as text only when the hub asks.
 The node attaches only to a pipe or socket of this computer that the session's own folder (`sessions/<id>/browser`, 0700) names, obeys a hand in the page only while the owner holds that browser, and gives a browser to nothing but a session's start.
+Of the programs that run on the computer beside its sessions' own, only those the owner's `presence.json` names are ever said, as it spells them: `presence/` alone holds the two side by side, and no other name is in a message, a log or a file (E-11).
 A reader is given other people's words: neither they nor its answer are in an event, its `SessionInfo` or its preview, its terminal is streamed to nobody, every
 `session.*` call on it but the one that ends it is refused (`daemon/rpc.ts`), and its transcript is deleted. On Windows, which
 is not a supported computer yet, there is none: `account.read` is refused before anything starts and the hub asks the next computer.
@@ -47,7 +48,7 @@ its `brief` is what the audit log may keep. `state.json` keeps no question and n
 ## Ports
 `PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
 `git` 2.31 or newer on the `PATH` (a session's own worktree; `workdirs/git.ts` runs it, a stand-in in tests), `@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), a running browser's tabs (`browser/port.ts`: Playwright's client as `@playwright/mcp` brings it, a stand-in in tests), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
-`ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
+`ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, and its program's name where asked, one adapter per system, a fake in tests; `ReadingListener` there is who else goes by the same answer (`presence/`). The owner's `presence.json` is read at every reading (`presence/file.ts`).
 
 ## Domain
 The session state machine (`session/signals.ts`: hooks and screens to states, since when it is in one (`IdleSince`: a restart of this node is no work), `sealOutcome`: what a reader's hooks may say,
@@ -70,7 +71,7 @@ the card says that it cannot be read, and while it stands it is the card. A plan
 question that no hook tells of (`session/stands.ts`: whether to trust another folder, a menu) is told as a gate once it stood there 5 s with nobody typing, over the state that goes on under it. Then an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
-owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). A folder has one spelling
+owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). When a program of the owner's list runs and when it is over, and when memory is short and when enough again (`presence/rules.ts`; E-11). A folder has one spelling
 (`workdirs/real-path.ts`): the disk's own, also in a container that has it mounted from Windows or macOS; on a mapped
 drive it keeps the drive, since `cmd.exe` runs in no `\\server` path. What becomes of a removed session's worktree
 (`workdirs/worktree-rules.ts`): it goes only when it is where Fleet makes them, nobody runs in it, nothing in it is changed,
@@ -82,7 +83,7 @@ its branch goes only by ancestry into a branch the main checkout is on, through 
 Components behind their `index.ts`, in one direction: `util.ts` ← `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `typing.ts` how keys, prompts and answers go into its terminal; `signals.ts` its state rules; `conversations.ts` the conversations it was in; `cut.ts` what the node's end would cut of its work now; `questions.ts` what it asks; `stands.ts` a question no hook tells of; `trust.ts` a yes to its folder; `hers.ts` what of the supervisor's goes in; `leftover.ts` the images of a message that did not go in, which keep every prompt out until the box is seen without them; `note.ts` whether a note of Fleet's may go in now, every prompt of Fleet's in its turn, and when one was taken; `marks.ts` the marks of the owner's messages, each typed once (`session.marked`), and what became of it, in `sessions/<id>/marks.json`; `pictures.ts` the owner's images: their files in `sessions/<id>/pictures`, checked, bounded and swept, and the message they go with (`session.picture`, `session.pictured`, ADR-044); `first-prompt.ts` a spawn's first prompt, once its session is idle, the time at a question not counted, followed until it is in or known to be lost, and why it is given up; `launch.ts` what a start is given, which `daemon/launch.ts` resolves; `settings.ts` the settings file it is started with; `words.ts` what Claude writes in a running turn: live, and what is kept of it, ADR-043), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `workdirs/`, on `resources/` (`workdirs.ts` the picker's list; `cwd.ts` the
+`dirs.ts`) ← `presence/`, on `resources/` (`file.ts` the owner's file, `rules.ts` how the computer stands, pure, `watch.ts` what of it the hub is told), `workdirs/`, on `resources/` (`workdirs.ts` the picker's list; `cwd.ts` the
 roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
 `worktree-rules.ts` the verdict; `repo-settings.ts` the settings a repository may bring for Fleet's git to work in it, any other keeps it away; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, on `session/` ← `browser/` (`server.ts` the browser a start has, the `playwright` server and its profile folder; `registry.ts` the folder a running browser is found in and the one its socket file lies in; `join.ts` the folder of a session that works in another's browser, which the node alone writes; `port.ts` what the node needs of a browser, `playwright.ts` the real one; `browsers.ts` the node beside each session's browser: the site in front, pictures while the hub watches, the owner's hold and the wait of the session's own tools, the page as text, a session that works in another's; `input.ts` the owner's hand, and the keys it has down; `held.ts` which tab their hold is in; `look.ts` the page in front as text; `idle.ts` when the node closes an isolated browser nobody uses) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `conversation.ts` the conversation a start goes on in; `restart.ts` a session started again, a revive or a
 handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it), a handoff of one that just started once its screen shows whether it got past the question to trust its folder (5 s at most), and no prompt typed meanwhile; `account-book.ts` the accounts, their logins and their
@@ -110,7 +111,7 @@ and no session moved to another account past it, on every system a real process 
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, one written wrong too, who they refuse and who they never do (`daemon/memory-limit.test.ts`); that the process says so (`main.test.ts`); what a
-session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule, a message of the hub's or its keeper's it cannot read, and the events kept for the next start, or for a hub that takes this node in (`link/*.test.ts`, `daemon/welcome.test.ts`, `keeper/channel.test.ts`); the data dir's lock, a holder
+session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured, a program's name on each system and nobody's where none was asked for (`resources/*.test.ts`); when a program starts and is over and memory is short and enough again, and a mistake in the owner's file told without quoting it (`presence/*.test.ts`), and through the daemon, on the bytes it sends, that no name but a listed one ever leaves, that each change is said once and all of it on a new link (`daemon/presence.test.ts`); the hub link's redial rule, a message of the hub's or its keeper's it cannot read, and the events kept for the next start, or for a hub that takes this node in (`link/*.test.ts`, `daemon/welcome.test.ts`, `keeper/channel.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`);
@@ -132,14 +133,14 @@ repository (`daemon/worktrees.test.ts`), and through the daemon a
 forget, an account's removal, a spawn into a worktree being removed, and a real git's refusal that quotes a `.git` file's
 gitdir or a file a filter fails on, apart in `ownerError` (`daemon/worktree-session.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
-updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
-(`resources.spec.ts`).
+updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), what sessions take with the limit on it
+(`resources.spec.ts`), and a listed program and short memory beside a program nobody listed (`presence.spec.ts`).
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down, or the hub has not welcomed this node on it): session states, hooks, a prompt whose held Enter
 could never be pressed, or whose words were not in its box, or which was not pressed behind the owner's words (`session.submit.undelivered`), a screen Fleet knows nothing of, or a box in shell mode, which held back what was the supervisor's (`session.screen.unknown`, once a start),
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), what became of a removed session's
-worktree (`session.worktree`, once for each, however it went), an update's steps (`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
+worktree (`session.worktree`, once for each, however it went), an update's steps (`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took; what the owner uses the computer for as `presence`, when it changes. A mistake in `presence.json` is in the log once, with its line and why, and nothing of the file. The process logs to stderr with
 a `[fleet-node]` prefix; what the hub or fleet-keeper sends that it cannot read, once, by its kind and field.
 
 ## Documentation

@@ -12,7 +12,7 @@ import type { NodeToHub } from '@fleet/protocol';
 import { saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 
-test('a hub that does not take a computer in gets its hello and nothing else, and the events that waited stay for the one that does: it has the inventory first, then each of them once', async (t) => {
+test('a hub that does not take a computer in gets its hello and nothing else, and the events that waited stay for the one that does: it has the inventory first, then each of them once, and then what the owner uses the computer for', async (t) => {
   t.mock.method(console, 'error', () => {});
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-welcome-')));
   const outbox = path.join(dir, 'outbox.json');
@@ -41,10 +41,10 @@ test('a hub that does not take a computer in gets its hello and nothing else, an
     assert.deepEqual(await heard(1), ['hello']);
     assert.equal(fs.existsSync(outbox), true, 'still on disk');
     links[1].ws.send(JSON.stringify({ t: 'welcome', from: 'a hub whose welcome this node cannot read' }));
-    await until('what waited', () => links[1].said.length > 3);
-    assert.deepEqual(await heard(1), ['hello', 'inventory', 'hook.One', 'hook.Two']);
+    await until('what waited', () => links[1].said.length > 4);
+    assert.deepEqual(await heard(1), ['hello', 'inventory', 'hook.One', 'hook.Two', 'presence']);
     links[1].ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0', release: null }));
-    assert.deepEqual(await heard(1), ['hello', 'inventory', 'hook.One', 'hook.Two'], 'once');
+    assert.deepEqual(await heard(1), ['hello', 'inventory', 'hook.One', 'hook.Two', 'presence'], 'once');
     assert.equal(fs.existsSync(outbox), false);
   } finally {
     await d.shutdown();

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readHubEnv } from './config.ts';
-import type { SessionInfo } from '@fleet/protocol';
+import type { NodeInfo, PresenceMessage, SessionInfo } from '@fleet/protocol';
 import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
 import { Measure } from './measure/index.ts';
@@ -119,6 +119,29 @@ test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the f
     for (const end = Date.now() + 15_000; desk.list().waiting < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(desk.list().events.map((e) => [e.source, e.kind]), [['clock.call', 'schedule.due'], ['weather.storm', 'weather.threshold']]);
     assert.equal(asked.mock.callCount(), 1);
+  } finally {
+    desk.standby();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E-11 AC-1: what a computer is used for is behind the event desk: a computer that tells it is an origin of its own, and one change an event', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const desk = parts.events.desk!;
+  try {
+    desk.serve();
+    hub.nodes.set('n1', { id: 'n1', name: 'desk', online: true } as NodeInfo);
+    const at = '2030-01-01T12:00:00.000Z';
+    hub.bus.emit('presence', 'n1', { t: 'presence', at, watching: true, programs: [{ name: 'game.exe', since: at }], freeMb: 9000, low: null } satisfies PresenceMessage);
+    assert.deepEqual(desk.list().sources, [{ id: 'presence.desk', waiting: 1 }, ...BACK]);
+    assert.deepEqual(desk.list().events.map((e) => [e.kind, e.summary]), [['program.started', 'game.exe started on desk']]);
   } finally {
     desk.standby();
     hub.closeAll();

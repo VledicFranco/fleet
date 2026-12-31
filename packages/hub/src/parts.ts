@@ -20,6 +20,7 @@ import { pageZone } from './measure/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { HerNotes } from './notes/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
+import { PresenceSource } from './presence/index.ts';
 import { WorkstreamReminders } from './reminders/index.ts';
 import { idlePorts, rulePorts } from './rule-ports.ts';
 import { RuleDesk } from './standing-rules/index.ts';
@@ -138,12 +139,12 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
 /**
  * What happens outside Fleet (ADR-020): the list of what brings it. A new source is its own folder and one element here. An
  * event carded to a decision card names one the card desk keeps, and that waits for the owner. The clock and the weather
- * bring nothing, and the weather asks nothing, until the owner writes their file, `timePlace` (E-3). `zone`: whose day it is as a
- * workstream comes back (V-13).
+ * bring nothing, and the weather asks nothing, until the owner writes their file, `timePlace` (E-3); what a computer is used for,
+ * until they write one on that computer (E-11). `zone`: whose day it is as a workstream comes back (V-13).
  */
 function openEvents(hub: Hub, { vault }: VaultDeps, cards: CardDesk, notes: HerNotes, on: { timePlace: TimePlaceFile; zone: () => string }): EventDeps {
   const webhooks = new WebhookSource(vault);
-  const sources = [webhooks, new ClockSource(on.timePlace, hub.db), new WeatherSource(on.timePlace, hub.db, openMeteo()), new WorkstreamReminders(hub.db, on.zone)];
+  const sources = [webhooks, new ClockSource(on.timePlace, hub.db), new WeatherSource(on.timePlace, hub.db, openMeteo()), new PresenceSource(hub), new WorkstreamReminders(hub.db, on.zone)];
   return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub, { notes }) };
 }
 

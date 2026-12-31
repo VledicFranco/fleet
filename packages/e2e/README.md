@@ -30,7 +30,7 @@ WebSocket with the owner token; the plugins' providers are `@fleet/fake-provider
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
 supervisor under grants and arbitration, keep secrets in the vault and give a session a browser or a git worktree of its own, watch a session's browser and the commander's own, take it over and share it with another session (`browser.spec.ts`: the real `@playwright/mcp` and a real browser without a window, on pages of its own), let a signed webhook reach
-Lysica, also while a release changes the hub, have a workstream whose day has come go back to her, and leave no process behind.
+Lysica, also while a release changes the hub, have a workstream whose day has come go back to her, hear of a program the owner listed on a computer and of no other, and leave no process behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/shop.ts` (a Fleet with one worker whose browser is open), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub

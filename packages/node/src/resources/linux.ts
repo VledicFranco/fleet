@@ -28,6 +28,11 @@ export function procOf(stat: string, status: string): ProcUse | null {
   return Object.values(p).every(Number.isFinite) ? p : null;
 }
 
+/** The program's file, from where `/proc/<pid>/exe` leads: a file replaced since the program started (an update) is marked behind its name. */
+export const nameOf = (exe: string): string => path.posix.basename(exe.replace(/ \(deleted\)$/, ''));
+/** Not `cmdline`: that waits for the process, and one that is stuck would hold the daemon's own thread. */
+const exeOf = (dir: string): string | null => { try { return fs.readlinkSync(path.join(dir, 'exe')); } catch { return null; } }; // the kernel's own thread, or another user's
+
 /**
  * What a process holds, from its `smaps_rollup`: its part of each page it shares. Null where that does not say it: an
  * older kernel, or a process the node may not look into (another user's, a browser's sandboxed one), which keeps `status`'s.
@@ -72,14 +77,16 @@ export function limited(all: MachineUse, proc: string, root: string): MachineUse
 
 export function linuxReader(proc = '/proc', cgroup = '/sys/fs/cgroup'): ResourceReader {
   return {
-    async processes() {
+    async processes(named = false) {
       const table = new Map<number, ProcUse>();
       const pids = fs.readdirSync(proc).filter((d) => /^\d+$/.test(d));
       for (let i = 0; i < pids.length; i += SLICE) {
         if (i) await new Promise((r) => setImmediate(r));
         for (const pid of pids.slice(i, i + SLICE)) {
           const p = procOf(text(path.join(proc, pid, 'stat')) ?? '', text(path.join(proc, pid, 'status')) ?? '');
-          if (p) table.set(p.pid, p);
+          if (!p) continue;
+          const exe = named && exeOf(path.join(proc, pid));
+          table.set(p.pid, exe ? { ...p, name: nameOf(exe) } : p);
         }
       }
       if (!table.size) throw new Error(`nothing to read in ${proc}`);

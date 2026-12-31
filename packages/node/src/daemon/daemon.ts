@@ -1,8 +1,7 @@
-// The node daemon (RFC §4.1): it owns this computer's accounts and sessions and answers the hub. This is where the
-// parts are wired: the data dir and its lock, the hook receiver, the hub link, the sessions (spawn, forget, resume after
-// a restart; a revive and a handoff in restart.ts; a session's own git worktree in worktrees.ts), the accounts
-// (account-book.ts), leftover-process cleanup (reaper.ts),
-// the RPCs (rpc.ts), updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
+// The node daemon (RFC §4.1): it owns this computer's accounts and sessions and answers the hub. This is where the parts are wired: the data dir
+// and its lock, the hook receiver, the hub link, the sessions (spawn, forget, resume after a restart; a revive and a handoff in restart.ts; a
+// session's own git worktree in worktrees.ts), the accounts (account-book.ts), leftover-process cleanup (reaper.ts), the RPCs (rpc.ts),
+// updating itself through its keeper (update.ts, ADR-006), and a graceful or forced stop.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -12,6 +11,7 @@ import { claudeVersion } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { SessionBrowsers } from '../browser/index.ts';
+import { PresenceWatch } from '../presence/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, dropPictures, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, ownProfile, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
@@ -59,6 +59,7 @@ export class Daemon implements RpcTarget {
   private readonly worktrees: Worktrees;
   /** What each session takes, told to the hub, and the owner's limit on their memory together (O-12). */
   readonly resources: ResourceWatch;
+  private readonly presence: PresenceWatch; // the owner's programs and short memory, by the same readings (E-11)
   /** What Lysica is told as her conversation starts (A-17). The hub must know of her session before it is asked. */
   private readonly digests = new DigestDesk({ role: (id) => this.sessions.get(id)?.info.role, send: (ask) => { this.flushSessionUpdates(); this.send(ask); } });
   private readonly words = new WordsLine({ version: () => this.claudeVersion, send: (m) => this.send(m), sessions: () => this.sessions.values() });
@@ -130,10 +131,9 @@ export class Daemon implements RpcTarget {
     });
     // The browsers the sessions work in (ADR-040): found, shown to the hub, held by the owner, read as text.
     this.browsers = new SessionBrowsers(cfg, { sessions: () => this.liveSessions(), browsing: (id, browsing) => this.sessions.get(id)?.set({ browsing }), send: (m) => this.send(m), link: () => this.link });
-    this.resources = new ResourceWatch(reader, {
-      running: () => [...this.sessions.values()].flatMap((s) => s.place ?? []),
-      send: (reading) => this.send({ t: 'resources', reading }),
-    }, cfg.memoryLimit);
+    this.presence = new PresenceWatch(cfg.dataDir, (m) => this.send(m));
+    this.resources = new ResourceWatch(reader, { running: () => [...this.sessions.values()].flatMap((s) => s.place ?? []),
+      send: (reading) => this.send({ t: 'resources', reading }), beside: this.presence }, cfg.memoryLimit);
   }
 
   private get stateFile() { return path.join(this.cfg.dataDir, 'state.json'); }
@@ -246,6 +246,7 @@ export class Daemon implements RpcTarget {
   private onWelcome(): void {
     this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info), starting: this.worktrees.spawnIds() });
     this.outbox.flush();
+    this.presence.say();
   }
 
   private send(m: NodeToHub): void { this.outbox.send(m); }

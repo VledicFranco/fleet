@@ -61,6 +61,47 @@ test('one question answers for every session; with none running nothing is asked
   assert.equal(sent[1].node.memMb, 9000);
 });
 
+test('E-11 AC-4: who goes by the readings too has them from the one question, and it is asked, with names, also with no session while they want it', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const asked: string[] = [], heard: Array<[number | null, number]> = [];
+  const f = fake(two), { h, sent, sessions } = host();
+  const reader: ResourceReader = { ...f.reader, processes: (named) => { asked.push(named ? 'names' : 'plain'); return f.reader.processes(); }, rest: () => { asked.push('rest'); } };
+  let wants = false;
+  h.beside = { begin: () => wants, read: (table, machine) => { heard.push([table && table.size, machine.memBytes / MB]); } };
+  const w = new ResourceWatch(reader, h);
+  const read = async () => { asked.length = 0; heard.length = 0; assert.ok(await w.read()); return [asked, heard]; };
+  assert.deepEqual(await read(), [['plain'], [[3, 9000]]]);
+  wants = true;
+  assert.deepEqual(await read(), [['names'], [[3, 9000]]], 'one question for both');
+  sessions.length = 0;
+  assert.deepEqual(await read(), [['names'], [[3, 9000]]]);
+  wants = false;
+  assert.deepEqual(await read(), [['rest'], [[null, 9000]]], 'not asked for: that is not an empty computer');
+  assert.deepEqual(sent, [], 'only the round of its own sends');
+});
+
+test('E-11 AC-4: a fault of who goes by the readings costs neither the reading nor the limit, and a question that failed, came too late or was stopped is no reading for them', async (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  let answer = two, heard = 0;
+  const f = fake(() => answer()), { h } = host();
+  const w = new ResourceWatch(f.reader, h, { mb: 800, problem: null });
+  h.beside = { begin() { throw new Error('its file'); }, read() { throw new Error('its rules'); } };
+  assert.ok(await w.read());
+  assert.match(w.refusal('worker')!, /take 900 MB and may take 800 MB/);
+  assert.deepEqual(errors.mock.calls.map((c) => c.arguments.join(' ')), ['[fleet-node] what goes by the reading failed: Error: its file', '[fleet-node] what goes by the reading failed: Error: its rules']);
+  h.beside = { begin: () => true, read() { heard++; } };
+  answer = async () => { throw new Error('no answer'); };
+  assert.equal(await w.read(), false);
+  let late = (_: Map<number, ProcUse>) => {};
+  answer = () => new Promise((r) => { late = r; });
+  const last = w.read();
+  await until(() => f.asked.processes === 3, 'the question');
+  w.stop();
+  late(await two());
+  assert.equal(await last, false);
+  assert.equal(heard, 0);
+});
+
 test('O-12 AC-2: only a check of Fleet\'s own is ever one that did not end: beside one, a worker that has run for minutes is still a session to stop', async () => {
   const ago = (s: number) => performance.now() - s * 1000;
   const says = async (sessions: ReturnType<ResourceHost['running']>) => {

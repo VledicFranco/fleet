@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { limited, linuxReader, procOf, weightOf } from './linux.ts';
+import { limited, linuxReader, nameOf, procOf, weightOf } from './linux.ts';
 import { cpuTimeMs, psTable, usedBytes } from './macos.ts';
 import { osMachine } from './port.ts';
 import { cpuPct, memoryOf, sessionProcs } from './rules.ts';
@@ -44,6 +44,43 @@ test('Linux: a page that several processes share is split among them; a process 
     await reader.weigh!(own);
     assert.deepEqual(own.map((p) => [p.pid, p.memBytes / MB]), [[10, 60], [11, 201]]);
   } finally { fs.rmSync(box, { recursive: true, force: true }); }
+});
+
+test('E-11 AC-1: Linux: a program\'s name is that of its file, also after an update put another in its place; Windows: the rest of its line, whatever is in it; macOS: the end of its path', () => {
+  assert.equal(nameOf('/opt/a game/game'), 'game');
+  assert.equal(nameOf('/opt/game (deleted)'), 'game');
+  assert.equal(nameOf('/opt/game (deleted).bin'), 'game (deleted).bin');
+  const w = processLines('0 0 0 8192 99\n4 0 0 8192 1 System\n700 4 1000 20971520 1500 my game.exe\n701 700 2000 1048576 15 7 8.exe\n702 700 2000 1048576 15\n.\n');
+  assert.deepEqual([...w.values()].map((p) => p.name), [undefined, 'System', 'my game.exe', '7 8.exe', undefined]);
+  assert.equal('name' in w.get(702)!, false);
+  const { name, ...plain } = w.get(700)!;
+  assert.deepEqual(plain, processLines('4 0 0 8192 1\n700 4 1000 20971520 1500').get(700), 'nothing else of a line changes for it');
+  const m = psTable('    1     0     1  20480   5:02.10 Mon Jan  5 10:00:00 2026     /sbin/launchd\n  512     1   512 307200 101:04.50 Mon Jan  5 11:30:07 2026     /Applications/My Game.app/Contents/MacOS/My Game  \n  513     1   513 1024 0:00.50 Mon Jan  5 11:30:07 2026    \n');
+  assert.deepEqual([...m.values()].map((p) => p.name), ['launchd', 'My Game', undefined]);
+  assert.equal(m.get(512)!.started, Date.parse('2026-01-05T11:30:07'));
+});
+
+test('E-11 AC-2: this computer, for real: this test is in the reading by its program\'s own name where names are asked for, and nobody has one where they are not', { timeout: 60_000 }, async () => {
+  const reader = systemReader();
+  try {
+    assert.equal((await reader.processes(true)).get(process.pid)?.name, path.basename(fs.realpathSync(process.execPath)));
+    const plain = await reader.processes();
+    assert.ok(plain.get(process.pid)!.memBytes > MB);
+    assert.deepEqual([...plain.values()].filter((p) => 'name' in p), []);
+  } finally { reader.rest(); }
+});
+
+test('E-11 AC-1: Windows, for real: a program whose name is in no code page of this computer has it whole', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-named-'));
+  const name = 'spiel \u00e9\u4e2d\u6587 2.exe';
+  fs.copyFileSync(path.join(process.env.SystemRoot!, 'System32', 'PING.EXE'), path.join(dir, name));
+  const child = spawn(path.join(dir, name), ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+  const ended = new Promise((r) => child.once('exit', r));
+  const reader = systemReader();
+  try {
+    await new Promise((resolve, reject) => { child.once('spawn', () => resolve(null)); child.once('error', reject); });
+    assert.equal((await reader.processes(true)).get(child.pid!)?.name, name);
+  } finally { reader.rest(); child.kill('SIGKILL'); await ended; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
 
 test('Linux, for real: a program that holds 200 MB and forks takes that once, not once in each', { skip: process.platform !== 'linux', timeout: 60_000 }, async () => {

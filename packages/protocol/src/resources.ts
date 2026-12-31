@@ -1,6 +1,6 @@
 // What a node's sessions take (O-12): the reading each node sends its hub every few seconds. Numbers and session ids
-// only: which programs run never leaves the computer. A hub from before it ignores the message (it drops what its
-// schema does not know), and a node from before it sends none.
+// only: no program is named here (those the owner listed are told in a message of their own, presence.ts). A hub from before it
+// ignores the message (it drops what its schema does not know), and a node from before it sends none.
 import { z } from 'zod';
 
 /** One running session: its `claude` and everything it started. 1 MB is 1024 x 1024 bytes, everywhere here. */

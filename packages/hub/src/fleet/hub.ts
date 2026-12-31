@@ -358,7 +358,7 @@ export class Hub {
         this.event({ ...m.event, nodeId, data: this.prompts.signed(nodeId, m.event) });
         break;
       case 'digest.ask': this.links.send(nodeId, { t: 'digest', id: m.id, text: this.digestFor(nodeId, m) }); break;
-      default: break; // hello again, or rpc.result (the links settle those)
+      case 'presence': this.bus.emit('presence', nodeId, m); break; // for ../presence/ (E-11). Hello again, or rpc.result: the links settle those
     }
   }
 

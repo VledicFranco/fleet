@@ -1,0 +1,4 @@
+{
+  "programs": ["game.exe", "video-call.exe"],
+  "freeMemoryMb": 3000
+}
