@@ -305,7 +305,9 @@ test('what xterm sends by itself over a terminal (focus gone, the mouse moved) i
     const her = { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
     w.db.setSetting(DRIVE_ALL, 'true');
     const keys = (data: string) => fetch(`http://${base}/api/sessions/s-n1/keys`, { method: 'POST', headers: { 'content-type': 'application/json', ...theirs }, body: JSON.stringify({ data }) });
-    for (const report of ['\u001b[O', '\u001b[<35;12;7M']) assert.equal((await keys(report)).status, 200);
+    // And the answers to what a program prints to ask it, which a page from before H-20 sends as well: what xterm 6.0.0 gave (web/src/session/terminal.test.ts asks it), and a cursor in the first row, which every page sends.
+    const answers = ['\u001b[?1;2c', '\u001b[>0;276;0c', '\u001b[0n', '\u001b[12;40R', '\u001b[?12;40R', '\u001b[4;2$y', '\u001b[?2026;2$y', '\u001bP1$r0m\u001b\\', '\u001bP1$r2 q\u001b\\', '\u001bP0$r\u001b\\', '\u001b]4;1;rgb:cccc/0000/0000\u001b\\', '\u001b[1;2R'];
+    for (const report of ['\u001b[O', '\u001b[<35;12;7M', ...answers]) assert.equal((await keys(report)).status, 200);
     assert.equal((await prompt(base, her, 'Also update the changelog.')).status, 200);
     assert.equal((await keys('and the')).status, 200);
     const r = await prompt(base, her, 'Also update the docs.');

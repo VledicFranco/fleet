@@ -13,8 +13,8 @@ onto every computer (T-1), send Lysica prompts the hub records as the owner's (T
 plugins' tokens included (T-12). Fleet already keeps one login that could write as the owner, WhatsApp's linked-device
 keys (A10), every session can reach the owner's other credentials on its computer (T-29), and a session steered by a
 page can send whatever credential it holds to any host (T-33). The owner accepted eleven
-risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
-T-19 (b), though no test in a real page proves it yet. ADR-028 accepts one more, T-5 (b), a forged answer to a card of
+risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the eleventh, T-19 (b), is
+closed (H-20). ADR-028 accepts one more, T-5 (b), a forged answer to a card of
 Lysica's, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5), and ADR-030 another, T-5 (c), a forged
 grant of a standing rule (H-10), within the rule's limits and with no day named on which that ends. [Open risks](#open-risks)
 lists what nothing stops and no decision accepts: now none. [Before an outside login or
@@ -553,19 +553,24 @@ owner (T-3). ADR-007's known gaps name the prompts no hook may count; whoever bu
 - Gap: O-2
 - Planned: A-2
 
-**(b) Through the page's terminal.** A page that shows a session draws its terminal, and the terminal answers what a
-program prints to ask it (where the cursor is, what terminal it is) through the same handler as the owner's keys
-(`packages/web/src/session/Terminal.tsx#term.onData`). That answer still goes into the session as the owner's input
-(`packages/hub/src/fleet/relay.ts#this.host.type(s,`), but since `5a305c5f` neither the hub nor the node counts it as the
-owner typing, so a worker that prints such a question no longer keeps Lysica out. What counts is a list of the shapes xterm
-sends by itself: run against the pinned xterm (its headless build), every answer it gave was on it; an answer of a new
-shape in a later version would count as a key again. The owner's acceptance stands until H-20, which asks for the test in a
-real page.
+**(b) Through the page's terminal.** A page that shows a session draws its terminal, and xterm answers by itself what a
+program prints to ask it (where the cursor is, what terminal it is), through the same handler as the owner's keys
+(`packages/web/src/session/Terminal.tsx#term.onData`). The page does not send such an answer (H-20), so a worker that prints
+a question neither counts as the owner typing nor hears anything from an open page. Two things still go into the session as
+the owner's input (`packages/hub/src/fleet/relay.ts#this.host.type(s,`) with nobody's hand on the page: the focus report that
+xterm sends at once whenever a program turns those on (`?1004h`, as Claude Code does), and the answer to where the cursor is
+while it stands in the first row, columns 2 to 16, whose bytes are those of F3 with a modifier. Neither counts as typing on
+the hub or on the node, so neither keeps Lysica out. But the node holds a note of Fleet's and a task's brief back for 2 s after
+anything went in (`packages/node/src/session/note.ts#this.keysAt`), so a worker that prints one of the two again
+and again can put off what Fleet would type into that worker's own session, and into no other. The page is no wall: whoever
+holds the owner's cookie sends keys as the owner (a). What is held back and what counts is one list of shapes, held against
+the answers of the xterm the page has; a new version turns that test red until somebody has read what it answers.
+- Mitigation: the page sends no answer of its terminal's (`packages/web/src/session/Terminal.tsx#isTerminalAnswer(data)`, `packages/protocol/src/keys.ts#isTerminalAnswer`).
 - Mitigation: what xterm sends by itself is taken out before anything counts as typed (`packages/protocol/src/keys.ts#REPORTS`), on the hub (`packages/hub/src/fleet/hub.ts#typedKeys(data)`) and on the node (`packages/node/src/session/typing.ts#typedKeys(data)`).
 - Test: `packages/protocol/src/keys.test.ts` — what xterm sends by itself is no key: focus, the mouse, its answers to the program; what somebody typed stays, around them too
 - Test: `packages/hub/src/api/prompt-senders.test.ts` — what xterm sends by itself over a terminal (focus gone, the mouse moved) is no typing: Lysica's prompt is not refused for it; a key of the owner's is
-- Accepted by: [ADR-026 §5](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md) (the owner)
-- Gap: H-20
+- Test: `packages/web/src/session/terminal.test.ts` — H-20 AC-1: no answer that the page's xterm gives to a question leaves the page; a key, a paste, the mouse and focus do
+- Test: `packages/e2e/tests/terminal-asked.spec.ts` — H-20 AC-1, AC-2: a worker prints questions to its terminal while the page shows it: the page answers none, and Lysica can still prompt it; a key of the owner's keeps her out
 
 ### T-20 A card's yes reaches the wrong dialog: the owner allows one call, another runs
 **(a) A dialog Fleet works out.** The node refuses a mismatched answer only when the caller says what was asked. Lysica's
@@ -846,7 +851,7 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-017](../decisions/ADR-017-mission-control-and-plugins.md): a plugin's child is no wall; the scope and the pinned version are the guard; WhatsApp's terms (T-11, T-12, T-13, T-30, T-31).
 - [ADR-020](../decisions/ADR-020-one-door-for-what-happens-outside.md), [ADR-021](../decisions/ADR-021-a-domain-is-the-owners-configuration.md), [ADR-022](../decisions/ADR-022-lysica-starts-with-a-digest-of-fleets-records.md): events reach Lysica with no gate between, so no outside webhook is connected until A-2 is enforced; a domain is a label; her digest quotes only words written before outside text (T-3, T-7, T-9, T-10, T-25, T-26).
 - [ADR-025](../decisions/ADR-025-removing-a-session-removes-its-worktree-only-when-nothing-would-be-lost.md): what no look of Fleet's can see while git removes a worktree (T-34).
-- [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
+- [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships; those whose task has not (T-2, T-4, T-20, T-26, T-27, T-29, T-32, T-33) are T-2 (b), T-4 (b), (c) and (e), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
 - [ADR-028](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md): a forged answer to a card of Lysica's own, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5) (T-5). It is T-5 (b).
 - [ADR-030](../decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md): a forged grant of a standing rule, for ending idle workers alone and within the rule's limits; the owner named no day on which this ends, and O-2's AC-5 closes the gap (T-5). It is T-5 (c).
 
@@ -907,7 +912,6 @@ for N-10, H-11 for N-11, and W-7 for A-22 and O-17.
 - **O-16** Fleet's data and processes are its user's alone and hold no secret in clear: data dirs, session folders and settings files private to its user, by file mode on Linux and macOS and by access list on Windows; the hook secret off the relays' command lines and compared in constant time; `fleet.db`'s event log redacted as the memory is; the hub and the node with their debugger closed to a signal from the start (today the keeper starts them without the flag, `packages/keeper/src/run/child.ts#!disable-sigusr1`); the audit kept apart from the event log's cap. It narrows what another local user reads; it does not take the hub's port from them (O-2 does). Threats: T-4, T-26, T-32.
 - **O-2** Devices and nodes prove themselves with keys. Its AC-4: a node cannot say hello as another node (today the hub takes the id a hello names, `packages/hub/src/fleet/nodes.ts#this.conns.get(msg.nodeId)`). Its AC-5: the free cookie loses the owner's acts, by an ADR that amends ADR-013. Its AC-6: a node checks its hub's key. Threats: T-1, T-2, T-3, T-4, T-5, T-12, T-19, T-21, T-27, T-32. Conditions: TM-1, TM-2, TM-7, TM-12.
 - **W-7** An agent's logins: a copied data volume does not open one; no value or code is in an event, audit, log, memory or screen; no value, code or cookie reaches the session's shell, context or files; while a session holds the grant, it, its browser and its connectors reach no host but the model's and the sites the grant names; and a session of another domain is refused. Threats: T-14, T-25, T-33. Conditions: TM-6, TM-9, TM-11, TM-13.
-- **H-20** The page types only what the owner typed. Most of it is on `main` (T-19 (b)); what is missing is its proof in a real page, with fake-claude printing the question. Threats: T-19.
 - **O-17** The hub takes from a node's link only what is that node's: a report, a removal or an event that names a session or an account another node runs is refused and logged (today each is taken from any node, but for the events that T-2 (b) names, which are dropped and not logged, `packages/hub/src/fleet/hub.ts#this.setSession(m.session)`). Threats: T-2. Condition: TM-7.
 - **H-11** A money card, and a rule on money, on speaking for the owner, on an act that cannot be undone or on an outside login, takes proof from the owner's device. Until it is built, such a rule is refused (`packages/protocol/src/rules.ts#PROTECTED_KINDS`). U-6, which pays under such rules, waits for it. Threats: T-5. Condition: TM-1.
 - **A-15** A session of one domain that asks for a folder, an account, a tool or a vault secret of another is refused, and the refusal logged. Threats: T-25. Condition: TM-6.

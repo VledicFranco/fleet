@@ -11,7 +11,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import type { TermSnapshot } from '@fleet/protocol';
 import { wsManager, type TermHandler } from '../data/index.ts';
-import { chunkInput, typedKeys } from '@fleet/protocol/browser';
+import { chunkInput, isTerminalAnswer, typedKeys } from '@fleet/protocol/browser';
 import { useFleet } from '../kit/index.ts';
 import { followEnd, lastLine } from './follow.ts';
 import { loginLink } from './link.ts';
@@ -146,6 +146,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
     };
     wsManager.attach(sessionId, handler);
     const input = term.onData((data) => {
+      if (isTerminalAnswer(data)) return; // a program asked, nobody typed: it goes unanswered, as while no page shows the terminal
       const typed = typedKeys(data) !== ''; // what xterm sends by itself is no key, and nothing misses it
       for (const piece of chunkInput(data)) if (typed) wsManager.type(sessionId, piece); else wsManager.send({ t: 'input', sessionId, data: piece });
     });

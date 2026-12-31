@@ -233,7 +233,7 @@ test('O-1 AC-2: every threat states a mitigation whose code or test exists, or a
   has(ac2Faults(merged, real), /^T-4 \(c\) says no decision accepts a risk, yet holds evidence that covers another/, /«## Open risks» lists T-4 \(c\), which is no case without evidence/);
   // What ADR-026 still accepts, each case by the number it has there, which never moves: a task that closes one takes its line out here, and the
   // ADR then says «n. Closed by X (date): …» in its place. The lines of this document that cite the ADR, and the ADR, are both held to it.
-  const accepted = { 1: 'T-2 (b)', 2: 'T-4 (b)', 3: 'T-4 (c)', 4: 'T-4 (e)', 5: 'T-19 (b)', 6: 'T-20 (b)', 7: 'T-26 (b)', 8: 'T-27 (b)', 9: 'T-29 (b)', 10: 'T-32 (b)', 11: 'T-33 (b)' };
+  const accepted = { 1: 'T-2 (b)', 2: 'T-4 (b)', 3: 'T-4 (c)', 4: 'T-4 (e)', 6: 'T-20 (b)', 7: 'T-26 (b)', 8: 'T-27 (b)', 9: 'T-29 (b)', 10: 'T-32 (b)', 11: 'T-33 (b)' };
   const numbered = Object.entries(accepted).map(([n, id]) => `${id} §${n}`);
   assert.deepEqual(threats(doc).flatMap(threatCases).flatMap((c) => c.lines.flatMap((l) => (/^- Accepted by: \[ADR-026/.test(l) ? [`${c.id} ${/§\d+/.exec(l)?.[0]}`] : []))), numbered);
   const given = real.read(`docs/decisions/${real.list('docs/decisions').find((x) => x.startsWith('ADR-026-'))}`);

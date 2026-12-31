@@ -67,3 +67,16 @@ test('a turn step by step: words between its calls, calls told before the words 
     assert.equal(hooksFor('steps', 'Stop').length, 6);
   } finally { await s.kill(); }
 });
+
+test('H-20: a turn prints bytes to its terminal as they are, between its words', async () => {
+  const { s } = session('prints', { ask: ['say Before.', 'print \x1b]4;1;?\x07', 'say Asked.'] });
+  try {
+    await s.waitFor(MAIN);
+    await s.type('ask');
+    await s.type('\r');
+    assert.equal((await waitHook('prints', 'Stop'))[0].body.last_assistant_message, 'Asked.');
+    // Of the questions a program can print, a colour's is one that a Windows console hands on and does not answer itself.
+    await s.waitFor(/⏺ Asked\./);
+    assert.match(s.raw(), /⏺ Before\.[\s\S]*\x1b\]4;1;\?(?:\x07|\x1b\\)[\s\S]*⏺ Asked\./);
+  } finally { await s.kill(); }
+});

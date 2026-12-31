@@ -71,7 +71,7 @@ when the two disagree, this package wins.
     in `src/asks.ts`, `askedTool` (a question's tool as such an answer names it, by a closed list of Claude Code's own) and `NETWORK` (what stands for a tool where the sandbox asks about a website).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`, `typedKeys` (what of a terminal's input somebody typed: what xterm sends by itself, focus,
-  the mouse and its answers to the program, taken out), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
+  the mouse and its answers to the program, taken out), `isTerminalAnswer` (whether it is such an answer, which the page does not send: H-20), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
   vault or profile name (`VAULT_NAME`, `profileKey`), the form of a session's own branch (`WORKTREE_BRANCH`: the node makes it,
   removes a worktree only on one, and her status shows no other), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
   anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`), how it quotes anyone's words (`quotedInNote`), and the first and last words of the ones that outside events wait (`EVENTS_NOTE`), that workers stand still (`IDLE_NOTE`) and that tasks ended (`TASKS_NOTE`); which ends the owner has yet to see (`endUnseen`, by `LAST_SEEN`: `src/told.ts`, with `EndedWork`, her words on them); what a session waits for (`promptRefusal`, `sameQuestion`, `askedTool`); and how a prompt it

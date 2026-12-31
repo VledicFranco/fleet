@@ -34,6 +34,7 @@ export async function tell(text, turn_id) {
  * `cross <words>`: the answer, whose words are told after the end of the turn, as they can be.
  * `helper <words>`: once this turn is over, a helper in the background hands back these words, and a turn begins with them by itself.
  * `wait <file>`: until that file is in the working folder.
+ * `print <bytes>`: written to its terminal as they are, as what a command of a worker's prints can be: a question to the terminal among them.
  * It takes no time to think: what it says of a call comes sooner than any model's.
  * Its last words are the `answer`; null: it was interrupted, which no hook tells. `late`: what is told after Stop.
  */
@@ -67,6 +68,7 @@ export async function work(steps, turn_id) {
     else if (verb === 'early') { for (const c of made) await fireHook('PostToolUse', c); await over(made); }
     else if (verb === 'cross') { draw(what); answer = what; late = () => tell(what, turn_id); }
     else if (verb === 'helper') S.queue.push(`<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  ${what}\n</agent-message>`);
+    else if (verb === 'print') process.stdout.write(what);
     else if (verb === 'wait') while (!stopped && !fs.existsSync(path.join(cwd, what))) await sleep(20);
   }
   S.interrupt = null;
