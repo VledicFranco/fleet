@@ -366,23 +366,27 @@ test('a second tab of the same session says that an image is not there while the
   }
 });
 
-test('an image sent alone while Claude works on another one is said to wait, until Claude read it', async ({ page }) => {
-  // Each of its turns takes a while, as a real one does.
-  await fleet.startNode('works', { FAKE_CLAUDE_DELAY_MS: '20000' });
+test('three images sent alone in a row while Claude works: that the last one waits is said until Claude has read that one, not one before it', async ({ page }) => {
+  // The turn of an image takes long enough to look at the page meanwhile.
+  await fleet.startNode('works', { FAKE_CLAUDE_DELAY_MS: '8000' });
   await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'works' && n.online), 20_000, 'the computer that works');
   await fleet.loggedInAccount('works', 'third');
   const s = await fleet.readyWorker('works', 'alone'), sent = page.getByTestId('composer-sent');
   await open(page, s);
-  for (const one of [CORAL, VIOLET]) {
+  await page.getByTestId('composer').fill('sleep 15000');
+  await page.getByTestId('composer-send').click();
+  await expect.poll(async () => (await fleet.session('alone')).lastPrompt).toBe('sleep 15000');
+  for (const one of [CORAL, VIOLET, GREEN]) {
     await page.getByTestId('picture-field').setInputFiles([file('a.png', one)]);
     await ready(page, 1);
     await page.getByTestId('composer-send').click();
     await expect(page.getByTestId('pictures')).toHaveCount(0);
   }
   await expect(sent).toHaveText('Sent. Claude is working and reads it when it is done.');
-  await page.waitForTimeout(2000);
-  const { lastPrompt } = await fleet.session('alone');
-  await expect(sent, `it read ${lastPrompt} so far`).toBeVisible();
-  await expect.poll(async () => (await fleet.session('alone')).lastPrompt, { timeout: 40_000 }).toContain('[Image #2]');
+  for (const n of [1, 2]) {
+    await expect.poll(async () => (await fleet.session('alone')).lastPrompt, { timeout: 40_000 }).toContain(`[Image #${n}]`);
+    await expect(sent, `it read image ${n} so far`).toBeVisible();
+  }
+  await expect.poll(async () => (await fleet.session('alone')).lastPrompt, { timeout: 40_000 }).toContain('[Image #3]');
   await expect(sent).toHaveCount(0);
 });

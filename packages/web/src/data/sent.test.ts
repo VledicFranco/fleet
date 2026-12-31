@@ -2,7 +2,7 @@
 // answer was lost: session/lost.test.ts and lysica/lost.test.ts. And in which order words that come back stand in their box.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reads } from './sent.ts';
+import { reads } from './reads.ts';
 import { draftOf } from './store.ts';
 
 test('words that come back stand before what is written, in the order they were sent; what the owner made of them stays whole', () => {

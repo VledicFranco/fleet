@@ -6,22 +6,22 @@
 // a question is answer.ts's.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
-import { MARK_KEPT_MS, MARK_LATE_MS, picturesText, promptWords, withoutPictures } from '@fleet/protocol/browser';
+import { MARK_KEPT_MS, MARK_LATE_MS, picturesText } from '@fleet/protocol/browser';
 import { api, ApiError, errorText, unanswered } from './api.ts';
 import { sessionName } from './name.ts';
 import { trayOf, type Attached } from './pictures.ts';
 import { isThere, sleep, TICK_MS } from './reach.ts';
+import { counted, readsIt, type Counted } from './reads.ts';
 import { draftOf, ui } from './store.ts';
-import { sumOf } from './sum.ts';
 import { wsManager } from './ws.ts';
 
 /**
  * `resent`: its answer came only as it was sent again, so the event that shows it may have come before that, or while the page had no hub.
- * One of these that was `queued` then, and by now waits no more, is `accepted`. `after`, `had`: Sending's.
+ * One of these that was `queued` then, and by now waits no more, is `accepted`.
  */
-export type Sent = RpcResults['session.submit'] & { resent?: true } & Pick<Sending, 'after' | 'had'>;
+export type Sent = RpcResults['session.submit'] & { resent?: true } & Counted;
 /** One message on its way. */
-export interface Sending {
+export interface Sending extends Counted {
   mark: string; box: string; session: string; text: string; at: number;
   /** Those that go with it, on its session's computer by now (pictures.ts); its words can be none then. */
   pictures?: Attached[];
@@ -29,10 +29,6 @@ export interface Sending {
   own?: boolean;
   /** It was given to a hub from before marks, which types it each time: it is never sent again. */
   older?: true;
-  /** The newest event this page had as it was sent, of any session: only one after that can show it. */
-  after?: number;
-  /** Of images alone: which prompt its session had last as they were sent (sum.ts). */
-  had?: string;
 }
 
 /** Nobody can tell whether it arrived, and it is not sent again by itself. `back`: its words are in the box again. */
@@ -62,21 +58,6 @@ export const NOT_TAKEN = 'It was typed in, but nothing says Claude took it: look
 /** Of words that are back in the box. */
 export const NOBODY_KNOWS = 'Nobody can tell whether this arrived: it is back in the box. Look at the terminal before you send it again.';
 
-const lines = (text: string): string => `\n${text.split('\n').map(promptWords).filter(Boolean).join('\n')}\n`;
-/** Whether a session took these words, by the last prompt it had: they are whole lines of it, for those that waited for its turn go in as one, one per line. */
-export const reads = (prompt: string, text: string): boolean => lines(prompt).includes(lines(text));
-
-/**
- * The same of a message, whose words can be none. Pictures alone look like any others, those of the prompt before them too: they are read once
- * their session took a prompt since they were sent that has as many. That is its last one (`prompt`), where that is another one than it `had` then; or, where the two look the same or
- * others came since, the one of an event `after` that. By events alone it would not be known: a page that connects again gets the newest of them, of all sessions, and maybe not that one.
- */
-export function readsIt(prompt: string, x: Pick<Sending, 'session' | 'text' | 'after' | 'had'> & { pictures?: readonly unknown[] }): boolean {
-  if (x.text.trim()) return reads(prompt, x.text);
-  const asMany = (p: string) => withoutPictures(p).pictures >= (x.pictures?.length ?? 1);
-  if (x.had !== undefined && asMany(prompt) && sumOf(prompt) !== x.had) return true;
-  return wsManager.getState().events.some((e) => e.kind === 'hook.UserPromptSubmit' && e.sessionId === x.session && e.id > (x.after ?? 0) && typeof e.data.prompt === 'string' && asMany(e.data.prompt));
-}
 /** A message in a few words: what was written, or how many images it was. */
 export const saidOf = (x: { text: string; pictures?: readonly unknown[] }): string => [x.pictures?.length ? picturesText(x.pictures.length) : '', x.text.trim() && `«${x.text}»`].filter(Boolean).join(' and ');
 
@@ -172,7 +153,7 @@ async function deliver(x: Sending, before: boolean): Promise<Sent> {
     if (x.older || age >= MARK_KEPT_MS) throw notKnown(x); // no hub can tell by its mark
     try {
       const r = await ask(x, { mark: x.mark, ...own, age }, within, before);
-      if ((r as { mark?: string } | null)?.mark === x.mark) return { ...(before ? late(x, r) : r), after: x.after, had: x.had };
+      if ((r as { mark?: string } | null)?.mark === x.mark) return { ...(before ? late(x, r) : r), after: x.after, had: x.had, ahead: x.ahead };
       if (age >= MARK_LATE_MS) throw notKnown(x); // some other page's, in the hub's place
     } catch (e) {
       if (e instanceof NotKnown) throw e;
@@ -194,10 +175,15 @@ async function deliver(x: Sending, before: boolean): Promise<Sent> {
 export async function sendPrompt(box: string, session: string, text: string, own = true, pictures: Attached[] = []): Promise<Sent> {
   if (!wsManager.getState().connected) throw new Error('Fleet is out of reach: nothing was sent.');
   if (new TextEncoder().encode(JSON.stringify(text)).length > MOST_BYTES) throw new Error('This is too long for one message: a megabyte at most.');
-  const x: Sending = { mark: newMark(), box, session, text, ...(pictures.length ? { pictures } : {}), at: Date.now(), own, after: wsManager.getState().events.at(-1)?.id ?? 0, ...(text.trim() ? {} : { had: sumOf(sessionOf(session)?.lastPrompt ?? '') }) };
+  const s = sessionOf(session), free = s?.state === 'idle' && ![...mine.values()].some((m) => m.session === session), { out, ...known } = counted(session, pictures.length, s?.lastPrompt ?? '', free);
+  const x: Sending = { mark: newMark(), box, session, text, ...(pictures.length ? { pictures } : {}), at: Date.now(), own, ...known };
   if (!isCode(sessionOf(session))) keep([...kept(), x]);
   hold(x, false);
-  try { return await deliver(x, false); } catch (e) { giveBack(x, e); throw e; } finally { letGo(x); }
+  try {
+    const r = await deliver(x, false);
+    if (!r.accepted && !r.queued) out();
+    return r;
+  } catch (e) { out(); giveBack(x, e); throw e; } finally { letGo(x); }
 }
 /** What is written to a session that is being logged in may be the login's code, which is written nowhere (P-3), nor shown again. */
 const isCode = (s: SessionInfo | undefined): boolean => s?.role === 'login' || s?.state === 'gate';

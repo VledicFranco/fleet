@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { PICTURES_OLD_NODE } from '@fleet/protocol/browser';
-import { isStuck, NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Sent, type Tray } from '../data/index.ts';
+import { isStuck, NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Counted, type Sent, type Tray } from '../data/index.ts';
 import { Icon, Kbd, StillBox, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
@@ -18,7 +18,7 @@ const SLOW_MS = 600;
 const TAKES_MS = 1500;
 
 /** A message that was sent and typed, and how it stood as it was sent (data sent.ts). */
-interface Told extends Pick<Sent, 'after' | 'had'> { session: string; text: string; pictures: readonly Attached[] }
+interface Told extends Counted { session: string; text: string; pictures: readonly Attached[] }
 
 /** Why the message waits for its pictures, and what helps; null: it does not. `takes`: more can be added; else (the session ended) those that are stuck can only be taken out. */
 function whyHeld({ pictures }: Tray, takes: boolean): string | null {
@@ -40,7 +40,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
   const undelivered = useSyncExternalStore(wsManager.subscribe, () => wsManager.getState().events.findLast((e) => e.sessionId === s.id && e.kind === 'session.submit.undelivered')?.id ?? 0);
   const taken = (text: string, r: Sent, session: string, pictures: readonly Attached[]) => {
     if (r.accepted || s.role === 'login' || s.gate === 'login') return; // a login's code is no prompt: nothing ever says it was read
-    const it: Told = { session, text, pictures, after: r.after, had: r.had };
+    const it: Told = { session, text, pictures, after: r.after, had: r.had, ahead: r.ahead };
     if (r.queued) waiting.current = it;
     setSent({ ...it, queued: r.queued === true });
   };
