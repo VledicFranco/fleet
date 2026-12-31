@@ -52,14 +52,23 @@ let place: HTMLElement | null = null;
 const WRITES = '[data-writes]';
 /** What stands in such a place and is there for a field elsewhere, by its selector (the terminal's keys, over the prompt box): who was writing in that one goes on there. */
 const KEYS_OF = '[data-keys-of]';
-const nowhere = (): void => { last = place = null; };
+/**
+ * Whether more is to be written in that place: its field was written in, or something beside it was pressed. Not so once a form was sent or a button of it pressed, for that may close it: then its owner is done with it.
+ */
+let goesOn = false;
+const nowhere = (): void => { last = place = null; goesOn = false; };
+/** Whether that field is no more, or takes no words ever again, as an ended session's: it is off, and its place says no more that it is written in. */
+const isGone = (field: HTMLElement): boolean => !field.isConnected || field.hidden || ((field as HTMLInputElement).disabled && !field.closest(WRITES));
+/** Whether the field went in the middle of what was written in it: for a moment yet the rest of that is no shortcut, a «/» or a space in it neither. */
+export const wordsLost = (): boolean => last !== null && goesOn && isGone(last) && Date.now() - at < GONE_MS;
 /** Whether what was pressed leads the words somewhere, and from now on they go there. */
 function leads(pressed: EventTarget | null): boolean {
   const to = pressed as HTMLElement | null, keys = to?.closest?.<HTMLElement>(KEYS_OF), all = to?.closest?.<HTMLElement>(WRITES);
-  if (keys && last?.matches(keys.dataset.keysOf!)) { place = keys; return true; }
+  if (keys && last?.matches(keys.dataset.keysOf!)) { place = keys; goesOn = true; return true; }
   if (!all) return false;
   if (!last || !all.contains(last)) { const fields = [...all.querySelectorAll<HTMLElement>('input, textarea')].filter(takesLetters); last = fields.length === 1 ? fields[0] : null; }
   place = all;
+  goesOn = !all.matches('form');
   return true;
 }
 /** The place that was pressed last, until another was, and what had the focus as it was, until the focus went anywhere. */
@@ -79,20 +88,21 @@ let brought: HTMLElement | null = null;
 
 /**
  * The field the owner is still writing in, for all they know, though the focus is not there: they pressed the button beside it, which may be
- * off or gone by now, or the field itself went off while it works. What they write next is meant for it, and no shortcut. The line to Lysica
- * goes while she asks something or is out of reach: then it is the one that came in its place, or `null`, and nothing takes the words: as in a
- * form of several fields that nobody wrote in yet. A switch takes none, nor leads them on.
+ * off or gone by now, or the field itself went off while it works. What they write next is meant for it, and no shortcut. `null`: nothing takes
+ * the words. That is so in a form of several fields that nobody wrote in yet; and for a moment where the field itself went in the middle of a sentence: a session
+ * ended, Lysica asks something and her line or the tab beside it gives way (then it is the line that came in its place, if one did). A switch takes none, nor leads them on.
  */
 export const leftIn = (): HTMLElement | null | undefined => {
   const on = document.activeElement;
   if (!place || (on !== null && on !== document.body && (!isBeside(on) || (typing(on) && !takesLetters(on))))) return undefined;
   if (!last) return null;
-  if ((last as HTMLInputElement).disabled && !last.closest(WRITES)) return undefined; // for good, as an ended session's is
-  if (last.isConnected && !last.hidden) return last;
-  return last.matches(HERS) ? herLine() ?? (Date.now() - at < GONE_MS ? null : undefined) : undefined;
+  if (!isGone(last)) return last;
+  return (last.matches(HERS) ? herLine() : null) ?? (wordsLost() ? null : undefined);
 };
+/** Whether that key is part of what is being written, for what `leftIn` gave: a «/» too, which leads to her line from anywhere else. */
+export const isWord = (e: Parameters<typeof writes>[0], left: HTMLElement | null | undefined): boolean => writes(e) || (e.key === '/' && (left ? left !== herLine() : wordsLost()));
 
-/** The line to Lysica goes: she may have thought for long before she asks, and only now is there none for the words. */
+/** A line goes, hers or an ended session's: she may have thought for long before she asks, and only now is there none for the words. */
 export const lineGoes = (): void => { at = Date.now(); };
 
 /** Takes what is being written into that field, at its end: a line nobody was in yet would take it in front of what stands there. `asked`: the owner pressed the key that goes there.
@@ -118,21 +128,22 @@ export const giveBack = (field: HTMLElement | null): boolean => {
 
 /** Follows which field is written in, or pressed beside. A press or a focus outside its place ends it, and so does Esc outside a field, or another page gone to. What it returns ends that. */
 export function followWriting(): () => void {
-  /** Whether it is a field words are written in: a list to choose from is none. */
-  const wrote = (e: Event) => { const t = e.target as HTMLElement, is = takesLetters(t) && t.tagName !== 'SELECT'; if (is) { last = t; place = t.closest<HTMLElement>(WRITES) ?? t.parentElement; at = Date.now(); } return is; };
+  /** Whether it is a field words are written in: a list to choose from is none, nor is one that is off, where Safari leaves the focus for a moment. */
+  const wrote = (e: Event) => { const t = e.target as HTMLInputElement, is = takesLetters(t) && t.tagName !== 'SELECT' && !t.disabled; if (is) { const all = t.closest<HTMLElement>(WRITES); last = t; place = all ?? t.parentElement; goesOn = all !== null; at = Date.now(); } return is; };
   const went = (e: Event) => { stayed = null; if (!wrote(e) && !isBeside(e.target as Element)) nowhere(); };
   const beside = (e: Event) => { leads(e.target); };
   const pressed = (e: Event) => {
     brought = null; at = Date.now();
-    if (!leads(e.target) && !place?.contains(e.target as Node)) nowhere();
+    if (!leads(e.target) && (!place?.contains(e.target as Node) || (last && isGone(last)))) nowhere(); // who presses where a session's box is off for good has seen that
     pressedIn = place; stayed = document.activeElement;
   };
+  const sent = (e: Event) => { if (last && (e.target as HTMLElement).contains(last)) goesOn = false; };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !composes(e) && e.target === brought)) brought = null;
     if (e.key === 'Escape' && !takesLetters(e.target)) nowhere();
     if (writes(e) && !wrote(e)) { if (leftIn() === undefined) nowhere(); else at = Date.now(); } // a letter that comes too late is a shortcut, and so is every one after it
   };
-  const on: [string, (e: never) => void][] = [['hashchange', nowhere], ['focusin', went], ['pointerdown', pressed], ['click', beside], ['keydown', key]]; // (a click without a press is the keyboard's)
+  const on: [string, (e: never) => void][] = [['hashchange', nowhere], ['focusin', went], ['pointerdown', pressed], ['click', beside], ['submit', sent], ['keydown', key]]; // (a click without a press is the keyboard's)
   for (const [what, fn] of on) window.addEventListener(what, fn as EventListener, true);
   return () => { for (const [what, fn] of on) window.removeEventListener(what, fn as EventListener, true); };
 }

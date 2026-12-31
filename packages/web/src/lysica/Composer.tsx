@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, typing, WhyBack, writeOn, writes } from '../kit/index.ts';
+import { composes, giveBack, herLine, Icon, inSight, lineGoes, lineIsThere, leftIn, takesLetters, typing, WhyBack, wordsLost, writeOn, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { useStays } from './stays.ts';
@@ -105,8 +105,8 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
   useEffect(() => {
     if (!canVoice) return;
     const open = () => recorder.recording || recorder.opening;
-    /** Written in a field, pressed on a button or in a dialog, a space is theirs: it opens no microphone, nor ends what is said. */
-    const theirs = (at: EventTarget | null) => typing(at) || !!ui.get().dialog || !!(at as HTMLElement | null)?.matches(PRESSED);
+    /** Written in a field (or for one that just went), pressed on a button or in a dialog, a space is theirs: it opens no microphone, nor ends what is said. */
+    const theirs = (at: EventTarget | null) => typing(at) || wordsLost() || !!ui.get().dialog || !!(at as HTMLElement | null)?.matches(PRESSED);
     /** Let go of where this page did not hear it, in another window or tab: the microphone shuts, and nobody sent what it heard. */
     const lost = () => { if (space.current === 'held' && open()) void recorder.stop().then((b) => finishVoice(b, 'space')); space.current = null; };
     const hidden = () => { if (document.hidden) lost(); };
@@ -147,7 +147,9 @@ export function Composer({ away = false, why = null, compact = false, onSend, on
     try {
       const p = await lysicaApi.upload(f, f.name), field = box.current, writes = within() && !!field?.value, { selectionStart = 0, selectionEnd = 0 } = field ?? {};
       flushSync(() => setText((t) => `${t ? `${t}\n` : ''}${p.markdown}\n`));
-      field?.focus();
+      // Who went on to write elsewhere meanwhile, or to a dialog, goes on there.
+      const on = document.activeElement, to = leftIn();
+      if (within() || !(takesLetters(on) || ui.get().dialog || (to !== undefined && to !== field))) field?.focus();
       if (writes) field?.setSelectionRange(selectionStart, selectionEnd); // it comes under the words, and they go on where they were
     } catch (e) { onError('The picture was not added', errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
   };

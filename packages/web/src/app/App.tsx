@@ -4,7 +4,7 @@
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, takeUp, wsManager, ui, useCommander, useUi } from '../data/index.ts';
-import { closePanel, ConfirmDialog, awaitLine, followWriting, herLine, herLineOpen, herLineUnder, Kbd, leftIn, loadedThere, Logo, Modal, navigate, parseRoute, Safe, takesLetters, Toasts, typing, writeOn, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, ConfirmDialog, awaitLine, followWriting, herLine, herLineOpen, herLineUnder, isWord, Kbd, leftIn, loadedThere, Logo, Modal, navigate, parseRoute, Safe, takesLetters, Toasts, typing, writeOn, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
@@ -221,7 +221,7 @@ function Shell() {
       // What is written goes on in the field the focus fell off, and on her page into the line to her, wherever the focus was. Neither is ever a shortcut, also
       // where nothing takes it just now. Only as the focus is there does the letter go in, so a key still held down from before writes nothing.
       // «/» leads to her line, and in any other field it is written.
-      const left = leftIn(), word = writes(e) || (e.key === '/' && !!left && left !== herLine());
+      const left = leftIn(), word = isWord(e, left);
       // Over a dialog no key is a shortcut, and only its own fields take a word.
       if (ui.get().dialog && !(word && left?.closest('[role="dialog"]'))) return;
       if (word && (left !== undefined || parseRoute(location.hash).name === 'lysica')) { const line = left === undefined ? herLine() : left; if (line && !e.repeat) writeOn(line); return; }

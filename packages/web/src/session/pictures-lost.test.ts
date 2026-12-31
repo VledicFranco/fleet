@@ -45,6 +45,7 @@ test('a page opened anew while images were on their way says which are not there
   assert.deepEqual([has('l2'), next.props('composer-send').disabled], [[1, 'lost', 'lost', 4], true], 'another image, as long as they are');
   await pick(next, png(3));
   assert.deepEqual([has('l2'), states(next)[1]], [[1, 'lost', 3, 4], LOST('Image 2')]);
+  assert.deepEqual(trayOf('l2').get().pictures.map((x) => !!x.back), [false, false, true, false], 'by this its row brings it into sight, as one that is new');
   assert.equal(next.text('composer-holds'), 'Add that image again, or remove it.');
   await tries(next);
   assert.equal(at.asked.length, 0);

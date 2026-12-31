@@ -19,11 +19,12 @@ test.afterAll(async () => { await fleet?.stop(); await gem?.close(); });
 /** Its letters are keys of the page: A adds an account, N opens «New session», E and C a page each, a dot moves the canvas. */
 const WORDS = 'an apple, no: ence. 0 + y';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-/** The middle of it, also where it is off, once its page has come to rest. */
+/** The middle of it, also where it is off, once its page has come to rest and takes a press there: one that just came takes none for a moment, and what is pressed is the panel behind it. */
 const press = async (page: Page, on: Locator) => {
   await on.scrollIntoViewIfNeeded();
   let was = '';
-  await expect.poll(async () => { const now = JSON.stringify(await on.boundingBox()), rests = now === was; was = now; return rests; }, { intervals: [150] }).toBe(true);
+  const lies = () => on.evaluate((e) => { const b = e.getBoundingClientRect(), top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!top && !!e.parentElement?.contains(top); });
+  await expect.poll(async () => { const now = JSON.stringify(await on.boundingBox()), rests = now === was; was = now; return rests && await lies(); }, { intervals: [150] }).toBe(true);
   const at = (await on.boundingBox())!;
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 };
@@ -82,6 +83,7 @@ test('in a form beside the map a press on a button that is off, a heading or a l
   for (const [at, form] of [['_browser', 'browser-form'], ['whatsapp', 'plugin-form']] as const) {
     await page.goto(`${fleet.url}/#/plugins/new/${at}`);
     const purpose = page.getByTestId('pf-purpose'), title = page.getByTestId('pf-title'), here = `#/plugins/new/${at}`;
+    await expect(page.getByTestId(form)).toBeVisible(); // the other form has a button of the same name
     for (const on of [page.getByTestId('pf-submit'), page.getByTestId(form).locator('h2')]) {
       await press(page, on);
       await page.keyboard.type(WORDS);
@@ -110,6 +112,27 @@ test('in a dialog a letter is no shortcut, and after the button beside a field i
   await page.keyboard.type(WORDS);
   await expect(page.getByTestId('vault-secret-dialog')).toBeVisible();
   expect([await name.inputValue(), await value.inputValue(), await page.locator('.modal').count()]).toEqual(['KEY', '', 1]);
+});
+
+test('a session that ends in the middle of a sentence: the rest of it goes nowhere and opens nothing, with words in the box, with an image alone, and right after a message, as the box goes too', async ({ page }) => {
+  await login(page, fleet);
+  const box = page.getByTestId('composer');
+  for (const [name, write] of Object.entries({
+    words: async () => { await page.keyboard.type('look at '); },
+    image: async () => { await page.getByTestId('picture-field').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: PNG }]); await expect(page.locator('[data-testid="picture"][data-state="here"]')).toHaveCount(1); await box.click(); },
+    sent: async () => { await page.keyboard.type('hello'); await page.keyboard.press('Control+Enter'); await expect(box).toHaveValue(''); },
+  })) {
+    const s = await fleet.readyWorker('alpha', `ends-${name}`), at = `${fleet.url}/#/session/${s.id}`;
+    await page.goto(at);
+    await box.click();
+    await write();
+    await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+    if (name === 'sent') await expect(box).toHaveCount(0); else await expect(box).toBeDisabled();
+    await page.keyboard.type('nd a few more / or not');
+    await page.waitForTimeout(300);
+    expect([await page.locator('.modal').count(), page.url()], name).toEqual([0, at]);
+    if (name === 'words') await expect(box).toHaveValue('look at ');
+  }
 });
 
 test('at a session\'s terminal, after a press on a key of its bar, the owner types on where they typed: in the terminal; and one that ended has no field, so a letter there is a shortcut', async ({ page }) => {

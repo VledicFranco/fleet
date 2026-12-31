@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { happens, put } from '../page.testkit.ts';
-import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, keepsKeys, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
+import { happens, newPage, put, wait } from '../page.testkit.ts';
+import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, isWord, keepsKeys, leftIn, lineGoes, lineIsThere, onlyBrought, wordsLost, writeOn, writes } from './keys.ts';
 
 test('a letter, a sign, an accent that waits for its letter and what Option gives on a Mac write; Space, «/», the browser\'s own and what only moves do not', () => {
   const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => writes({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...held });
@@ -188,16 +188,67 @@ test('in a form of several fields a press on anything leads the words to the one
 
 test('a field that is off while it works keeps the words from being shortcuts; one that is off for good, whose place says no more that it is written in, does not', async () => {
   const body = new El('BODY'), foot = new El('DIV', body, 'data-writes'), box = new El('DIV', foot), words = new El('TEXTAREA', box), send = new El('BUTTON', box);
-  const { press, writesIn, ends } = follows(body);
+  const { page, press, writesIn, ends } = follows(body);
   await writesIn(words);
   words.disabled = true;
   await press(send);
   assert.equal(leftIn(), words);
   foot.mark = '';
-  assert.equal(leftIn(), undefined, 'the session ended in the middle of a word');
+  assert.equal(leftIn(), null, 'the session ended in the middle of a word: the rest of it goes nowhere');
+  page.activeElement = words;
+  await happens('keydown', { target: words, key: 'n' });
+  page.activeElement = body;
+  assert.equal(leftIn(), null, 'also where the focus stays there for some letters yet');
   await press(send);
-  assert.equal(leftIn(), undefined);
+  assert.equal(leftIn(), undefined, 'who presses there has seen that');
   ends();
+});
+
+test('the rest of a sentence is no shortcut where its field went in the middle of it: for 10 s, and as long after each letter; one that was done with leaves the keys to the page at once', async () => {
+  newPage();
+  const letter = (body: El) => happens('keydown', { target: body, key: 'n' }), slash = () => isWord({ key: '/', ctrlKey: false, metaKey: false, altKey: false }, leftIn());
+  /** A page with a field in a marked place, written in; and then without it. */
+  const written = async (name = 'DIV', mark = 'data-writes') => {
+    const body = new El('BODY'), place = new El(name, body, mark), words = new El('TEXTAREA', new El('DIV', place)), send = new El('BUTTON', place), page = follows(body);
+    await page.writesIn(words);
+    return { ...page, body, place, words, send, goes: () => { words.isConnected = false; page.page.activeElement = body; } };
+  };
+  const foot = await written();
+  await foot.press(foot.send);
+  foot.goes();
+  assert.deepEqual([leftIn(), wordsLost()], [null, true], 'an empty box goes with its session, right after a message was sent from it');
+  await wait(9000);
+  await letter(foot.body);
+  await wait(9000);
+  assert.equal(leftIn(), null, '10 s after each letter');
+  assert.equal(slash(), true, 'a «/» in it leads nowhere either');
+  await wait(1500);
+  assert.deepEqual([leftIn(), wordsLost(), slash()], [undefined, false, false]);
+  await letter(foot.body);
+  assert.equal(leftIn(), undefined, 'and so is every one after it');
+  foot.ends();
+  // It is said as it goes, however long ago the last letter was.
+  const long = await written();
+  await wait(60_000);
+  long.goes();
+  lineGoes();
+  assert.equal(leftIn(), null);
+  await happens('keydown', { target: long.body, key: 'Escape' });
+  assert.deepEqual([leftIn(), wordsLost()], [undefined, false], 'given up');
+  long.ends();
+  // A form that goes by itself, and one that goes since it was sent, or by its «Cancel».
+  for (const [done, is] of [[async () => undefined, null], [(f: Awaited<ReturnType<typeof written>>) => happens('submit', { target: f.place }), undefined], [(f: Awaited<ReturnType<typeof written>>) => f.press(f.send), undefined]] as const) {
+    const form = await written('FORM');
+    await done(form);
+    assert.equal(leftIn(), form.words);
+    form.goes();
+    assert.deepEqual([leftIn(), wordsLost()], [is, is === null]);
+    form.ends();
+  }
+  const dialog = await written('DIV', '');
+  dialog.goes();
+  assert.equal(leftIn(), undefined, 'a dialog is closed by who is in it');
+  dialog.ends();
 });
 
 test('every field that words are written in stands in a place that leads them to it, or in a dialog, over which no key is a shortcut', () => {
