@@ -134,6 +134,38 @@ test('while a rollout moves a node, that node is restarting into the release, no
   assert.ok(events.some((e) => e.kind === 'release.rollout.done'));
 });
 
+test('O-19 AC-3: a computer restarts into a release from when it says so until its keeper\'s verdict: a link that is cut while it still builds or waits for its turns is no restart', async (t) => {
+  const { d, emit, node } = desk(), release = 'f'.repeat(40), next = 'a'.repeat(40), says = (kind: string, nodeId = 'n1', of = release) => emit({ kind: `node.update.${kind}`, nodeId, actor: 'system', data: { release: of } });
+  t.after(() => { for (const of of [release, next]) for (const id of ['n1', 'n2']) says('failed', id, of); }); // a rollout left waiting keeps the process
+  node({ id: 'n2', name: 'beta', online: true, keeper: true, release: 'old' } as NodeInfo);
+  const into = () => [d.restartsInto('n1'), d.restartsInto('n2')];
+  says('restarting');
+  assert.deepEqual(into(), [null, null], 'no rollout moves it');
+  d.committed(release, null);
+  await sleep(10);
+  assert.deepEqual([d.updating('n1'), ...into()], [release, null, null], 'asked');
+  says('preparing'); says('draining');
+  says('restarting', 'n1', 'e'.repeat(40));
+  assert.deepEqual(into(), [null, null], 'building, waiting, or on its way to another release');
+  says('restarting');
+  assert.deepEqual(into(), [release, null]);
+  emit({ kind: 'node.connected', nodeId: 'n1', actor: 'system', data: {} });
+  assert.deepEqual(into(), [release, null], 'back, and not yet kept: a rollback restarts it once more');
+  says('done');
+  await sleep(10);
+  assert.deepEqual([d.updating('n2'), ...into()], [release, null, null], 'the next one is asked, and has not said it restarts');
+  says('restarting', 'n2');
+  assert.deepEqual(into(), [null, release]);
+  says('failed', 'n2');
+  await sleep(10);
+  assert.deepEqual(into(), [null, null]);
+  d.committed(next, null);
+  await sleep(10);
+  says('done', 'n1', next);
+  await sleep(10);
+  assert.deepEqual([d.updating('n2'), ...into()], [next, null, null], 'the next release has only asked it: that it restarted into the last one is over');
+});
+
 test('a computer still waiting for its turn has the release to take, as the one moving has; none once the rollout ended', async () => {
   const { d, emit, node } = desk();
   node({ id: 'n2', name: 'beta', online: true, keeper: true, release: 'old' } as NodeInfo);

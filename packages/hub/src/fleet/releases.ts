@@ -56,6 +56,8 @@ export class ReleaseDesk {
   private backBy = 0;
   /** Nodes that said they are restarting into a release (their update), and when; cleared when they link again. */
   private readonly restartingAt = new Map<string, number>();
+  /** The computer that said it restarts into the release this rollout moves it to; null until one did. */
+  private restarted: string | null = null;
 
   constructor(private readonly host: ReleaseHost, readonly release: string | null, readonly branch: string) {
     host.onEvent((e) => {
@@ -85,11 +87,17 @@ export class ReleaseDesk {
     return info;
   }
 
-  /** The rollout is moving this node now: its link closing is the node restarting into the release, not a failure. */
+  /** The release the rollout is moving this node to now: asked for it, building it, waiting for its turns, or restarting into it. */
   updating(nodeId: string): string | null {
     const r = this.rollout;
     return r?.state === 'running' && r.nodes.some((n) => n.nodeId === nodeId && n.state === 'updating') ? r.release : null;
   }
+
+  /**
+   * The release this computer restarts into now: a link of its that closes closes for that, until its keeper's verdict (one that is rolled
+   * back restarts twice). Null while it builds or waits for its turns, an hour and more: a link that closes then was cut.
+   */
+  restartsInto(nodeId: string): string | null { return this.restarted === nodeId ? this.updating(nodeId) : null; }
 
   /** The rollout has this node still to finish: moving now, or waiting for its turn (Lysica's computer goes last). */
   awaitsUpdate(nodeId: string): boolean {
@@ -221,6 +229,7 @@ export class ReleaseDesk {
 
   /** Asks one node to update and waits for its keeper's verdict. */
   private updateNode(n: NodeInfo, release: string): Promise<{ ok: boolean; detail: string }> {
+    this.restarted = null;
     return new Promise((resolve) => {
       let off = () => {};
       const silent = (said: 'asked' | 'draining') => {
@@ -237,6 +246,7 @@ export class ReleaseDesk {
           clearTimeout(timer);
           timer = silent('draining');
         } else if (e.kind === 'node.update.restarting') {
+          this.restarted = n.id;
           clearTimeout(timer);
           timer = setTimeout(() => finish(false, `restarted, but said nothing more within ${NODE_RESTART_MS / 60_000} min`), NODE_RESTART_MS);
         } else if (e.kind === 'node.update.done') finish(true, `now on ${short(release)}`);

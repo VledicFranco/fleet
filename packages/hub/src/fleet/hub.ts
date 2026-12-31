@@ -315,7 +315,7 @@ export class Hub {
     // The supervisor's workers there count as last seen from now, for two days at most if it never comes back (V-4).
     this.budget.offline(nodeId);
     if (n) this.db.saveNode(this.nodes.get(n.id)!);
-    const release = this.releases.updating(nodeId);
+    const release = this.releases.restartsInto(nodeId);
     this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: { name: n?.name, ...(release ? { update: true, reason: `restarting into release ${release.slice(0, 12)}` } : {}) } });
   }
 

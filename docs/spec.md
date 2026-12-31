@@ -1881,7 +1881,8 @@ folder without its marker).
     rolledBackTo?}`.
   - Every one carries `release`.
   - A node restarting into a release is `node.disconnected {name, update: true, reason}`, and the page shows no
-    "went offline" alarm for it. A hub in standby records no node as offline: the node is handed over, not gone.
+    "went offline" alarm for it: from its `node.update.restarting` until its `node.update.done` or `failed`. One that goes away while
+    it still builds the release or waits for its turns did go offline, and is said to. A hub in standby records no node as offline: the node is handed over, not gone.
 - **Running it:** `npm run hub:keeper` and `npm run node:keeper` instead of `npm run hub` and `npm run node`.
   `FLEET_HUB_DATA` and `FLEET_NODE_DATA` are unchanged, so an existing Fleet keeps its data. The first release moves
   it from the checkout to a release.
