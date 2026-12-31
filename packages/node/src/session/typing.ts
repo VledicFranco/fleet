@@ -160,9 +160,9 @@ export class Typing {
    * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees with no words of somebody else's in it, looked at once what was last typed there
    * shows (hers.ts), and no Enter once somebody typed there since her paste (`mixed`, `left`): `reason` says so to whoever sent them.
    * `alone`: Fleet's own words for the worker of a task the owner filed, held to the same (and to nothing else that hers are held to).
-   * `pictures`: the paths of the pictures that go with it (ADR-044), only into a prompt box Fleet sees with no words in it; `text` may be empty then.
+   * `pictures`: gives the paths of the pictures that go with it (ADR-044), only into a prompt box Fleet sees with no words in it; `text` may be empty then. Asked in the very step they are pasted, so a message refused before that took none.
    */
-  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; alone?: boolean; pictures?: readonly string[]; over?: () => boolean; follow?: (typed: Typed) => void } = {}): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; alone?: boolean; pictures?: () => readonly string[]; over?: () => boolean; follow?: (typed: Typed) => void } = {}): Promise<RpcResults['session.submit']> {
     if (only.hers) this.hers.mustBePrompt(text);
     const whose = only.hers ? 'hers' : only.alone ? 'fleet' : null;
     if (only.emptyBox) {
@@ -172,7 +172,7 @@ export class Typing {
       return this.typeIn(p, text, true, whose);
     }
     const { pictures } = only;
-    if (pictures?.length) return this.notes.inTurn(() => this.asking() !== null, () => this.typable(whose, true), (p) => this.typePictures(p, text, pictures));
+    if (pictures) return this.notes.inTurn(() => this.asking() !== null, () => this.typable(whose, true), (p) => this.typePictures(p, text, pictures));
     const type = (p: PtyProcess) => { if (only.over?.()) throw new Error('it was given up while it waited'); return this.typeIn(p, text, false, whose, only.follow); };
     return this.notes.inTurn(() => this.asking() !== null, () => this.typable(whose), type, only.wait === false ? 0 : TURN_MS);
   }
@@ -194,9 +194,10 @@ export class Typing {
    * each picture and nothing else. Refused with nothing typed where the box has words, and with no Enter where it does not come to show them, or a Stop, a key or a question came since: then they
    * are left there, and no other prompt goes in before that box is seen without them (leftover.ts).
    */
-  private async typePictures(p: PtyProcess, text: string, paths: readonly string[]): Promise<RpcResults['session.submit']> {
+  private async typePictures(p: PtyProcess, text: string, take: () => readonly string[]): Promise<RpcResults['session.submit']> {
     const box = this.notes.box();
     if (box !== null && box !== BOX_QUEUED && box !== BOX_UNSURE) throw new Error(box === BOX_HAS_WORDS ? 'It has words in its prompt box, which would go in with the images: send or clear them in its terminal, then send this again' : `It is not ready for images: ${box}`);
+    const paths = take();
     const typed = this.notes.typed(), pastedAt = Date.now();
     const keys = () => this.notes.inputAt >= pastedAt, gone = () => this.s.pty() !== p || this.s.moved(p);
     const halted = () => this.stopKeyAt >= pastedAt;

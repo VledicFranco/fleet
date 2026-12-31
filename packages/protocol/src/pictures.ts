@@ -5,9 +5,9 @@
 export const PICTURE_MAX = 10 << 20;
 /** How many go with one message. */
 export const PICTURES_MAX = 10;
-/** What one session's pictures may take on its computer: past it the oldest go first. */
+/** What one session's whole pictures may take on its computer: past it the oldest go first. */
 export const PICTURES_KEPT_MAX = 200 << 20;
-/** For how long one that went with no message is kept: a message that waits in a page may still need it. */
+/** For how long at the least one that was typed with no message is kept: a message that waits in a page, or is back in it, may still need it. */
 export const PICTURE_UNSENT_MS = 86_400_000;
 /** What of a picture one message to its computer holds: small, so that the terminals' output and the link's heartbeat go between two of them. */
 export const PICTURE_PIECE = 192 << 10;

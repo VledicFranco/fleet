@@ -327,3 +327,64 @@ test('what went with no message goes after a day, the oldest once a session\'s a
   assert.deepEqual(files(w), [`${idOf(JPG)}.jpg`]);
   dropPictures(path.join(sessions, 'none'), new Set()); // a node that never had a session
 });
+
+/** As it is after `ms`: what every file of these says of its age. */
+const aged = (w: Typed, ms: number) => { const at = new Date(Date.now() - ms); for (const f of files(w)) fs.utimesSync(path.join(dirOf(w), f), at, at); };
+const asItStarts = (w: Typed) => dropPictures(path.dirname(w.s.dir), new Set([w.s.id]));
+
+test('an image of a message that was refused and never typed goes after a day, as one that was never sent; one that was pasted once stays with the session', async (t) => {
+  const w = typed(t, true);
+  w.draw(BOX);
+  await piece(w, PNG);
+  assert.deepEqual(await send(w, 'm1', 'look', PNG), { accepted: true, pictures: [PNG.length] });
+  w.hook('Stop', { last_assistant_message: 'done' });
+  await piece(w, JPG);
+  w.draw(holds('half a sentence'));
+  await until(() => w.s.lastClass?.box === true);
+  assert.match((await send(w, 'm2', 'and this', PNG, JPG) as { refused: string }).refused, /^It has words in its prompt box/);
+  assert.deepEqual(files(w), [`${idOf(PNG)}.png`, `new-${idOf(JPG)}.jpg`].sort());
+  aged(w, PICTURE_UNSENT_MS - 60_000);
+  asItStarts(w);
+  assert.equal(files(w).length, 2, 'a day it has, for its message is back in the page');
+  aged(w, PICTURE_UNSENT_MS + 1000);
+  asItStarts(w);
+  assert.deepEqual(files(w), [`${idOf(PNG)}.png`]);
+  // Pasted, and no Enter behind it: Claude Code may read it yet.
+  const { w: back } = await givenBack(t, (w) => w.s.interrupt(), PNG);
+  aged(back, PICTURE_UNSENT_MS + 1000);
+  asItStarts(back);
+  assert.deepEqual(files(back), [`${idOf(PNG)}.png`]);
+});
+
+test('what the system refuses of an image\'s file is said by what failed and its code, never with the path; nothing is typed then, and none of the message\'s images counts as sent', async (t) => {
+  const w = typed(t, true);
+  w.draw(BOX);
+  await piece(w, PNG); await piece(w, JPG);
+  /** The second of the message's files is held by another program, as an antivirus does; the system says so with its path. */
+  const held = async (what: 'renameSync' | 'utimesSync' | 'statSync', act: () => Promise<unknown>) => {
+    const real = fs[what] as (...a: unknown[]) => unknown;
+    const mocked = t.mock.method(fs, what, ((...a: unknown[]) => {
+      if (String(a[0]).includes(`new-${idOf(JPG)}`)) throw Object.assign(new Error(`EBUSY: resource busy or locked, ${what} '${String(a[0])}'`), { code: 'EBUSY' });
+      return real(...a);
+    }) as never);
+    try { return await act(); } finally { mocked.mock.restore(); }
+  };
+  for (const what of ['renameSync', 'utimesSync', 'statSync'] as const) {
+    assert.deepEqual(await held(what, () => send(w, what, 'look', PNG, JPG)), { refused: 'It was not able to read the images on its computer (EBUSY), so nothing was typed: send this again' }, what);
+    assert.deepEqual(files(w), [`new-${idOf(PNG)}.png`, `new-${idOf(JPG)}.jpg`].sort(), what);
+  }
+  await assert.rejects(held('utimesSync', () => piece(w, JPG)), { message: 'its computer could not keep the image (EBUSY)' });
+  assert.deepEqual(w.written, []);
+  assert.deepEqual(await send(w, 'm', 'look', PNG, JPG), { accepted: true, pictures: [PNG.length, JPG.length] });
+});
+
+test('an image that is there already is new as it is added again: the next one does not push it out, and it has its day from then on', async (t) => {
+  const w = typed(t), few = new Pictures(() => dirOf(w), PNG.length + JPG.length), of = (b: Buffer) => few.piece({ id: idOf(b), size: b.length, from: 0, data: b.toString('base64') });
+  const old = (name: string, ms: number) => { const at = new Date(Date.now() - ms); fs.utimesSync(path.join(dirOf(w), name), at, at); };
+  of(PNG); of(JPG);
+  old(`new-${idOf(PNG)}.png`, PICTURE_UNSENT_MS + 1000);
+  old(`new-${idOf(JPG)}.jpg`, 60_000);
+  assert.deepEqual(of(PNG), { got: PNG.length, done: true });
+  of(Buffer.from('GIF89a'));
+  assert.deepEqual(files(w), [`new-${idOf(Buffer.from('GIF89a'))}.gif`, `new-${idOf(PNG)}.png`].sort());
+});

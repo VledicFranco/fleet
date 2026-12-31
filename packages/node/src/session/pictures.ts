@@ -1,7 +1,7 @@
 // The pictures the owner sent a session with a message (ADR-044): files of the node's own, in `pictures` beside the session's other files, for
 // Claude Code takes a picture by the path of its file. One comes in pieces (`session.picture`), and the piece that ends it has its bytes looked
 // at here, whoever said what they are: its size, its id (their SHA-256) and the type they really have. Nothing of its sender's goes into a
-// file's name. They go with the session (its folder is removed as it is forgotten); before that only what went with no message for a day, and
+// file's name. They go with the session (its folder is removed as it is forgotten); before that only what was typed with no message for a day, and
 // the oldest past PICTURES_KEPT_MAX: Claude Code reads a file as its path is pasted, and its conversation keeps what it read.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,15 +9,25 @@ import path from 'node:path';
 import { NO_PICTURE, PICTURE_TYPES, PICTURE_UNSENT_MS, PICTURES_KEPT_MAX, pictureType, type RpcParams, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import type { Marks } from './marks.ts';
 
-/** A file that is not whole yet, and one that went with no message. */
+/** A file that is not whole yet, and one that was typed with no message. */
 const PART = 'part-', UNSENT = 'new-';
-/** Which are not here any more: what went with no message for a day, or what made room. By their places on the page. (nodeError, hub errors.ts, reads «It is» as a refusal by the state of things: 409.) */
+/** Which are not here any more: what was typed with no message for a day, or what made room. By their places on the page. (nodeError, hub errors.ts, reads «It is» as a refusal by the state of things: 409.) */
 const missing = (places: number[]): string => {
   const one = places.length === 1;
   return `It is missing ${one ? 'image' : 'images'} ${one ? places[0] : `${places.slice(0, -1).join(', ')} and ${places.at(-1)}`} of this message, added too long ago: add ${one ? 'that one' : 'those'} again, then send it`;
 };
 const BROKEN = 'It is not the image that was sent: add it again';
+const NOT_KEPT = (code: string) => `its computer could not keep the image (${code})`, NOT_READ = (code: string) => `It was not able to read the images on its computer (${code}), so nothing was typed: send this again`;
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? 'unknown');
+/** Does something with its files. Where the system refuses it, only what failed and its code go on, to the page and the hub's log: its own words hold the file's path, home folder and all. */
+function onDisk<T>(failed: (code: string) => string, does: () => T): T {
+  try { return does(); } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === undefined) throw e; // said here, in words of Fleet's
+    throw new Error(failed(codeOf(e)));
+  }
+}
+/** The oldest go first, and one that no message took by its age: what is added or sent again is new. */
+const isNew = (file: string): void => { const now = new Date(); fs.utimesSync(file, now, now); };
 
 interface File { file: string; size: number; at: number }
 
@@ -27,9 +37,10 @@ export class Pictures {
 
   /** Takes a piece of one, and says how much of it is here: its sender goes on from there, whatever became of an answer before. */
   piece({ id, size, from, data }: Omit<RpcParams<'session.picture'>, 'sessionId'>): RpcResults['session.picture'] {
-    if (this.find(id)) return { got: size, done: true };
     const part = path.join(this.dir(), PART + id);
-    try {
+    return onDisk(NOT_KEPT, () => {
+      const has = this.find(id);
+      if (has) { isNew(has); return { got: size, done: true }; }
       fs.mkdirSync(this.dir(), { recursive: true, mode: 0o700 });
       if (process.platform !== 'win32') fs.chmodSync(this.dir(), 0o700);
       const had = sizeOf(part) ?? 0;
@@ -44,26 +55,33 @@ export class Pictures {
       this.makeRoom(size);
       fs.renameSync(part, path.join(this.dir(), `${UNSENT}${id}.${PICTURE_TYPES[type]}`));
       return { got: size, done: true };
-    } catch (e) {
-      if ((e as { code?: unknown }).code === undefined) throw e;
-      throw new Error(`its computer could not keep the image (${codeOf(e)})`); // never with the path that the system's own words hold
-    }
-  }
-
-  /** The files of these, for the message they go with, and their sizes. Throws when one is not here: then none is typed. */
-  take(ids: readonly string[]): { paths: string[]; sizes: number[] } {
-    const files = [...new Set(ids)].map((id) => ({ id, file: this.find(id) })), gone = files.flatMap(({ file }, i) => (file ? [] : [i + 1]));
-    if (gone.length) throw new Error(missing(gone));
-    const paths = files.map(({ file }) => {
-      const kept = path.join(this.dir(), path.basename(file!).replace(UNSENT, ''));
-      if (kept !== file) fs.renameSync(file!, kept);
-      fs.utimesSync(kept, new Date(), new Date()); // the oldest go first: one that is sent again is new
-      return path.resolve(kept);
     });
-    return { paths, sizes: paths.map((p) => fs.statSync(p).size) };
   }
 
-  /** Removes what is not whole or went with no message, once it is a day old. */
+  /** How large each of these is, which a message is to go in with. Throws when one is not here: then nothing of it is typed. */
+  sizes(ids: readonly string[]): number[] {
+    return onDisk(NOT_READ, () => this.these(ids).map((file) => { isNew(file); return fs.statSync(file).size; }));
+  }
+
+  /** Their paths, for the paste that comes in this very step: from here on they are kept with the session. All of them or none: what is refused, here or before this, leaves them to go as what was never sent does. */
+  take(ids: readonly string[]): string[] {
+    const taken: Array<{ file: string; kept: string }> = [];
+    return onDisk(NOT_READ, () => {
+      try {
+        for (const file of this.these(ids)) {
+          const kept = path.join(this.dir(), path.basename(file).replace(UNSENT, ''));
+          if (kept !== file) fs.renameSync(file, kept);
+          taken.push({ file, kept });
+        }
+      } catch (e) {
+        for (const { file, kept } of taken) try { fs.renameSync(kept, file); } catch { /* it stays with the session */ }
+        throw e;
+      }
+      return taken.map(({ kept }) => path.resolve(kept));
+    });
+  }
+
+  /** Removes what is not whole or was typed with no message, once it is a day old. */
   sweep(now = Date.now()): void {
     for (const f of this.files()) if (/^(?:part|new)-/.test(path.basename(f.file)) && now - f.at > PICTURE_UNSENT_MS) fs.rmSync(f.file, { force: true });
   }
@@ -82,6 +100,13 @@ export class Pictures {
       fs.rmSync(oldest.file, { force: true });
       all -= oldest.size;
     }
+  }
+
+  /** Their files, each once. */
+  private these(ids: readonly string[]): string[] {
+    const files = [...new Set(ids)].map((id) => this.find(id)), gone = files.flatMap((file, i) => (file ? [] : [i + 1]));
+    if (gone.length) throw new Error(missing(gone));
+    return files as string[];
   }
 
   /** The file of the picture with this id, whole: by the names Fleet gives alone. */
@@ -110,7 +135,7 @@ export const picturesDir = (sessionDir: string): string => path.join(sessionDir,
 
 /**
  * As the node starts: the pictures of sessions it no longer knows go (one that ended while a forget was under way left them), and of the
- * others what went with no message for a day. What cannot be removed now is tried again at the next start.
+ * others what was typed with no message for a day. What cannot be removed now is tried again at the next start.
  */
 export function dropPictures(sessionsDir: string, known: ReadonlySet<string>): void {
   let ids: string[] = [];
@@ -122,7 +147,7 @@ export function dropPictures(sessionsDir: string, known: ReadonlySet<string>): v
 }
 
 /** What of a session (managed-session.ts) they go through. */
-interface Takes { info: Pick<SessionInfo, 'role'>; pictures: Pictures; marks: Pick<Marks, 'once'>; submit(text: string, only: { pictures: string[] }): Promise<{ accepted: boolean; reason?: string }> }
+interface Takes { info: Pick<SessionInfo, 'role'>; pictures: Pictures; marks: Pick<Marks, 'once'>; submit(text: string, only: { pictures: () => readonly string[] }): Promise<{ accepted: boolean; reason?: string }> }
 
 /** The owner's pictures go to a worker, never to the supervisor or into a login, whatever a hub asks. */
 function onlyWorker(s: Takes): void { if (s.info.role !== 'worker') throw new Error('It is no worker: only a worker takes images'); }
@@ -133,5 +158,5 @@ export function takePiece(s: Takes, p: RpcParams<'session.picture'>): RpcResults
 /** RPC session.pictured: a message with pictures, typed once whatever is lost on the way (marks.ts). Its answer has their sizes, for the hub's record. */
 export function typePictured(s: Takes, { mark, age, text, pictures }: RpcParams<'session.pictured'>): Promise<RpcResults['session.pictured']> {
   onlyWorker(s);
-  return s.marks.once(mark, Date.now() - age, async () => { const { paths, sizes } = s.pictures.take(pictures); return { ...(await s.submit(text, { pictures: paths })), pictures: sizes }; });
+  return s.marks.once(mark, Date.now() - age, async () => { const sizes = s.pictures.sizes(pictures); return { ...(await s.submit(text, { pictures: () => s.pictures.take(pictures) })), pictures: sizes }; });
 }

@@ -14,7 +14,7 @@
 ## Decision
 1. **The image goes first, by itself; the message then names it.** The page sends each as it is added, so a large one takes its time while the owner writes, and a message sent again is small. Its id is the beginning of the SHA-256 of its bytes: the same image sent again is the same file.
 2. **From the hub to the node in pieces of 192 KiB, each after the answer to the last,** by the calls there are. Terminals and heartbeats go between two pieces, nothing piles up in the link, and the node says where to go on.
-3. **It is a file on the session's computer,** in the session's own folder, with a name of Fleet's. Its type is read from its bytes, in the hub and in the node. It goes with the session; one that no message took goes after a day.
+3. **It is a file on the session's computer,** in the session's own folder, with a name of Fleet's. Its type is read from its bytes, in the hub and in the node. It goes with the session. One that was pasted with no message, also of a message that was refused before anything was typed, goes once it is a day old, as the next new image comes to that session or the node starts.
 4. **Two pastes and one Enter:** the paths alone; then, once the box shows an image for each and nothing else, the words. Without that sight, or where a Stop, a key or a question came since, no Enter is pressed, and the owner is told.
    While what was pasted may stand in the box, no other prompt goes in, whoever's: it would carry the images.
 5. **Calls of their own** (`session.picture`, `session.pictured`), and `caption` in the place of `words`: a node or a hub from before this refuses the whole message, where a new field would have been dropped and the words sent alone. In the browser such a message waits under a key of its own, where a page from before this, there again after a rollback, does not find it: it would send the words alone.
@@ -32,7 +32,7 @@
 - **A thumbnail in the conversation:** the image would have to come back from the node by a route of its own, and be kept as long as the events. «1 image» says what was sent.
 
 ## Consequences
-- The owner's images lie in clear on the session's computer until the session is forgotten, 200 MiB for each session at the most, as Claude Code's own record of the conversation does.
+- The owner's images lie in clear on the session's computer until the session is forgotten, as Claude Code's own record of the conversation does. For each session that is at most 200 MiB of whole images, those that no message took included, and what is not whole yet, 10 MiB each at the most, which goes after a day in the same way.
 - It rests on how Claude Code draws `[Image #n]`. A version that draws it another way makes every message with images fail with a reason, and text goes on as before.
 - After such a failure the session takes no prompt until its box is seen without them, empty or with a hint of Claude Code's, known to Fleet or not: the refusal says to press Ctrl-C in its terminal, once. Fleet does not press it, for a second one right after ends Claude Code, and it would take words somebody typed there. Images that never came keep prompts out for a minute.
 - A session needs a prompt box that Fleet reads as empty: words left there refuse a message with images, where one of words alone would go in behind them.
