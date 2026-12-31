@@ -10,11 +10,12 @@ import { calm, Decisions, decisions, people, waitingCount, wrongWith } from '../
 import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
+import { useWorkstreams } from '../workstreams/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
 import { useTasksDrawn } from './ended.ts';
 import { useMoves } from './moves.ts';
-import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
+import { countTones, isCounted, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { bring, OpenTask } from './ask.ts';
@@ -81,7 +82,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const moves = useMoves(sessions, seen);
   const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
   const { tasks, look, known: tasksKnown } = useTasksDrawn(tidied, shown);
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
+  const workstreams = useWorkstreams();
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, workstreams, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, workstreams, suggestions, domains, asks, live, full, moves, shape]);
   const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);
   const herAccount = useMemo(() => live.her && onAccount(live.her, accounts, moves, nodes), [live.her, accounts, moves, nodes]);
 
@@ -124,7 +126,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
 
   const at = useRef<Partial<Record<Tone, string>>>({});
   const next = useCallback((tone: Tone) => {
-    const ids = [...(sheAsks && tone === 'needs-you' ? ['lysica'] : []), ...zones.flatMap((z) => z.cards.filter((c) => c.tone === tone && c.kind !== 'invite').map((c) => c.id))];
+    const ids = [...(sheAsks && tone === 'needs-you' ? ['lysica'] : []), ...zones.flatMap((z) => z.cards.filter((c) => c.tone === tone && isCounted(c)).map((c) => c.id))];
     // On a phone the count opens the tray (H-22): all that waits is answered there, and the map stays where it was. Under a side panel no tray stands: there the
     // count goes over the map, as at a desk, and the panel closes for the tray only where the map has nothing of what is counted. What is asked in her
     // conversation alone has no tray, and the people who wrote are not what is counted: the map goes to her.

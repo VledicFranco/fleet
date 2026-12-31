@@ -51,7 +51,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 - **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`); since A-21, workstreams
   and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`); one whose day has come, or that went quiet for three
   days or as many as its domain sets (V-17), comes back to her by itself (V-13, `workstreams-back.spec.ts`); one that waits for a
-  sender is named with what that sends, and has it on its timeline once she attaches it (V-17, `events.spec.ts`); one card at a time asks about it (V-17, `cards-matter.spec.ts`). **Missing:** H-13, A-12, U-10.
+  sender is named with what that sends, and has it on its timeline once she attaches it (V-17, `events.spec.ts`); one card at a time asks about it (V-17, `cards-matter.spec.ts`); each is a card on the map, tied to who works on it and to what it is part of, and opens with its timeline (H-13, `objectives.spec.ts`). **Missing:** A-12, U-10.
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
@@ -106,7 +106,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-12 · What is going on, in ten seconds · part
 - «How is everything?» → one sentence, or one look at the map.
 - **Today:** a map of Lysica, computers and sessions, each with the account it spends and what is used of it (`rotation.spec.ts`,
-  «H-14»); the path to one that waits turns amber (`ux.spec.ts:137`). **Missing:** H-13, H-15, H-16. **Owner:** a look on a real phone.
+  «H-14»); the path to one that waits turns amber (`ux.spec.ts:137`); each open objective with its domain, on the map within a second of a change (`objectives.spec.ts`). **Missing:** H-15, H-16. **Owner:** a look on a real phone.
 - **Passes when** `[free]` with two domains, a workstream and two accounts the map shows each, and a change within a second.
 
 ## 4. Do the website for me

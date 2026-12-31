@@ -294,6 +294,8 @@ export const TaskInfo = z.object({
   accountId: z.string().nullable(),
   model: z.string().nullable(),
   sessionId: z.string().nullable(),
+  /** Which of the owner's domains it is in (domains.ts): filled as the hub answers a GET, never stored. */
+  domain: z.string().optional(),
   status: TaskStatus,
   attempts: z.number(),
   maxAttempts: z.number(),

@@ -83,6 +83,9 @@ WhatsApp and GitHub.
 - Chat text reaches the owner's Claude account only when a summary is asked for. Whether an employer's workspace allows
   that is the owner's call, per connection.
 - A plugin that blocks the event loop still blocks the hub.
+- *H-13 (2026-12-31):* the owner's objectives are a fifth zone, beyond the computers and not north of her. Measured over ten made-up fleets on windows of 1280 to 1920 px, beside her conversation: one column out there leaves the
+  first look 89% of its zoom for one objective and for five; in two rows north of her one objective costs nothing, three or more leave 82%, and her board has to move. It is placed after all others and moves none of them. Wrong if:
+  the owner looks for what the work is for above her, or a fleet they really have reads worse from the first look than it would with them north.
 
 **Wrong if:** a new plugin changes a file outside what 4 names, the lockfile and the docs; or a message written by
 someone else ever causes a write nobody asked for.

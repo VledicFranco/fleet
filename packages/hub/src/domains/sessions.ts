@@ -57,11 +57,13 @@ export class SessionDomains {
     s.domain = this.kept.get(s.id)?.domain ?? this.byFile(s);
   }
 
-  /** The domain the file, as this hub read it, gives a session's folder. */
-  private byFile(s: SessionInfo): string {
-    const node = this.fleet.nodes.get(s.nodeId);
-    return domainOf(this.config.domains, { cwd: s.cwd, node: node?.name, os: node?.os });
+  /** The domain the file, as this hub read it, gives a folder of a computer: of work that has no session. */
+  ofFolder(nodeId: string, cwd: string): string {
+    const node = this.fleet.nodes.get(nodeId);
+    return domainOf(this.config.domains, { cwd, node: node?.name, os: node?.os });
   }
+
+  private byFile(s: SessionInfo): string { return this.ofFolder(s.nodeId, s.cwd); }
 
   /**
    * What goes on record of a session in `domain`; null: nothing. Not while its computer is away: it may come back under

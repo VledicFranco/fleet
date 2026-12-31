@@ -1,13 +1,15 @@
 // What is on the canvas (ADR-017): the hub's state as zones of cards. A computer is a zone with its sessions and the
 // tasks that have none, yet or no more; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
-// the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
-// Which session runs on which account is a tie between their cards (H-14).
+// the accounts and what Fleet runs; the objectives are what all of it is for (H-13, workstreams/). Each card carries its state
+// (kit/tone.tsx) and a zone shows its most urgent one. Which session runs on which account (H-14), what works on an objective
+// and what that is part of are ties between their cards.
 // Pure: layout.ts places it, cards.tsx draws it.
-import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo, Workstream } from '@fleet/protocol';
 import { byHand } from '@fleet/protocol/browser';
 import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskEnded, taskTone, taskUnsolved, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { browsingLine } from '../browser/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
+import { objectivesOf } from '../workstreams/index.ts';
 import type { Side } from './layout.ts';
 import type { Move } from './moves.ts';
 
@@ -20,7 +22,12 @@ export type Card = { id: string; rows: number; tone: Tone } & (
       asks: string | null; answerWaits: string | null;
       /** While its browser is open (W-2): what it is doing there, in a few words. */
       browsing?: string | null }
-  | { kind: 'task'; task: TaskInfo }
+  | { kind: 'task'; task: TaskInfo; domain: DomainShown | null }
+  | { kind: 'objective'; workstream: Workstream; domain: DomainShown | null;
+      /** What it is part of, by its name. */
+      partOf: string | null;
+      /** The sessions that work on it, by name; the cards tied to it: theirs, and those of its tasks that have no session. */
+      workers: string[]; ties: string[] }
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null;
       /** Another computer has an account of this name: the card says whose this one is. */
       namesake?: boolean }
@@ -30,7 +37,7 @@ export type Card = { id: string; rows: number; tone: Tone } & (
   | { kind: 'invite'; what: 'session' | 'account' | 'plugins' | 'computer'; node: NodeInfo | null; plugins: PluginState[] });
 
 export interface Zone {
-  id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine';
+  id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine' | 'objectives';
   title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
   /** A computer that starts no new worker: its sessions are past the limit, or that cannot be read (O-12). The owner's to put right. */
   full?: boolean;
@@ -53,7 +60,9 @@ export interface SceneIn {
   /** Sessions open to log an account in. */
   logins: SessionInfo[];
   suggestions: ReadonlyMap<string, number>;
-  /** The owner's domains (FleetState.domains); none: a session's is not shown. */
+  /** The owner's objectives (workstreams/ `useWorkstreams`), the to-dos among them, which are not on the map. */
+  workstreams?: readonly Workstream[];
+  /** The owner's domains (FleetState.domains); none: nothing's is shown. */
   domains?: readonly DomainBrief[];
   /** By session: what it asks the owner by a decision card (kit `askedBy`), and why an answer has not reached it (`answerWaits`). */
   asks?: ReadonlyMap<string, string>;
@@ -121,7 +130,7 @@ export function sceneOf(o: SceneIn): Zone[] {
       };
     });
     const here = new Set(mine.map((s) => s.id));
-    for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online) });
+    for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online), domain: domainShown(task, o.domains) });
     // The end of one is news: where a phone shows no more than the first cards of a zone, it is among them.
     cards.sort((a, b) => Number(!!endedOn(b)) - Number(!!endedOn(a)));
     if (!cards.length) cards.push(invite('session', node));
@@ -152,7 +161,22 @@ export function sceneOf(o: SceneIn): Zone[] {
     machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, own, behind: all.filter((n) => n.online && !byHand(n) && n.release !== o.hub!.release).length });
   }
   if (machine.length) zones.push(zone({ id: 'machine', side: 'south', kind: 'machine', title: 'Engine room', node: null, cards: machine }));
+  const objectives = objectiveCards(o, zones);
+  // Last: on a low screen, where all stand in one row, it is the outermost on its side and moves none of the others.
+  if (objectives.length) zones.push(zone({ id: 'objectives', side: 'beyond', kind: 'objectives', title: 'Objectives', node: null, cards: objectives }));
   return zones;
+}
+
+/** An objective works while one of the cards tied to it does. What asks for the owner is that card's own to say: an objective is never amber, and is no second count of it. */
+function objectiveCards(o: SceneIn, zones: readonly Zone[]): Card[] {
+  const drawn = new Map(zones.flatMap((z) => z.cards).map((c) => [c.id, c]));
+  return objectivesOf({ workstreams: o.workstreams ?? [], tasks: o.tasks, domains: o.domains }).map(({ workstream, domain, parent, tasks }): Card => {
+    const tied = [...new Set(tasks.map((t) => drawn.get(`s:${t.sessionId}`) ?? drawn.get(`t:${t.id}`)))].filter((c) => c !== undefined);
+    return {
+      id: `w:${workstream.id}`, kind: 'objective', rows: 1, workstream, domain, partOf: parent?.objective ?? null, tone: tied.some((c) => c.tone === 'working') ? 'working' : 'quiet',
+      workers: tied.flatMap((c) => (c.kind === 'session' ? [c.session.name] : [])), ties: tied.map((c) => c.id),
+    };
+  });
 }
 
 function cardsOf(plugin: PluginState, compact: boolean): Card[] {
@@ -162,22 +186,32 @@ function cardsOf(plugin: PluginState, compact: boolean): Card[] {
   ];
 }
 
-/** A session's card, or Lysica (`lysica`), tied to the card of the account it runs on (`moved`: since a moment ago) or has just `left`. */
+/**
+ * A session's card, or Lysica (`lysica`), tied to the card of the account it runs on (`moved`: since a moment ago) or has just `left`. Always `now`: what works on an
+ * objective, tied to its card, and an objective, tied to the one it is part of.
+ */
 export interface Tie { from: string; to: string; how: 'now' | 'moved' | 'left' }
 
-/** Every tie of what is on the canvas; none to an account that has no card. `her`: Lysica, who has none of her own. */
+/** Every tie of what is on the canvas; none to what has no card. `her`: Lysica, who has none of her own. */
 export function tiesOf(zones: readonly Zone[], her: SessionInfo | null, moves: readonly Move[]): Tie[] {
-  const cards = zones.flatMap((z) => z.cards), accounts = new Set(cards.filter((c) => c.kind === 'account').map((c) => c.id));
+  const cards = zones.flatMap((z) => z.cards), there = new Set(cards.map((c) => c.id));
   const runs = [...cards.flatMap((c) => (c.kind === 'session' ? [{ from: c.id, s: c.session }] : [])), ...(her ? [{ from: 'lysica', s: her }] : [])];
-  return runs.flatMap(({ from, s }): Tie[] => {
-    const move = moves.find((m) => m.session === s.id);
-    return [...(move ? [{ from, to: `a:${move.from}`, how: 'left' as const }] : []), { from, to: `a:${s.accountId}`, how: move ? 'moved' : 'now' }];
-  }).filter((t) => accounts.has(t.to));
+  return [
+    ...runs.flatMap(({ from, s }): Tie[] => {
+      const move = moves.find((m) => m.session === s.id);
+      return [...(move ? [{ from, to: `a:${move.from}`, how: 'left' as const }] : []), { from, to: `a:${s.accountId}`, how: move ? 'moved' : 'now' }];
+    }),
+    ...cards.flatMap((c): Tie[] => (c.kind !== 'objective' ? [] : [
+      ...c.ties.map((from) => ({ from, to: c.id, how: 'now' as const })), ...(c.workstream.parent === undefined ? [] : [{ from: c.id, to: `w:${c.workstream.parent}`, how: 'now' as const }]),
+    ])),
+  ].filter((t) => there.has(t.to));
 }
 
+/** Whether a card is counted, and one the owner is taken to from there: not an empty place, nor an objective, whose state is that of the cards tied to it. */
+export const isCounted = (c: Card): boolean => c.kind !== 'invite' && c.kind !== 'objective';
 /** How many things are in each state, over everything that stands for work or an account's news. What needs the owner the status line counts by the tray instead (decisions/): one card may hold several. */
 export function countTones(zones: readonly Zone[]): Record<Tone, number> {
   const n: Record<Tone, number> = { 'needs-you': 0, broken: 0, working: 0, done: 0, quiet: 0, unknown: 0 };
-  for (const z of zones) for (const c of z.cards) if (c.kind !== 'invite') n[c.tone]++;
+  for (const z of zones) for (const c of z.cards) if (isCounted(c)) n[c.tone]++;
   return n;
 }

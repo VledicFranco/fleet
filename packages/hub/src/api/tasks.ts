@@ -1,6 +1,7 @@
 // The task routes (RFC 002 A-4): file a task (owner or Lysica), list and read tasks, cancel one, and the owner's word
 // on a task whose check is the owner (owner only). Who filed or changed a task is decided by the credential; every
 // write is audited, and Lysica's pass the provenance gate.
+import type { TaskInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { ROUTINE_KEY } from '../rules/index.ts';
@@ -27,6 +28,8 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     if (!t) throw new HttpError(404, `there is no task ${raw}`);
     return t;
   };
+  /** Its session's domain while Fleet has that session, else the one the owner's file gives its folder: worked out for who reads it, never kept. */
+  const inDomain = (t: TaskInfo): TaskInfo => ({ ...t, domain: (t.sessionId ? hub.sessions.get(t.sessionId)?.domain : undefined) ?? hub.domains.ofFolder(t.nodeId, t.cwd) });
   r.route('POST', '/api/tasks', async (c) => {
     const runner = need(tasks);
     const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
@@ -47,10 +50,10 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
 
   // `unseen`: those whose end the owner has yet to see (A-25), by the last reply of hers they saw; with `active`, both.
   r.route('GET', '/api/tasks', (c) => ({
-    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', unseen: c.url.searchParams.get('unseen') === '1' ? hub.db.ownerSaw() : undefined, limit: limitParam(c, 50) }),
+    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', unseen: c.url.searchParams.get('unseen') === '1' ? hub.db.ownerSaw() : undefined, limit: limitParam(c, 50) }).map(inDomain),
   }));
 
-  r.route('GET', '/api/tasks/:id', (c) => read(c.params[0]));
+  r.route('GET', '/api/tasks/:id', (c) => inDomain(read(c.params[0])));
 
   r.route('POST', '/api/tasks/:id/cancel', (c) => {
     const runner = need(tasks);

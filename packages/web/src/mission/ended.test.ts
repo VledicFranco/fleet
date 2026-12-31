@@ -25,7 +25,7 @@ test('A-25 AC-5: a task that ended keeps a card with its objective, solved and n
   const [solved, not, broken] = [await drawnAs({ tone: 'done' }), await drawnAs({ tone: 'done', unsolved: true }), await drawnAs({ tone: 'broken' })];
   assert.equal(new Set([solved.all, not.all, broken.all]).size, 3, 'each its own shape, with no word of a colour');
   assert.deepEqual([solved.says, not.says], ['done', 'not solved']);
-  const says = async (t: TaskInfo) => { const p = await draw(createElement(CardView, { card: { id: `t:${t.id}`, kind: 'task', rows: 1, task: t, tone: 'done' } satisfies Card })); const r = [p.text('task-card')!, p.props('task-card')['data-status'], p.props('task-card')['data-tone'], p.with('task-card', 'data-unsolved')]; await p.close(); return r; };
+  const says = async (t: TaskInfo) => { const p = await draw(createElement(CardView, { card: { id: `t:${t.id}`, kind: 'task', rows: 1, task: t, domain: null, tone: 'done' } satisfies Card })); const r = [p.text('task-card')!, p.props('task-card')['data-status'], p.props('task-card')['data-tone'], p.with('task-card', 'data-unsolved')]; await p.close(); return r; };
   const [a, b] = [await says(task(4, 'solved')), await says(task(5, 'residual'))], goesOn = await says(task(6, 'working'));
   assert.match(String(a[0]), /^Task 4solvedTask 4/, 'from mid-way, where a phone\'s map is read');
   assert.match(String(b[0]), /^Task 5ended unsolvedTask 5/);

@@ -21,7 +21,7 @@ const task = { id: 7, objective: 'Tidy the notes', status: 'queued', reason: REA
   deadlineAt: '2026-01-02T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } as unknown as TaskInfo;
 
 test('a task card shows a reason Fleet does not know as it came', async () => {
-  const card: Card = { id: 't:7', rows: 1, tone: 'working', kind: 'task', task };
+  const card: Card = { id: 't:7', rows: 1, tone: 'working', kind: 'task', task, domain: null };
   const p = await draw(createElement(CardView, { card }));
   const shown = p.text('task-card') ?? '';
   assert.ok(shown.includes(REASON), `«${REASON}» in «${shown}»`);

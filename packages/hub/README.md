@@ -76,7 +76,7 @@ the owner, the API token is always the supervisor; a session's vault token (`vau
 and nothing else, and a sender's signature (`webhook/`) `POST /api/webhooks/:origin` and nothing else. What an outside event may
 hold, how many wait and who may change a decision is in `events/rules.ts`. Which of the owner's domains a folder is in
 (`domains/match.ts`: the deepest one around it) and that a session stays in it whatever the file says later, unless the owner
-lets the file decide again (`domains/sessions.ts`). Whether a session whose work a restart of its computer cut goes on by itself, the
+lets the file decide again (`domains/sessions.ts`; `ofFolder`, the domain a folder is in now, for a new session and for a task that has none, H-13). Whether a session whose work a restart of its computer cut goes on by itself, the
 owner is asked, or it is left (`cuts/rules.ts`, ADR-035: once for each cut; a second within the hour, or one after a cut they had not said yes to, is the owner's).
 
 ## Inside
@@ -193,7 +193,7 @@ Each reason a node gives not to type is a 409 (`errors.test.ts`, on the sentence
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); the address a real hub listens on, bare and under a keeper (`main.test.ts`); a folder's domain and the
 warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off, or is slow over many (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
-release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
+release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`); a task's domain, its session's first (`api/tasks.test.ts`).
 The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock, the weather, what a computer is used for and the workstreams that come back, by the owner's own zone: their file's, else their page's, else UTC (`parts.test.ts`).
 The plugins: what one that fails, hangs or lies does to its own card and to nothing else, two hubs on one database, a login
 used once, whose words reach Lysica, what is left of a connection that was removed (`plugins/host.test.ts`), which run and where

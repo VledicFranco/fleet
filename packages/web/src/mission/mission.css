@@ -123,7 +123,7 @@
 .mc-look:hover { color: var(--text); background: var(--glass-2); }
 .mc-globe, .mc-end { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
 .mc-browsing > .mc-look { margin: -2px 0 -2px -4px; }
-.mc-browsing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:is(.mc-browsing, .mc-objective .mc-task) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .mc-age { flex: none; font-size: 11px; color: var(--muted); }
 .mc-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -168,8 +168,8 @@
 .mc-mid small { font-size: 20px; line-height: 1.2; color: #b6bdcf; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .mc-s .mc-mid b { -webkit-line-clamp: 1; }
 .mc-s .mc-mid small { -webkit-line-clamp: 2; }
-/* The account a session runs on, what an account has used: a line each, and the name in the room they leave. */
-:is(.mc-session, .mc-account) .mc-mid small { display: block; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+/* The account a session runs on, what an account has used, what is next of an objective: a line each, and the name in the room they leave. */
+:is(.mc-session, .mc-account, .mc-objective) .mc-mid small { display: block; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 /* That its plan is refused stands in the place of its figures: whole, on two lines if it takes them, also under the computer it is on. */
 .mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)) > small:last-of-type { display: -webkit-box; line-height: 1.2; white-space: normal; padding-bottom: 2px; }
 .mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)):has(small + small) { gap: 0; }

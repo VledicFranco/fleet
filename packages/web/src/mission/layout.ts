@@ -1,13 +1,14 @@
 // Where everything stands on the canvas (ADR-017, UX.md rule 13). Pure, so it is tested without a browser.
 // Lysica is the middle. Around her stand zones, each on its own side: the work (the owner's computers) east, their life
-// (the plugins) west, her board north, the machine itself south; on a tall screen the same in two columns under her, and
-// on a low one (a phone on its side) in one row to her left and right.
+// (the plugins) west, her board north, the machine itself south, and beyond the computers what the work is for (the
+// objectives); on a tall screen the same in two columns under her, and on a low one (a phone on its side) in one row to her
+// left and right.
 // A zone is a grid of slots: a card keeps its slot for as long as it is there, and a zone keeps the largest size it has
 // had, so most of what starts or ends moves nothing and the owner learns where things are. When a zone outgrows that
 // size, its side is centred again and the zones of that side move to make room. What is placed here never overlaps; the
 // zones the owner placed themselves may.
 
-export type Side = 'north' | 'south' | 'east' | 'west';
+export type Side = 'north' | 'south' | 'east' | 'west' | 'beyond';
 export type Shape = 'wide' | 'tall' | 'low';
 
 /** Sizes in canvas pixels. mission.css draws to them: a change here moves there too. */
@@ -21,7 +22,8 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface ZoneIn { id: string; side: Side; cards: Array<{ id: string; rows: number }> }
 /** A card's box is relative to its zone's corner. */
 export interface PlacedZone extends Box { id: string; side: Side; cards: Array<Box & { id: string }> }
-export interface Placed { lysica: Box; zones: PlacedZone[]; bounds: Box }
+/** `first`: what the first look holds to when everything would be too small to read: all but the objectives, which are one drag away then. */
+export interface Placed { lysica: Box; zones: PlacedZone[]; bounds: Box; first: Box }
 
 interface Slot { col: number; row: number; rows: number }
 interface Kept { slots: Map<string, Slot>; cols: number; rows: number; flow: Flow }
@@ -32,11 +34,12 @@ export type Origins = Record<string, { x: number; y: number }>;
 
 /** A zone fills `rows` downwards and then grows sideways, or fills `cols` across and then grows down. */
 type Flow = { rows: number } | { cols: number };
-/** `beside`: how many zones that side holds. Two computers of six rows each, one under the other, are too high to read: there each fills four. */
+/** `beside`: how many zones that side holds. Two computers of six rows each, one under the other, are too high to read: there each fills four. What stands beyond them all
+ *  is one column for as long as that is no higher than the rest: a second one costs the first look more than its height does. */
 const flowOf = (side: Side, shape: Shape, beside: number): Flow => {
   if (shape === 'low') return { rows: 3 };
   if (shape === 'tall') return { cols: side === 'south' ? 2 : 1 };
-  return { rows: side === 'north' || side === 'south' ? 2 : beside > 1 ? 4 : 6 };
+  return { rows: side === 'north' || side === 'south' ? 2 : side === 'beyond' ? 8 : beside > 1 ? 4 : 6 };
 };
 const sameFlow = (a: Flow, b: Flow): boolean => ('rows' in a && 'rows' in b ? a.rows === b.rows : 'cols' in a && 'cols' in b && a.cols === b.cols);
 
@@ -77,12 +80,14 @@ function seat(zone: ZoneIn, flow: Flow, kept: Kept | undefined): Kept {
 
 export const overlap = (a: Box, b: Box, apart = 0): boolean => a.x < b.x + b.w + apart && b.x < a.x + a.w + apart && a.y < b.y + b.h + apart && b.y < a.y + a.h + apart;
 
-/** The side of her a zone stands on: a low screen has room only beside her. */
-export function standsOn(side: Side, shape: Shape): Side {
-  return shape === 'low' ? (side === 'north' ? 'west' : side === 'south' ? 'east' : side) : side;
+/** The side of her a zone is found on: what is beyond the computers lies where they do. A low screen has room only beside her, a tall one in two columns under her. */
+export function standsOn(side: Side, shape: Shape): Exclude<Side, 'beyond'> {
+  if (shape === 'wide') return side === 'beyond' ? 'east' : side;
+  if (side === 'north' || side === 'beyond') return 'west';
+  return shape === 'low' && side === 'south' ? 'east' : side;
 }
 
-const OUT: Record<Side, [number, number]> = { east: [1, 0], west: [-1, 0], north: [0, -1], south: [0, 1] };
+const OUT = { east: [1, 0], west: [-1, 0], north: [0, -1], south: [0, 1] } as const;
 
 /** `memory` is read and written: hand the same one in for the next drawing of the same shape. */
 export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: Origins = {}): Placed {
@@ -99,7 +104,7 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
   const placed: Box[] = [lysica];
   const put = (s: Sized, box: Box) => { at.set(s.zone.id, box); placed.push(box); };
   /** Moves away from Lysica until nothing is near. */
-  const clear = (box: Box, [dx, dy]: [number, number]): Box => {
+  const clear = (box: Box, [dx, dy]: readonly [number, number]): Box => {
     const b = { ...box };
     while (placed.some((p) => overlap(b, p, GAP.columns - 1))) { b.x += dx * STEP; b.y += dy * STEP; }
     return b;
@@ -120,7 +125,7 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
       for (const s of all) { const b = clear({ x: x(s), y, w: s.w, h: s.h }, OUT.south); put(s, b); y = b.y + b.h + GAP.zones; }
       return y;
     };
-    const left = stack([...on('north'), ...on('west')], (s) => -GAP.columns / 2 - s.w);
+    const left = stack([...on('north'), ...on('west'), ...on('beyond')], (s) => -GAP.columns / 2 - s.w);
     const right = stack(on('east'), () => GAP.columns / 2);
     for (const s of on('south')) put(s, clear({ x: -s.w / 2, y: Math.max(left, right), w: s.w, h: s.h }, OUT.south));
   } else {
@@ -131,6 +136,9 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
     }
     for (const s of on('north')) put(s, clear({ x: -s.w / 2, y: lysica.y - GAP.above - s.h, w: s.w, h: s.h }, OUT.north));
     for (const s of on('south')) put(s, clear({ x: -s.w / 2, y: lysica.y + lysica.h + GAP.above, w: s.w, h: s.h }, OUT.south));
+    // Last, so that it moves no other zone; clear of every computer that Fleet placed, so that the way before it is free from top to bottom.
+    const past = Math.max(near, ...sized.filter((s) => s.zone.side === 'east' && !origins[s.zone.id]).map((s) => { const b = at.get(s.zone.id)!; return b.x + b.w + GAP.columns; }));
+    for (const s of on('beyond')) put(s, clear({ x: past, y: -s.h / 2, w: s.w, h: s.h }, OUT.east));
   }
 
   const out = sized.map(({ zone, kept }): PlacedZone => {
@@ -145,7 +153,9 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
       }),
     };
   });
-  return { lysica, zones: out, bounds: around([lysica, ...out]) };
+  const bounds = around([lysica, ...out]);
+  // Beside her a first look that is too small would show less of the work for each objective there is. Under her, on a tall screen, they take nothing from it.
+  return { lysica, zones: out, bounds, first: shape === 'tall' ? bounds : around([lysica, ...out.filter((_, i) => given[i].side !== 'beyond')]) };
 }
 
 export function around(boxes: Box[]): Box {
@@ -166,10 +176,27 @@ export function boxOf(placed: Placed, id: string): Box | null {
 const TIE = { side: 8, gap: CARD.gap / 2, lane: 14, hers: -22, bend: 10 } as const;
 
 /**
- * The corners of the line between a session (or Lysica) and an account, in the gaps between the cards. Out of the session to its
- * left, down the edge of its zone, along the accounts' zone and down the gap beside the account. So those of one computer share
- * their way, and part only at their ends. With the zones where `arrange` puts them it crosses no card. Where the owner put them it
- * still goes round the cards of its own two zones, unless these overlap, but not round a third zone or Lysica: it passes behind.
+ * The way to what stands beyond the computers from a card beside it: down the gap that is free between the two (between the two columns, on a tall screen), and at either
+ * end round the cards that stand between that gap and its own. Null: the owner put one over or under the other, and the way is the one to an account.
+ */
+function across(from: Box, here: Box, to: Box, there: Box): Array<[number, number]> | null {
+  const right = there.x >= here.x + here.w;
+  if (!right && there.x + there.w > here.x) return null;
+  const way = right ? there.x - TIE.lane : there.x + there.w + TIE.lane;
+  /** From a card's side that faces the gap to the gap, from a zone whose edge there is `edge`; `out`: which way the gap is. */
+  const reach = (card: Box, edge: number, out: 1 | -1): Array<[number, number]> => {
+    const side = out > 0 ? card.x + card.w : card.x, y = card.y + card.h / 2, above = card.y - TIE.gap, aside = side + out * TIE.gap;
+    return Math.abs(edge - side) <= FRAME.side ? [[side, y], [way, y]] : [[side, y], [aside, y], [aside, above], [way, above]];
+  };
+  return [...reach(from, right ? here.x + here.w : here.x, right ? 1 : -1), ...reach(to, right ? there.x : there.x + there.w, right ? -1 : 1).reverse()];
+}
+
+/**
+ * The corners of the line between two cards (or from Lysica to one), in the gaps between the cards: from a session to its account, from what works to its objective, from
+ * an objective to the one it is part of. To an account: out of the session to its left, down the edge of its zone, along the accounts' zone and down the gap beside the
+ * account. So those of one computer share their way, and part only at their ends. To what stands beside its zone it goes `across`, and within one zone round the cards
+ * between the two, never out of it. With the zones where `arrange` puts them it crosses no card. Where the owner put them it still goes round the cards of its own two
+ * zones, unless these overlap, but not round a third zone or Lysica: it passes behind.
  */
 export function tieCorners(placed: Placed, shape: Shape, tie: { from: string; to: string }): Array<[number, number]> | null {
   const from = boxOf(placed, tie.from), to = boxOf(placed, tie.to), there = zoneOf(placed, tie.to), here = zoneOf(placed, tie.from) ?? from;
@@ -177,6 +204,12 @@ export function tieCorners(placed: Placed, shape: Shape, tie: { from: string; to
   const lane = shape === 'low' ? placed.bounds.y - TIE.lane : here.y >= there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
   const first = (card: Box, zone: Box) => card.x - zone.x <= FRAME.side;
   const beside = to.x - (first(to, there) ? TIE.side : TIE.gap), middle = to.y + to.h / 2;
+  if (here === there) {
+    const out = from.x - (first(from, here) ? TIE.side : TIE.gap), y = from.y + from.h / 2, above = from.y - TIE.gap;
+    return [[from.x, y], [out, y], ...(out === beside ? [] : [[out, above], [beside, above]]) as Array<[number, number]>, [beside, middle], [to.x, middle]];
+  }
+  const direct = there.side === 'beyond' && here !== from && across(from, here, to, there);
+  if (direct) return direct;
   const end: Array<[number, number]> = [[beside, lane], [beside, middle], [to.x, middle]];
   // Level with it, as the owner may put them side by side: it leaves by the side the account is on.
   const level = lane > here.y && lane < here.y + here.h, right = level && beside > here.x + here.w;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import type { Actor, FleetEvent, SessionInfo } from '@fleet/protocol';
+import { DomainsFile, type Actor, type FleetEvent, type SessionInfo, type TaskInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import type { Hub } from '../fleet/index.ts';
 import { TaskStore } from '../store/index.ts';
@@ -17,7 +17,7 @@ function setup(withTasks = true) {
     cfg: { supervisorGate: 'shadow', allowedPermissionModes: ['default'] }, bus: new EventEmitter(),
     sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']), unread: { running: () => [], has: () => false },
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' }]]), pickAccount: () => ({ id: 'a1' }), fullAccounts: () => new Set(), budget: { start: () => null },
-    db: { setting: () => null, sessionEvents: () => [] },
+    db: { setting: () => null, sessionEvents: () => [] }, domains: { ofFolder: () => 'default' },
     event: (e: FleetEvent) => e,
     rpc: async () => { throw new Error('unknown method workdirs.resolve'); },
     audit: (actor: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ actor, action, data }); },
@@ -217,4 +217,24 @@ test('task routes: a ?limit= that is not a positive whole number falls back to t
   assert.equal(await count('?limit=2.5'), 2, 'a fraction is rounded down, not a 500');
   assert.equal(await count('?limit=1'), 1);
   for (const limit of ['1000', '1e20']) assert.equal(await count(`?limit=${limit}`), 200, `limit=${limit}: the store's cap`);
+});
+
+test('H-13 AC-1: both task routes say which of the owner\'s domains a task is in: its session\'s, also where the file gives the folder to another, and without a session the one of its folder; it is worked out for who reads it and never kept', async () => {
+  const domains = { file: '/etc/domains.json', ...DomainsFile.parse({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: '/srv/shop' }] }, { id: 'home', name: 'Home', folders: [{ path: '/srv/home', node: 'n1' }] }] }) };
+  const w = await world(undefined, null, undefined, { domains }, { tasks: true });
+  try {
+    await w.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], session: { cwd: '/srv/home/garden' } });
+    const add = (cwd: string, sessionId: string | null) => {
+      const { task } = w.db.tasks.add({ key: cwd, objective: `In ${cwd}`, output: '', done: { kind: 'owner' }, nodeId: 'n1', cwd, accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' });
+      return sessionId ? w.db.tasks.update(task.id, { attempts: 0 }, { status: 'working', attempts: 1, sessionId })! : task;
+    };
+    // Its session is in «home» by the folder it runs in; the file has the task's own folder in the bakery.
+    const all = [add('/srv/shop/site', null), add('/srv/shop', 's-n1'), add('/srv/shop/old', 's-gone'), add('/elsewhere', null)];
+    const { base, cookie } = await owner(w), ask = async (path: string) => (await fetch(`http://${base}${path}`, { headers: { cookie } })).json();
+    const { tasks } = await ask('/api/tasks?active=1') as { tasks: TaskInfo[] };
+    const want = ['bakery', 'home', 'bakery', 'default'];
+    assert.deepEqual(all.map((t) => tasks.find((x) => x.id === t.id)?.domain), want);
+    assert.deepEqual(await Promise.all(all.map(async (t) => (await ask(`/api/tasks/${t.id}`) as TaskInfo).domain)), want);
+    assert.deepEqual(all.map((t) => w.db.tasks.get(t.id)!.domain), [undefined, undefined, undefined, undefined], 'nothing of it is on record');
+  } finally { await w.done(); }
 });

@@ -259,8 +259,8 @@ PUT    /api/memory/facts/:id/general {general: boolean} -> {fact}  (owner only: 
 POST   /api/memory/facts/:id/forget     -> {fact, also, stillKept}  (closed and erased; `also`: the ids of the older versions erased with it; `stillKept`: `{id, author, integrity, closed}` of what is left of it, never its words: «Memory»)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
 POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
-GET    /api/tasks?active=1&unseen=1&limit= -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200; unseen: those whose end the owner has yet to see, «Tasks»; with active both, and those that go on come first, so the limit leaves none of them out for one that ended)
-GET    /api/tasks/:id                   -> TaskInfo
+GET    /api/tasks?active=1&unseen=1&limit= -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200; unseen: those whose end the owner has yet to see, «Tasks»; with active both, and those that go on come first, so the limit leaves none of them out for one that ended; each with its `domain`, once there are domains, «Tasks»)
+GET    /api/tasks/:id                   -> TaskInfo  (with its `domain`, as in the list)
 POST   /api/tasks/:id/cancel            -> TaskInfo  (its worker is stopped within 30 s, or left running: «Tasks»)
 POST   /api/tasks/:id/confirm {ok, mark?} (human only) -> TaskInfo  (the owner's word on a task whose check is the owner; mark: «An answer sent twice»)
 GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
@@ -1185,6 +1185,8 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events and which ends with them. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
+- **Every open one but a to-do is a card on the map** (H-13; `packages/web/src/mission/scene.ts`): its domain once there are any, what it is part of, who works on it, its next step and what it waits for. For a look it is tied to the card of each session that works on one of its
+  tasks, or to the task's own card where that has no session, and to the one it is part of. It reads as working while one of those does, never as needing the owner, for what asks is a card of its own. A change is on the map within a second (`objectives.spec.ts`: the middle of three, for each kind of change). To-dos (A-13) are not on it.
 - **The owner reads one on its page** (H-13), `#/workstream/<id>`, where it is called an objective (`packages/web/src/workstreams/`): what it is for and when it is finished, its domain once there are any, what it
   is part of, its next step and what it waits for with who said so and when, the sessions on it, its parts, and its timeline, the newest first, 50 entries and then all. Open or closed, with what was learned. **The page only reads:** the owner changes one by telling Lysica, or over the
   API. Whoever holds the pen of an entry is said by its `source`, and one marked `outside` stands apart under «Somebody else's words»; nothing written in one is ever a link or a button. It asks again at every
@@ -1194,6 +1196,8 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 A task is a brief the hub hands a new worker, with an outcome only its done-check can make `solved` (Mili's mailbox
 and claims backstop, CreditComex's outcomes). Code: `packages/hub/src/tasks/`, rules in `rules/tasks.ts`, records
 in `store/tasks.ts` (the hub's SQLite file).
+- **Its domain** (H-13): once the owner has domains, `GET /api/tasks` and `GET /api/tasks/:id` say each task's, `TaskInfo.domain`: that of its worker's session while the hub has that session, else the one of its folder, by the rule of a new session («Domains»), and `default` for a folder in none. It is
+  worked out for the answer and kept nowhere, no other answer has it, and nothing is decided by it.
 - **Filing** (`POST /api/tasks`, the owner or Lysica; audited `audit.task`, Lysica's through the provenance gate):
   `objective` (≤ 4,000 characters, the worker's first prompt), `output` (≤ 500), `done` (`{kind: 'file', path,
   contains?}`: a file the worker leaves in its folder, holding `contains` when given; `{kind: 'owner'}`: the owner

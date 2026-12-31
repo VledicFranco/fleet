@@ -19,11 +19,11 @@ type ZoneNode = Node<{ zone: Zone; side: Position }, 'zone'>;
 type CardNode = Node<{ card: Card }, 'card'>;
 type AnyNode = LysicaNode | ZoneNode | CardNode;
 
-const ZONE_ICON: Record<Zone['kind'], IconName> = { computer: 'computer', life: 'heart', board: 'board', machine: 'gauge' };
+const ZONE_ICON: Record<Zone['kind'], IconName> = { computer: 'computer', life: 'heart', board: 'board', machine: 'gauge', objectives: 'target' };
 /** Where a zone's line leaves her, and where it ends. */
-const FACING: Record<Side, [from: Position, to: Position]> = { east: [Position.Right, Position.Left], west: [Position.Left, Position.Right], north: [Position.Top, Position.Bottom], south: [Position.Bottom, Position.Top] };
+const FACING: Record<ReturnType<typeof standsOn>, [from: Position, to: Position]> = { east: [Position.Right, Position.Left], west: [Position.Left, Position.Right], north: [Position.Top, Position.Bottom], south: [Position.Bottom, Position.Top] };
 /** On a tall screen all of them run down between the two columns, and each turns off to the head of its zone. */
-const line = (side: Side, shape: Shape): [from: Position, to: Position] => (shape === 'tall' ? [Position.Bottom, FACING[side === 'north' ? 'west' : side][1]] : FACING[standsOn(side, shape)]);
+const line = (side: Side, shape: Shape): [from: Position, to: Position] => (shape === 'tall' ? [Position.Bottom, FACING[standsOn(side, shape)][1]] : FACING[standsOn(side, shape)]);
 
 /** Takes the camera to a zone or a card: for what is drawn inside React Flow. */
 const GoTo = createContext<(id: string) => void>(() => undefined);
@@ -53,13 +53,14 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
   const { zone, side } = data;
   const goTo = useContext(GoTo);
   const cards = zone.cards.filter((c) => c.kind !== 'invite');
-  const open = zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
+  // The objectives have no page of all of them: their name brings them near.
+  const open = zone.kind === 'objectives' ? null : zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
   const says = zone.node && !zone.node.online ? 'offline' : zone.full ? `${TONE_WORDS[zone.tone]}, starts no new worker` : zone.unsolved ? `${TONE_WORDS[zone.tone]}, a task ended unsolved` : TONE_WORDS[zone.tone];
   return (
     <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
       <Handle id={side} type="target" position={side} isConnectable={false} />
       <header className="zone-head">
-        <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><span className="zone-name"><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</span></button>
+        <button className="zone-title" onClick={() => (open === null ? goTo(id) : navigate(open))} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><span className="zone-name"><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</span></button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
         {zone.node?.online && <ZoneTakes id={zone.node.id} />}
         <ToneIcon tone={zone.tone} unsolved={zone.unsolved} size={17} label={says} />
@@ -150,7 +151,7 @@ const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Ro
     const { left, top } = wrapper.current!.getBoundingClientRect(), all = 'touches' in e ? [...e.touches] : [e];
     return [all.reduce((sum, t) => sum + t.clientX, 0) / all.length - left, all.reduce((sum, t) => sum + t.clientY, 0) / all.length - top];
   };
-  const first = () => viewOf(placed.bounds, room, { fill: shape === 'tall' });
+  const first = () => { const fill = shape === 'tall', v = viewOf(placed.bounds, room, { fill }); return v.whole ? v : { ...viewOf(placed.first, room, { fill }), whole: false }; };
   const all = () => { const v = viewOf(placed.bounds, room); return v.whole ? v : viewOf(placed.bounds, room, TILES); };
   const frame = (duration: number) => void flow.setViewport(afar.current ? all() : first(), { duration: still() ? 0 : duration });
   const { x, y, w, h } = placed.bounds;

@@ -7,9 +7,10 @@ import { memo, useContext, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { accountRefused, attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, PLAN_ENDED, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageBack, UsageFigure, usageLine, usageNow, usageOld, usageRead, usageSaid, useLost, useTick, type Tone } from '../kit/index.ts';
+import { accountRefused, attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, PLAN_ENDED, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, TONE_WORDS, ToneIcon, usageBack, UsageFigure, usageLine, usageNow, usageOld, usageRead, usageSaid, useLost, useTick, workstreamPath, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import { watchBrowser } from '../browser/index.ts';
+import { gistOf, nextText, waitsText } from '../workstreams/index.ts';
 import { endedOn, type Card, type OnAccount } from './scene.ts';
 
 /** Opens the login of an account in a session of its own. */
@@ -93,7 +94,31 @@ function Task({ c }: { c: Of<'task'> }) {
     <Frame tone={c.tone} unsolved={unsolved} name={t.objective} says={says} gist={ended && says} open={() => open(t)} testId="task-card" icon={icon(26)} data={{ 'data-status': t.status }}>
       <Head tone={c.tone} unsolved={unsolved} name={t.objective} icon={icon(14)} />
       <p className="mc-meta">{says}{ended && ` ${relTime(t.finishedAt ?? t.updatedAt)}`}, try {t.attempts}/{t.maxAttempts}{!ended && `, due ${relTime(t.deadlineAt)}`}</p>
+      {c.domain && <p className="mc-task"><DomainTag d={c.domain} size={12} className="mc-part" /></p>}
       <p className="mc-last">{t.reason && !waits ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
+    </Frame>
+  );
+}
+
+/** What an objective is for, what is next and what holds it up, and who works on it (H-13). Its near face is four lines at most, all that a card holds. */
+function Objective({ c }: { c: Of<'objective'> }) {
+  const { next, waits, objective, id } = c.workstream, gist = gistOf(c.workstream);
+  useTick(60_000); // the day it waits for becomes «today» by itself
+  const of = c.partOf === null ? null : `part of ${c.partOf}`, at = c.workers.join(', ');
+  return (
+    <Frame tone={c.tone} name={objective} says={[TONE_WORDS[c.tone], c.domain?.name, of, at && `${at} at work`, next && nextText(next.step), waits && waitsText(waits), !next && !waits && gist].filter(Boolean).join('. ')} gist={gist}
+      about={[objective, c.domain?.about, of].filter(Boolean).join('\n')} open={() => navigate(workstreamPath(id))} testId="objective-card" icon={<Icon name="target" size={26} />} className="mc-objective" data={{ 'data-workstream': String(id) }}>
+      <Head tone={c.tone} name={objective} icon={<Icon name="target" size={14} />} />
+      {(c.domain || of || at) && (
+        <p className="mc-meta">
+          <DomainTag d={c.domain} size={12} className="mc-part" />
+          {at && <span className="mc-part"><Icon name="terminal" size={12} /><span>{at}</span></span>}
+          {of && <span className="mc-part"><span>{of}</span></span>}
+        </p>
+      )}
+      {next && <p className="mc-task" title={next.step}><Icon name="forward" size={12} /><span>{nextText(next.step)}</span></p>}
+      {waits && <p className="mc-task"><Icon name="clock" size={12} /><span>{waitsText(waits)}</span></p>}
+      {!next && !waits && <p className="mc-last">{gist}</p>}
     </Frame>
   );
 }
@@ -192,6 +217,7 @@ export const CardView = memo(function CardView({ card: c }: { card: Card }) {
   switch (c.kind) {
     case 'session': return <Session c={c} />;
     case 'task': return <Task c={c} />;
+    case 'objective': return <Objective c={c} />;
     case 'account': return <Account c={c} />;
     case 'release': return <Release c={c} />;
     case 'plugin': return <Plugin c={c} />;
