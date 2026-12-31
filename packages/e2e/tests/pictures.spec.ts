@@ -240,6 +240,12 @@ test('image first, words after: with a mouse the words have the keys once one is
   await box.fill('look: ');
   await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL)]);
   await typed('picked with words there', 'look: ');
+  await box.fill('and why?');
+  await box.evaluate((e: HTMLTextAreaElement) => { e.setSelectionRange(0, 0); });
+  await page.getByTestId('picture-field').setInputFiles([file('d.png', png(41, [1, 2, 3]))]);
+  await expect(box).toBeFocused();
+  await page.keyboard.type('What is this ');
+  await expect(box, 'the caret stood at the very beginning').toHaveValue('What is this and why?');
 });
 
 test('by touch a tap in the middle of an image leaves it, its two buttons meet neither each other nor the next image, no keyboard comes up, and what is new or was not taken is in sight', async ({ browser }) => {
@@ -289,6 +295,18 @@ test('by touch a tap in the middle of an image leaves it, its two buttons meet n
   await page.getByTestId('picture-field').setInputFiles([file('last.png', png(33, [9, 9, 9]))]);
   await ready(page, 10);
   expect(await whole(9), 'the newest').toBe(true);
+  // Who is writing keeps the keyboard, whatever is pressed at the images.
+  await page.getByTestId('composer').tap();
+  await page.keyboard.type('look');
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Remove image 10' }).tap();
+  await expect(row).toHaveCount(9);
+  expect(await written(), 'removed while the words were written').toBe(true);
+  const [after] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('picture-add').tap()]);
+  await after.setFiles([file('last.png', png(34, [9, 9, 9]))]);
+  await ready(page, 10);
+  await page.keyboard.type(' here');
+  await expect(page.getByTestId('composer')).toHaveValue('look here');
   await ctx.close();
 });
 
@@ -309,6 +327,16 @@ test('a page opened anew while images are on their way says which did not get th
   await picture(page, 'anew.png');
   await page.unroute('**/api/sessions/*/pictures');
   go();
+  // One that is there already, and what is no image, stand for none of them: neither now nor once the page was opened anew again.
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL), { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('some notes') }]);
+  const both = 'Images 2 and 3 had not reached the session\'s computer as this page was opened anew.Image 4: That is no image Fleet can send: only PNG, JPEG, WebP and GIF.';
+  await expect(wrong).toHaveText(both);
+  await page.reload();
+  await expect(wrong).toHaveText(both);
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Remove image 4' }).click();
+  await expect(page.getByTestId('picture')).toHaveCount(3);
+  await expect(send).toBeDisabled();
   await page.getByTestId('picture-field').setInputFiles([file('b.png', VIOLET)]);
   await ready(page, 2);
   await expect(wrong).toHaveText('Image 3 had not reached the session\'s computer as this page was opened anew.');
@@ -318,6 +346,24 @@ test('a page opened anew while images are on their way says which did not get th
   await expect(send).toBeEnabled();
   await send.click();
   await last('anew', new RegExp(`^${saw(CORAL, VIOLET)}\\. Echo: What is the difference`));
+});
+
+test('a second tab of the same session says that an image is not there while the first still sends it, and has it once that one does', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'tabs'), other = await page.context().newPage();
+  await open(page, s);
+  const go = await answers(page, { waits: [VIOLET] });
+  await page.getByTestId('composer').fill('look');
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL), file('b.png', VIOLET)]);
+  await ready(page, 1);
+  await other.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(other.getByTestId('pictures-wrong')).toContainText('Image 2 had not reached');
+  await expect(other.getByTestId('composer-send')).toBeDisabled();
+  go();
+  for (const one of [page, other]) {
+    await ready(one, 2);
+    await expect(one.getByTestId('pictures-wrong')).toHaveCount(0);
+    await expect(one.getByTestId('composer-send')).toBeEnabled();
+  }
 });
 
 test('an image sent alone while Claude works on another one is said to wait, until Claude read it', async ({ page }) => {

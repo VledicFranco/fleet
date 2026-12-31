@@ -69,6 +69,11 @@ let pressedIn: HTMLElement | null = null, stayed: Element | null = null;
  * the keys, and every browser does for a button that is off; or where it was, for a press that moves no focus.
  */
 const isBeside = (on: Element): boolean => place !== null && (place.contains(on) || (place === pressedIn && (on === stayed || on.contains(place))));
+/**
+ * On a button beside a field: who writes in that field keeps the keys as they press it, and on a phone the keyboard. For nobody else: where the focus stays elsewhere, the browser says so
+ * again as its window has the keys back (a picker was closed), and that ends what the press began.
+ */
+export const keepsKeys = (e: { currentTarget: Element; preventDefault: () => void }): void => { const on = document.activeElement; if (takesLetters(on) && e.currentTarget.closest(WRITES)?.contains(on)) e.preventDefault(); };
 /** The field the page itself brought the owner to, until they sent something from it or went there themselves. */
 let brought: HTMLElement | null = null;
 

@@ -18,7 +18,7 @@ export { useQuestion, type Question } from './question.ts';
 export * from './icons.tsx';
 export * from './widgets.tsx';
 export { WhyBack } from './back.tsx';
-export { awaitLine, composes, followWriting, giveBack, herLine, herLineOpen, herLineUnder, inSight, leftIn, lineGoes, lineIsThere, onlyBrought, takesLetters, typing, writeOn, writes } from './keys.ts';
+export { awaitLine, composes, followWriting, giveBack, herLine, herLineOpen, herLineUnder, inSight, keepsKeys, leftIn, lineGoes, lineIsThere, onlyBrought, takesLetters, typing, writeOn, writes } from './keys.ts';
 export * from './particles.tsx';
 export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';

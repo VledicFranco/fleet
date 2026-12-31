@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { happens, put } from '../page.testkit.ts';
-import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
+import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, keepsKeys, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
 
 test('a letter, a sign, an accent that waits for its letter and what Option gives on a Mac write; Space, «/», the browser\'s own and what only moves do not', () => {
   const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => writes({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...held });
@@ -127,6 +127,9 @@ test('a press anywhere in a box that says it is there for its field leads the wo
   assert.equal(leftIn(), words, 'the focus stayed where it was');
   await happens('focusin', { target: chat });
   assert.equal(leftIn(), undefined, 'and now it was gone to');
+  // Who presses a button there with the keys in the words keeps them, and nobody else keeps them where they are.
+  const stays = (at: El | null) => { let kept = false; page.activeElement = at; keepsKeys({ currentTarget: send as unknown as Element, preventDefault: () => { kept = true; } }); return kept; };
+  assert.deepEqual([words, typed, chat, send, body, null].map(stays), [true, false, false, false, false, false]);
   // Out of the terminal by F6: what it stands in has the focus then too, and nothing of it was pressed.
   page.activeElement = typed;
   await happens('focusin', { target: typed });

@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { PICTURE_TYPES, picturesText } from '@fleet/protocol/browser';
 import { isStuck, type Tray, type trayOf } from '../data/index.ts';
-import { AnswerButton, Icon } from '../kit/index.ts';
+import { AnswerButton, Icon, keepsKeys } from '../kit/index.ts';
 
 type Owns = ReturnType<typeof trayOf>;
 const TYPES = Object.keys(PICTURE_TYPES).join(',');
@@ -45,7 +45,7 @@ export function PictureButton({ add, refuse }: { add: (files: Iterable<File>) =>
   return (
     <>
       <input ref={field} type="file" accept={TYPES} multiple hidden data-testid="picture-field" onChange={(e) => { add(e.target.files ?? []); e.target.value = ''; }} />
-      <button type="button" className="icon-btn picture-add" title="Add images" aria-label="Add images" data-testid="picture-add"
+      <button type="button" className="icon-btn picture-add" title="Add images" aria-label="Add images" data-testid="picture-add" onMouseDown={keepsKeys}
         onClick={() => { if (refuse) refuse(); else field.current?.click(); }}><Icon name="image" /></button>
     </>
   );
@@ -66,13 +66,13 @@ function heard({ pictures }: Tray): string {
 /** What is brought into sight stands this far from the edge of its row: clear of where that fades (pictures.css). */
 const CLEAR_PX = 32;
 /**
- * Where they are more than their row shows, the newest is brought into sight as it comes, and so is one that was not taken, as that is known. Counts how often: what stands under
+ * Where they are more than their row shows, the newest is brought into sight as it comes, and so is one that was not taken, as that is known, and one that took the place of a lost one. Counts how often: what stands under
  * a finger is another one then. The row alone moves, never the page. One that goes sideways fades where it goes on (`data-more`): whole squares alone would look like all of them.
  */
 function useInSight({ pictures }: Tray) {
   const row = useRef<HTMLUListElement>(null), had = useRef<readonly string[]>([]), [moves, setMoves] = useState(0);
   useLayoutEffect(() => {
-    const is = pictures.map((p) => `${p.key}${isStuck(p) ? ' stuck' : ''}`), fresh = is.filter((x) => !had.current.includes(x)), at = is.indexOf(fresh.find((x) => x.endsWith('stuck')) ?? fresh.at(-1) ?? '');
+    const is = pictures.map((p) => `${p.key}${p.back ? ' back' : ''}${isStuck(p) ? ' stuck' : ''}`), fresh = is.filter((x) => !had.current.includes(x)), at = is.indexOf(fresh.find((x) => x.endsWith('stuck')) ?? fresh.at(-1) ?? '');
     had.current = is;
     const box = row.current, one = box?.children[at];
     if (!box || !one || (box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight)) return;
@@ -95,8 +95,8 @@ function useInSight({ pictures }: Tray) {
   return { row, moves };
 }
 
-/** `onPressed`: a button that may have had the keyboard is gone, or does nothing more. */
-export function PictureRow({ tray, now, onPressed }: { tray: Owns; now: Tray; onPressed: () => void }) {
+/** `takes`: an image can still go to the session. `onPressed`: a button that may have had the keyboard is gone, or does nothing more. */
+export function PictureRow({ tray, now, takes, onPressed }: { tray: Owns; now: Tray; takes: boolean; onPressed: () => void }) {
   const { row, moves } = useInSight(now);
   const wrong = [...troubles(now), ...(now.note ? [now.note.replace(/[^.]$/, '$&.')] : [])];
   return (
@@ -107,8 +107,8 @@ export function PictureRow({ tray, now, onPressed }: { tray: Owns; now: Tray; on
           {now.pictures.map((p, i) => (
             <li key={p.key} className="picture" data-state={p.id ? 'here' : isStuck(p) ? 'failed' : 'going'} data-testid="picture">
               {p.thumb ? <img src={p.thumb} alt={`Image ${i + 1}`} /> : <Icon name="image" />}
-              {p.again && <AnswerButton answers={`${p.key} ${moves}`} type="button" className="icon-btn picture-again" onClick={() => { p.again?.(); onPressed(); }} title="Try again" aria-label={`Try image ${i + 1} again`} data-testid="picture-again"><Icon name="refresh" /></AnswerButton>}
-              <AnswerButton answers={`${p.key} ${moves}`} type="button" className="icon-btn picture-remove" onClick={() => { tray.remove(p.key); onPressed(); }} title="Remove" aria-label={`Remove image ${i + 1}`} data-testid="picture-remove"><Icon name="close" size={14} /></AnswerButton>
+              {takes && p.again && <AnswerButton answers={`${p.key} ${moves}`} type="button" className="icon-btn picture-again" onMouseDown={keepsKeys} onClick={() => { p.again?.(); onPressed(); }} title="Try again" aria-label={`Try image ${i + 1} again`} data-testid="picture-again"><Icon name="refresh" /></AnswerButton>}
+              <AnswerButton answers={`${p.key} ${moves}`} type="button" className="icon-btn picture-remove" onMouseDown={keepsKeys} onClick={() => { tray.remove(p.key); onPressed(); }} title="Remove" aria-label={`Remove image ${i + 1}`} data-testid="picture-remove"><Icon name="close" size={14} /></AnswerButton>
             </li>
           ))}
         </ul>
