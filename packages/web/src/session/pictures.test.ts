@@ -2,10 +2,10 @@
 // where it does not arrive.
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { NO_PICTURE, PICTURE_MAX, PICTURES_MAX } from '@fleet/protocol/browser';
-import { takeUp, trayOf, wsManager } from '../data/index.ts';
+import { NOT_TAKEN, takeUp, trayOf, wsManager } from '../data/index.ts';
 import { answered, calls, draw, happens, hub, hubSocket, newPage, put, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { pastedPictures } from './Pictures.tsx';
@@ -19,6 +19,8 @@ let socket: ReturnType<typeof hubSocket>;
 beforeEach(async () => { newPage(); socket = hubSocket(); await wait(10); wsManager.start(); await socket.opens({ nodes: [NODE] }); });
 afterEach(() => wsManager.stop());
 
+/** A button that just came takes no tap yet (kit/moved.ts). */
+const stands = () => wait(500);
 /** A hub that takes the pictures of `id`: each gets the next of these ids. */
 const takesPictures = (id: string) => { let n = 0; hub.set(`/api/sessions/${id}/pictures`, () => ({ id: String(++n).padStart(32, '0'), type: 'image/png', bytes: 9 })); };
 const ID = (n: number) => String(n).padStart(32, '0');
@@ -64,6 +66,7 @@ test('nothing is sent while one is on its way or did not get there; that one is 
   assert.deepEqual(states(p), [2, 'Image 2: Its computer could not keep the image (ENOSPC).', true]);
   assert.equal(p.text('composer-holds'), 'Remove the image that was not taken, or try it again.');
   takesPictures('p2');
+  await stands();
   await p.tap('picture-again');
   await settled();
   // The hub gives this one the id of the first: the same picture is there once.
@@ -251,8 +254,123 @@ test('a hub that has too many images waiting for that computer says so on the im
   await wait(10_000);
   assert.deepEqual([asked(), states(p)], [1, [1, 'Image 1: Too many images are on their way to that computer already: try this one again in a moment.', true]]);
   takesPictures('q3');
+  await stands();
   await p.tap('picture-again');
   await settled();
   assert.deepEqual([asked(), states(p)], [2, [1, null, false]]);
+  await p.close();
+});
+
+/** A page opened anew on what the one before kept of `from`: a session this page has not drawn yet. */
+const anew = async (from: string, id: string) => { localStorage.setItem(`fleet.pictures.${id}`, localStorage.getItem(`fleet.pictures.${from}`)!); return draw(view(session(id))); };
+
+test('a page opened anew while images were on their way says which are not there, and sends nothing until each is removed or added again, in its place', async () => {
+  const p = await draw(view(session('l1')));
+  let asked = 0;
+  hub.set('/api/sessions/l1/pictures', () => (++asked === 1 ? { id: ID(1) } : new Promise(() => undefined)));
+  await pick(p, new File(['<html>'], 'x.png', { type: 'image/png' }), png(1), png(2), png(3));
+  assert.equal(p.with('pictures', 'data-state'), 4);
+  await p.close();
+  const next = await anew('l1', 'l2'), at = takesPrompts('l2');
+  await wait(1000);
+  assert.deepEqual(states(next), [3, 'Images 2 and 3 had not reached the session\'s computer as this page was opened anew.', true], 'not the one that was no image, which its owner was told');
+  assert.equal(next.text('composer-holds'), 'Add those images again, or remove them.');
+  await next.fire('composer', 'onChange', { target: { value: 'what differs in these three?' } });
+  await next.fire('composer', 'onKeyDown', { key: 'Enter', ctrlKey: true, preventDefault: () => undefined });
+  assert.deepEqual(at.asked, []);
+  let n = 6;
+  hub.set('/api/sessions/l2/pictures', () => ({ id: ID(++n) }));
+  await pick(next, png(4));
+  assert.deepEqual([trayOf('l2').get().pictures.map((x) => x.id), states(next)], [[ID(1), ID(7), undefined], [3, 'Image 3 had not reached the session\'s computer as this page was opened anew.', true]]);
+  assert.equal(next.text('composer-holds'), 'Add that image again, or remove it.');
+  await pick(next, png(5), png(6));
+  assert.deepEqual([trayOf('l2').get().pictures.map((x) => x.id), states(next)], [[ID(1), ID(7), ID(8), ID(9)], [4, null, false]]);
+  await next.close();
+  // Removed instead: the message goes with those that are there.
+  const third = await anew('l1', 'l3'), last = takesPrompts('l3');
+  for (let i = 0; i < 2; i++) { await stands(); const { key } = trayOf('l3').get().pictures.find((x) => x.lost)!; await act(async () => trayOf('l3').remove(key)); }
+  await third.tap('composer-send');
+  await wait(50);
+  assert.deepEqual(last.asked.map((b) => b.pictures), [[ID(1)]]);
+  await third.close();
+});
+
+test('a page that is full of images that never got there takes as many again', async () => {
+  localStorage.setItem('fleet.pictures.l4', JSON.stringify(Array.from({ length: PICTURES_MAX }, () => ({ thumb: '' }))));
+  const p = await draw(view(session('l4')));
+  takesPictures('l4');
+  await pick(p, ...Array.from({ length: PICTURES_MAX }, (_, i) => png(i)));
+  assert.deepEqual(states(p), [PICTURES_MAX, null, false]);
+  await p.close();
+});
+
+test('images alone that wait are not read by the prompt of images before them: only by one that came since, with as many', async () => {
+  const PROMPT = '[Image #1] [Image #2]', s = session('r1', { state: 'busy', lastPrompt: PROMPT }), at = takesPrompts('r1');
+  const event = (id: number, kind: string, data: object = {}, sessionId = 'r1') => ({ id, at: '2026-01-01T00:00:00Z', kind, sessionId, data });
+  await socket.opens({ nodes: [NODE], sessions: [s], events: [event(5, 'hook.UserPromptSubmit', { prompt: PROMPT })] });
+  takesPictures('r1');
+  at.says = () => ({ accepted: false, queued: true });
+  const p = await draw(view(s)), QUEUED = 'Sent. Claude is working and reads it when it is done.';
+  await pick(p, png());
+  await p.tap('composer-send');
+  await wait(50);
+  assert.equal(p.text('composer-sent'), QUEUED);
+  await socket.says({ t: 'event', event: event(6, 'hook.UserPromptSubmit', { prompt: PROMPT }, 'another') });
+  await socket.says({ t: 'event', event: event(7, 'hook.UserPromptSubmit', { prompt: 'words that somebody typed' }) });
+  await p.show(view(session('r1', { state: 'busy', lastPrompt: 'words that somebody typed' })));
+  assert.equal(p.text('composer-sent'), QUEUED);
+  // Its Enter was never pressed: that is said, though the prompt before it had images too.
+  await socket.says({ t: 'event', event: event(8, 'session.submit.undelivered', { reason: 'gone' }) });
+  await p.show(view(s));
+  assert.equal(p.text('composer-sent'), NOT_TAKEN);
+  await socket.says({ t: 'event', event: event(9, 'hook.UserPromptSubmit', { prompt: '[Image #3]' }) });
+  assert.equal(p.text('composer-sent'), null, 'read after all');
+  // One whose first answer was lost, and that waits by what the second says.
+  at.lost = 'back';
+  await pick(p, png(2));
+  await p.tap('composer-send');
+  await wait(50);
+  at.lost = null;
+  await wait(3500);
+  assert.deepEqual([at.typed.length, p.text('composer-sent')], [2, QUEUED]);
+  await p.close();
+});
+
+test('a hub that is away while an image is on its way costs no try: it goes on by itself once the hub is back, however long that took', async () => {
+  const p = await draw(view(session('h1')));
+  let asked = 0, there = true;
+  hub.set('/api/sessions/h1/pictures', () => { asked++; if (!there) throw new TypeError('Failed to fetch'); return { id: ID(1) }; });
+  there = false;
+  await pick(p, png());
+  assert.equal(asked, 1);
+  await socket.gone();
+  await wait(60_000);
+  assert.deepEqual([asked, states(p)], [1, [1, null, true]], 'nothing is asked of a hub that is not there, and nothing is wrong with the image');
+  there = true;
+  await socket.opens({ nodes: [NODE] });
+  await wait(1000);
+  await settled();
+  assert.deepEqual([asked, states(p)], [2, [1, null, false]]);
+  // A hub that is there and never answers for this one image: three tries, and the owner is told.
+  there = false;
+  await pick(p, png(2));
+  for (let i = 0; i < 4; i++) { await wait(4000); await settled(); }
+  assert.deepEqual([asked, states(p)], [5, [2, 'Image 2: It did not reach the session\'s computer.', true]]);
+  await p.close();
+});
+
+test('two quick taps on «Remove» take out one image: the next, which comes under the finger, takes none for a moment', async () => {
+  const p = await draw(view(session('t1')));
+  let n = 0;
+  hub.set('/api/sessions/t1/pictures', () => ({ id: ID(++n) }));
+  await pick(p, png(1), png(2), png(3));
+  await stands();
+  await p.tap('picture-remove');
+  await wait(120);
+  await p.tap('picture-remove');
+  assert.deepEqual(trayOf('t1').get().pictures.map((x) => x.id), [ID(2), ID(3)]);
+  await stands();
+  await p.tap('picture-remove');
+  assert.deepEqual(trayOf('t1').get().pictures.map((x) => x.id), [ID(3)]);
   await p.close();
 });

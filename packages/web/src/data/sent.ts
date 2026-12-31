@@ -10,14 +10,15 @@ import { MARK_KEPT_MS, MARK_LATE_MS, picturesText, promptWords, withoutPictures 
 import { api, ApiError, errorText, unanswered } from './api.ts';
 import { sessionName } from './name.ts';
 import { trayOf, type Attached } from './pictures.ts';
+import { isThere, sleep, TICK_MS } from './reach.ts';
 import { draftOf, ui } from './store.ts';
 import { wsManager } from './ws.ts';
 
 /**
  * `resent`: its answer came only as it was sent again, so the event that shows it may have come before that, or while the page had no hub.
- * One of these that was `queued` then, and by now waits no more, is `accepted`.
+ * One of these that was `queued` then, and by now waits no more, is `accepted`. `after`: Sending.after.
  */
-export type Sent = RpcResults['session.submit'] & { resent?: true };
+export type Sent = RpcResults['session.submit'] & { resent?: true; after?: number };
 /** One message on its way. */
 export interface Sending {
   mark: string; box: string; session: string; text: string; at: number;
@@ -36,7 +37,6 @@ export class NotKnown extends Error {
   constructor(readonly back: boolean) { super('Nobody can tell whether it arrived.'); }
 }
 
-export const TICK_MS = 250;
 /** The longest pause before it is sent again. */
 const PAUSE_MS = 3000;
 /** Longer than the hub waits for a session's computer. What a slow network does not bring in that is given twice as long the next time, up to four times this. */
@@ -63,8 +63,17 @@ const lines = (text: string): string => `\n${text.split('\n').map(promptWords).f
 /** Whether a session took these words, by the last prompt it had: they are whole lines of it, for those that waited for its turn go in as one, one per line. */
 export const reads = (prompt: string, text: string): boolean => lines(prompt).includes(lines(text));
 
-/** The same of a message, whose words can be none: then by its pictures alone, as many as it had. */
-export const readsIt = (prompt: string, x: { text: string; pictures?: readonly unknown[] }): boolean => (x.text.trim() ? reads(prompt, x.text) : withoutPictures(prompt).pictures >= (x.pictures?.length ?? 1));
+/**
+ * The same of a message, whose words can be none. Pictures alone look like any others, those of the prompt before them too: they are read once
+ * their session took a prompt since they were sent (`after`) that has as many. `prompt`: its last one, whole, of which an event may have the beginning alone.
+ */
+export function readsIt(prompt: string, x: Pick<Sending, 'session' | 'text' | 'after'> & { pictures?: readonly unknown[] }): boolean {
+  if (x.text.trim()) return reads(prompt, x.text);
+  return wsManager.getState().events.some((e) => {
+    if (e.kind !== 'hook.UserPromptSubmit' || e.sessionId !== x.session || e.id <= (x.after ?? 0) || typeof e.data.prompt !== 'string' || !e.data.prompt) return false;
+    return withoutPictures(prompt.startsWith(e.data.prompt) ? prompt : e.data.prompt).pictures >= (x.pictures?.length ?? 1);
+  });
+}
 /** A message in a few words: what was written, or how many images it was. */
 export const saidOf = (x: { text: string; pictures?: readonly unknown[] }): string => [x.pictures?.length ? picturesText(x.pictures.length) : '', x.text.trim() && `«${x.text}»`].filter(Boolean).join(' and ');
 
@@ -114,7 +123,6 @@ function waitsBehind(x: Sending): boolean {
 // ------------------------------------------------------------------ sending it
 /** An id of this page's own, a message's or a start's (new-session/start.ts), by which the hub does it once. The page may be served by plain http inside the VPN, where a browser has no `crypto.randomUUID`. */
 export const newMark = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Asks the hub, for `within` at most. Given up once nothing brings an answer any more: over a network that went silent the browser would wait for
@@ -131,8 +139,6 @@ async function ask(x: Sending, body: object, within: number, background: boolean
 }
 
 const notKnown = (x: Sending): NotKnown => new NotKnown(x.own !== false);
-/** The hub is there, and a page just opened has heard from it which sessions there are. */
-const isThere = (): boolean => { const st = wsManager.getState(); return st.connected && st.loaded; };
 /** Its session, if this page has it. */
 const sessionOf = (id: string) => wsManager.getState().sessions.find((v) => v.id === id);
 /** What it answers as it is sent again is what became of it then: queued, it was read since unless its session still works, or asks, and took other words last. */
@@ -163,7 +169,7 @@ async function deliver(x: Sending, before: boolean): Promise<Sent> {
     if (x.older || age >= MARK_KEPT_MS) throw notKnown(x); // no hub can tell by its mark
     try {
       const r = await ask(x, { mark: x.mark, ...own, age }, within, before);
-      if ((r as { mark?: string } | null)?.mark === x.mark) return before ? late(x, r) : r;
+      if ((r as { mark?: string } | null)?.mark === x.mark) return { ...(before ? late(x, r) : r), after: x.after };
       if (age >= MARK_LATE_MS) throw notKnown(x); // some other page's, in the hub's place
     } catch (e) {
       if (e instanceof NotKnown) throw e;

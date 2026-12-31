@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { PICTURES_OLD_NODE } from '@fleet/protocol/browser';
-import { NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Sent } from '../data/index.ts';
+import { isStuck, NOBODY_KNOWS, NOT_TAKEN, readsIt, saidOf, sendFrom, trayOf, useDraft, useOnItsWay, useTray, wsManager, type Attached, type Sent, type Tray } from '../data/index.ts';
 import { Icon, Kbd, StillBox, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
@@ -17,25 +17,39 @@ const SLOW_MS = 600;
 /** Longer than a session stands idle before it takes what waits for it. */
 const TAKES_MS = 1500;
 
+/** A message that was sent and typed. `after`: the newest event as it was sent. */
+interface Told { session: string; text: string; pictures: readonly Attached[]; after: number | undefined }
+const newest = (): number => wsManager.getState().events.at(-1)?.id ?? 0;
+
+/** Why the message waits for its pictures, and what helps; null: it does not. */
+function whyHeld({ pictures }: Tray): string | null {
+  const stuck = pictures.filter(isStuck), lost = stuck.filter((p) => p.lost).length;
+  if (pictures.some((p) => !p.id && !isStuck(p))) return 'The images are still on their way to its computer';
+  if (stuck.some((p) => p.again)) return 'Remove the image that was not taken, or try it again';
+  if (lost) return lost === 1 ? 'Add that image again, or remove it' : 'Add those images again, or remove them';
+  return stuck.length ? 'Remove the image that was not taken' : null;
+}
+
 export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing can be sent now; what is written stays. */ asks: string | null; /** Into the terminal, whose keys were lost. */ onGoOn: () => void }) {
   const [text, setText, , back] = useDraft(s.id);
   useWriting(text, false, isLysica(s));
   /** The words that were sent and typed, and may not be read yet. `queued`: once what the session asks is answered, or as it is done. */
-  const [sent, setSent] = useState<{ text: string; pictures: readonly Attached[]; queued: boolean } | null>(null);
+  const [sent, setSent] = useState<(Told & { queued: boolean }) | null>(null);
   /** Those that were last said to wait, and the newest event by then: one after it says that their Enter was never pressed, also once nothing is said of them any more. */
-  const waiting = useRef<{ text: string; pictures: readonly Attached[]; after: number } | null>(null);
+  const waiting = useRef<(Told & { by: number }) | null>(null);
   const undelivered = useSyncExternalStore(wsManager.subscribe, () => wsManager.getState().events.findLast((e) => e.sessionId === s.id && e.kind === 'session.submit.undelivered')?.id ?? 0);
-  const taken = (words: string, r: Sent, _: string, pictures: readonly Attached[]) => {
+  const taken = (text: string, r: Sent, session: string, pictures: readonly Attached[]) => {
     if (r.accepted || s.role === 'login' || s.gate === 'login') return; // a login's code is no prompt: nothing ever says it was read
-    if (r.queued) waiting.current = { text: words, pictures, after: wsManager.getState().events.at(-1)?.id ?? 0 };
-    setSent({ text: words, pictures, queued: r.queued === true });
+    const it: Told = { session, text, pictures, after: r.after };
+    if (r.queued) waiting.current = { ...it, by: newest() };
+    setSent({ ...it, queued: r.queued === true });
   };
   const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed: () => { /* why stands with the words that are back */ } });
   const lost = useLost() !== null;
   const disabled = s.state === 'exited';
   const waits = asks ?? (lost ? 'Fleet is out of reach' : null);
   // Claude reads it in the end, alone or with others that waited, or the session is over: nothing is left to say.
-  const read = sent !== null && (disabled || readsIt(s.lastPrompt ?? '', sent));
+  const read = useSyncExternalStore(wsManager.subscribe, () => sent !== null && (disabled || readsIt(s.lastPrompt ?? '', sent)));
   useEffect(() => { if (read) setSent(null); }, [read]);
   // Nor once nothing can still wait: it was read among others, or a Stop took it away.
   const waitsNoMore = sent?.queued === true && s.state === 'idle' && !asks;
@@ -44,18 +58,24 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     const t = setTimeout(() => setSent(null), TAKES_MS);
     return () => clearTimeout(t);
   }, [waitsNoMore, sent]);
-  useEffect(() => { if (waiting.current && readsIt(s.lastPrompt ?? '', waiting.current)) waiting.current = null; }, [s.lastPrompt]);
+  useEffect(() => { if (waiting.current && readsIt(s.lastPrompt ?? '', waiting.current)) waiting.current = null; });
   useEffect(() => {
     const w = waiting.current;
-    if (!w || undelivered <= w.after) return;
+    if (!w || undelivered <= w.by) return;
     waiting.current = null;
-    setSent({ text: w.text, pictures: w.pictures, queued: false });
+    setSent({ ...w, queued: false });
   }, [undelivered]);
   // Pictures (ADR-044): a worker's alone. One that is still on its way to the session's computer, or did not get there, holds the message back.
   const box = useRef<HTMLTextAreaElement>(null), tray = trayOf(s.id), now = useTray(s.id), takes = s.role === 'worker' && !disabled;
   const refused = useSyncExternalStore(wsManager.subscribe, () => { const n = wsManager.getState().nodes.find((x) => x.id === s.nodeId); return n?.online && !n.pictures ? PICTURES_OLD_NODE : null; });
-  const pictures = usePictures(tray, takes, refused), going = now.pictures.some((p) => !p.id && !p.why), wrong = now.pictures.some((p) => p.why);
-  const holds = going ? 'The images are still on their way to its computer' : wrong ? 'Remove the image that was not taken, or try it again' : null;
+  /** The words have the keys again, where they were left, or at their end where nobody was in them yet. Not under a finger: a phone's keyboard would come up. */
+  const goOn = () => {
+    const words = box.current;
+    if (!words || !matchMedia('(pointer: fine)').matches) return;
+    words.focus();
+    if (!words.selectionEnd) words.setSelectionRange(words.value.length, words.value.length);
+  };
+  const pictures = usePictures(tray, takes, refused, goOn), going = now.pictures.some((p) => !p.id && !isStuck(p)), holds = whyHeld(now);
   // Said under the box; one that gets there at once says nothing, or the box would go up and down with each.
   const [slow, setSlow] = useState(false);
   useEffect(() => { setSlow(false); if (!going) return; const t = setTimeout(() => setSlow(true), SLOW_MS); return () => clearTimeout(t); }, [going]);
@@ -71,7 +91,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     <div className="composer-wrap" {...pictures.drop}>
       {!disabled && <KeysLost session={s.id} onGoOn={onGoOn} />}
       <StillBox className="composer" data-over={pictures.over || undefined}>
-        {(takes || now.pictures.length > 0) && <PictureRow tray={tray} now={now} onRemoved={() => box.current?.focus()} />}
+        {(takes || now.pictures.length > 0) && <PictureRow tray={tray} now={now} onPressed={goOn} />}
         {takes && <PictureButton add={pictures.add} refuse={refused ? pictures.refuse : null} />}
         <textarea ref={box} rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
           onChange={(e) => setText(e.target.value)} onPaste={pictures.onPaste}

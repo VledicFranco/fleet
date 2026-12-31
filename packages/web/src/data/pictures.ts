@@ -1,24 +1,30 @@
 // The pictures that wait beside the words in a session's prompt box (ADR-044). Each goes to the session's computer as it is added, one after
 // another, and the message then names those it has: a large one takes its time while the owner still writes, and what is sent again never carries
-// them twice. What is there already is kept in this browser with a small picture of it, as the words are, so that a page opened anew has them.
+// them twice. What is there already is kept in this browser with a small picture of it, as the words are, so that a page opened anew has them;
+// of one that was still on its way it has that small picture alone, and says so: the message must not go without it unseen.
 import { useSyncExternalStore } from 'react';
 import { NO_PICTURE, PICTURE_MAX, PICTURE_TOO_LARGE, PICTURES_MAX, pictureType, TOO_MANY_PICTURES } from '@fleet/protocol/browser';
 import { api, errorText, unanswered } from './api.ts';
+import { isThere, sleep, TICK_MS } from './reach.ts';
 
 /** One that is on the session's computer: its id there, and a small picture of it for the page ('' where none could be drawn). */
 export interface Attached { id: string; thumb: string }
-/** One beside the words. `again`: it can be tried again as it is; `why`: what went wrong with it. */
-export interface Waiting { key: number; thumb: string; id?: string; why?: string; again?: () => void }
+/** One beside the words. `again`: it can be tried again as it is; `why`: what went wrong with it; `lost`: it was not there yet as this page was opened anew, which has no more of it than its small picture. */
+export interface Waiting { key: number; thumb: string; id?: string; why?: string; again?: () => void; lost?: true }
+/** Whether it is neither there nor on its way: the message waits for what the owner does about it. */
+export const isStuck = (p: Waiting): boolean => p.why !== undefined || p.lost === true;
 /** `note`: what went wrong with none of these: one more than a message can carry, or why the ones that are back were not taken. */
 export interface Tray { pictures: readonly Waiting[]; note: string | null }
 
 /** The least a box shows of one, on a screen of two points a pixel. */
 const THUMB_PX = 144;
-/** A picture that nothing was heard of for so long is tried again; so often in all, before the owner is asked to. */
+/** A picture that nothing was heard of for so long is tried again; so often in all while the hub was there, before the owner is asked to. */
 const GIVEN_UP_MS = 120_000, TRIES = 3, PAUSE_MS = 1500;
 const NONE: Tray = { pictures: [], note: null };
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-const isPicture = (v: Partial<Attached> | null): v is Attached => typeof v?.id === 'string' && typeof v.thumb === 'string';
+/** What is kept of one, without an `id` of one that can still get there. */
+type Kept = Omit<Attached, 'id'> & { id?: string };
+const isKept = (v: Partial<Kept> | null): v is Kept => typeof v?.thumb === 'string' && (v.id === undefined || typeof v.id === 'string');
 
 function base64(b: Uint8Array): string {
   let s = '';
@@ -54,18 +60,19 @@ class PictureTray {
     this.key = `fleet.pictures.${session}`;
     try {
       const v = JSON.parse(localStorage.getItem(this.key) ?? '[]') as unknown;
-      if (Array.isArray(v)) this.now = { ...NONE, pictures: v.filter(isPicture).map(({ id, thumb }) => ({ key: ++this.keys, id, thumb })) };
+      if (Array.isArray(v)) this.now = { ...NONE, pictures: v.filter(isKept).map(({ id, thumb }) => ({ key: ++this.keys, thumb, ...(id === undefined ? { lost: true } : { id }) })) };
     } catch { /* what cannot be read is none */ }
   }
 
   get = (): Tray => this.now;
   subscribe = (fn: () => void): (() => void) => { this.drawn.add(fn); return () => { this.drawn.delete(fn); }; };
 
-  /** `refused`: why this session takes none, said in the place of adding them. */
+  /** `refused`: why this session takes none, said in the place of adding them. Each takes the place of one that was lost, while there is any. */
   add = (files: readonly Blob[], refused: string | null = null): void => {
-    const room = PICTURES_MAX - this.now.pictures.length, took = refused ? [] : files.slice(0, room);
-    const items = took.map(() => ({ key: ++this.keys, thumb: '' }));
-    this.set({ pictures: [...this.now.pictures, ...items], note: refused ? sentence(refused) : files.length > room ? sentence(TOO_MANY_PICTURES) : null });
+    const room = PICTURES_MAX - this.now.pictures.filter((p) => !p.lost).length, took = refused ? [] : files.slice(0, room);
+    const items = took.map((): Waiting => ({ key: ++this.keys, thumb: '' })), next = [...items];
+    const pictures = this.now.pictures.map((p) => (p.lost && next.shift()) || p);
+    this.set({ pictures: [...pictures, ...next], note: refused ? sentence(refused) : files.length > room ? sentence(TOO_MANY_PICTURES) : null });
     took.forEach((f, i) => this.line(items[i].key, f));
   };
 
@@ -91,6 +98,7 @@ class PictureTray {
     const is = () => this.now.pictures.some((p) => p.key === key), fail = (why: string, again?: () => void) => this.change(key, { why: sentence(why), again });
     if (!is()) return;
     if (file.size > PICTURE_MAX) return fail(PICTURE_TOO_LARGE);
+    const again = () => { this.change(key, { why: undefined, again: undefined }); this.line(key, file); };
     let data = '';
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -98,24 +106,28 @@ class PictureTray {
       this.change(key, { thumb: await thumbOf(file) });
       data = base64(bytes);
     } catch { return fail('this image could not be read'); }
-    for (let tries = 1; is(); tries++) {
+    for (let tries = 1; is();) {
+      if (!isThere()) { await sleep(TICK_MS); continue; } // it goes on by itself once the hub is back
       const cut = new AbortController(), t = setTimeout(() => cut.abort(), GIVEN_UP_MS), gone = this.subscribe(() => { if (!is()) cut.abort(); });
       try {
         const { id } = await api<{ id: string }>('POST', `/api/sessions/${encodeURIComponent(this.session)}/pictures`, { data }, cut.signal);
         // The same one twice in a message is one.
         return this.now.pictures.some((p) => p.id === id) ? this.remove(key) : this.change(key, { id });
       } catch (e) {
-        if (!unanswered(e) || tries >= TRIES) return fail(unanswered(e) ? 'it did not reach the session\'s computer' : errorText(e), () => { this.change(key, { why: undefined, again: undefined }); this.line(key, file); });
+        if (!unanswered(e)) return fail(errorText(e), again);
       } finally { clearTimeout(t); gone(); }
-      await new Promise((r) => setTimeout(r, PAUSE_MS * tries));
+      await sleep(PAUSE_MS * tries);
+      // The hub went meanwhile: that says nothing of this picture. One that takes too long does: behind a large one on a slow line the hub only seems gone.
+      if (!isThere() && !cut.signal.aborted) tries = 1; else if (++tries > TRIES) return fail('it did not reach the session\'s computer', again);
     }
   }
 
   private change(key: number, to: Partial<Waiting>): void { this.set({ ...this.now, pictures: this.now.pictures.map((p) => (p.key === key ? { ...p, ...to } : p)) }); }
   private set(to: Tray): void {
     this.now = to;
-    const there = to.pictures.flatMap((p) => (p.id ? [{ id: p.id, thumb: p.thumb }] : []));
-    try { if (there.length) localStorage.setItem(this.key, JSON.stringify(there)); else localStorage.removeItem(this.key); } catch { /* private mode */ }
+    // (Not one that can never go, which the owner was told: one that is no image, or too large.)
+    const kept = to.pictures.filter((p) => p.why === undefined || p.again).map(({ id, thumb }): Kept => ({ id, thumb }));
+    try { if (kept.length) localStorage.setItem(this.key, JSON.stringify(kept)); else localStorage.removeItem(this.key); } catch { /* private mode */ }
     for (const fn of [...this.drawn]) fn();
   }
 }

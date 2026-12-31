@@ -94,8 +94,8 @@ class Stand {
   /** What is seen elsewhere was not scrolled there by the owner. */
   private pushed(now: ReturnType<typeof placeOf>, was: NonNullable<Stand['at']>): boolean {
     // A button in a list that is as it was: the owner scrolled it, or a move that holds it already goes on.
-    if (this.answers !== null) return this.held || now.laid !== was.laid;
-    // A box: laid elsewhere, or scrolled because the page is shorter now than it was scrolled. One that sticks to an edge moved by itself where nothing was scrolled.
+    if (this.answers !== null && !now.sticks) return this.held || now.laid !== was.laid;
+    // A box, and a button in one that sticks to an edge: laid elsewhere, or scrolled because the page is shorter now than it was scrolled. One that sticks to an edge moved by itself where nothing was scrolled.
     return now.stands !== was.stands || was.along > now.room + 1 || (now.sticks && now.by === was.by);
   }
 

@@ -7,7 +7,8 @@
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sameQuestion } from '@fleet/protocol/browser';
 import { ApiError, errorText, get, post, unanswered } from './api.ts';
-import { newMark, sleep, TICK_MS } from './sent.ts';
+import { sleep, TICK_MS } from './reach.ts';
+import { newMark } from './sent.ts';
 import { ui } from './store.ts';
 import { wsManager, type StoreState } from './ws.ts';
 

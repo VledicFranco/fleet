@@ -165,6 +165,18 @@ test('a box that sticks to the screen\'s foot is told as laid elsewhere with eac
   await p.close();
 });
 
+test('a button in what sticks to the screen\'s foot stands as well while the owner scrolls the page; where nothing was scrolled and it is elsewhere all the same, it moved', async () => {
+  const p = await draw(list(createElement(AnswerButton, { key: 'one', answers: 'a', style: { position: 'sticky' }, onClick: () => { taken.push('a'); }, 'data-testid': 'one' }, 'Remove')));
+  await p.lay('list', { scrollHeight: 900, clientHeight: 400 });
+  await wait(460);
+  await p.lay('list', { scrollTop: 150 }, false);
+  await p.lay('one', { offsetTop: 100 });
+  assert.equal(await takes(p), true, 'scrolled by hand');
+  await p.lay('one', { offsetTop: 60 });
+  assert.equal(await takes(p), false, 'what stood above it folded');
+  await p.close();
+});
+
 test('a page that springs back from past its end, as a phone\'s does after a flick, moved no box by itself; one that gets shorter meanwhile did', async () => {
   const p = await draw(list(box('half'), ask('one', 'a')));
   await p.lay('list', { scrollHeight: 900, clientHeight: 400 });

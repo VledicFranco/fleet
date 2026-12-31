@@ -12,7 +12,7 @@ export { ViewChannel, type ViewShown, type ViewWatcher } from './views.ts';
 export type { WordsHere } from './words.ts';
 export * from './store.ts';
 export { CUT, CUT_ELSEWHERE, goesBack, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, readsIt, saidOf, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
-export { trayOf, useTray, type Attached, type Tray, type Waiting } from './pictures.ts';
+export { isStuck, trayOf, useTray, type Attached, type Tray, type Waiting } from './pictures.ts';
 export * from './saved.ts';
 export { useNodeUse, useResources } from './resources.ts';
 export { measureApi } from './measure.ts';

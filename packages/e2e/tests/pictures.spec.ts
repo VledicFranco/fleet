@@ -6,6 +6,8 @@ import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, picture } from '../src/ui.ts';
 
+// It answers for the hub, which a page the service worker has taken could slip past.
+test.use({ serviceWorkers: 'block' });
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); await fleet.loggedInAccount('alpha', 'main'); });
 test.afterAll(async () => { await fleet?.stop(); });
@@ -57,6 +59,7 @@ test('a computer: pasted, dropped and picked images go with the words, in their 
   expect(Math.abs(now!.y + now!.height - at!.y - at!.height), 'the words stay where they are, the images come over them').toBeLessThanOrEqual(2);
   await picture(page, 'three-1440.png');
   // By keyboard: the second goes, and the keyboard with the words.
+  await expect(page.locator('.picture [aria-disabled]'), 'a button that just came takes no press for a moment').toHaveCount(0);
   await page.getByRole('button', { name: 'Remove image 2' }).focus();
   await page.keyboard.press('Enter');
   await ready(page, 2);
@@ -183,4 +186,157 @@ test('a Stop as the images go in gives the message back; no words go in with wha
   await send.click();
   await last('halted', /^Echo: and now this/);
   await expect(said).toHaveCount(0);
+});
+
+/** The hub refuses each of the images `once`, and holds those of `waits` back until the function this gives is called. */
+const answers = async (page: Page, { once = [], waits = [] }: { once?: Buffer[]; waits?: Buffer[] }) => {
+  let go = () => {};
+  const held = new Promise<void>((is) => { go = is; }), refused = new Set(once.map((b) => b.toString('base64'))), slow = new Set(waits.map((b) => b.toString('base64')));
+  await page.route('**/api/sessions/*/pictures', async (route) => {
+    const { data } = route.request().postDataJSON() as { data: string };
+    if (refused.delete(data)) return route.fulfill({ status: 400, json: { error: 'its computer could not keep the image (ENOSPC)' } });
+    if (slow.has(data)) await held;
+    await route.continue().catch(() => undefined); // the page may be gone
+  });
+  return go;
+};
+/** Its letters are keys of the page: Y leads to Lysica, N opens «New session», E, C and P a page each. */
+const WORDS = 'yes, now: which one is it?';
+
+test('image first, words after: with a mouse the words have the keys once one is picked, dropped, tried again or removed, and nothing of them is a shortcut', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const s = await fleet.readyWorker('alpha', 'after'), box = page.getByTestId('composer'), row = page.getByTestId('picture');
+  const typed = async (how: string, had = '') => {
+    await page.keyboard.type(WORDS);
+    await expect(box, how).toHaveValue(had + WORDS, { timeout: 5000 });
+    await expect(page.locator('.modal')).toHaveCount(0);
+    expect(new URL(page.url()).hash, how).toBe(`#/session/${s.id}`);
+    await box.fill('');
+    await page.getByTestId('chat').click({ position: { x: 10, y: 10 } }); // out of the words again
+    await expect(box).not.toBeFocused();
+  };
+  await open(page, s);
+  await answers(page, { once: [GREEN] });
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('picture-add').click()]);
+  await picker.setFiles([file('a.png', CORAL)]);
+  await ready(page, 1);
+  await typed('picked');
+  await give(page.locator('.composer-wrap'), 'drop', VIOLET);
+  await ready(page, 2);
+  await typed('dropped');
+  const [again] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('picture-add').click()]);
+  await again.setFiles([]);
+  await typed('the picker given up');
+  await row.first().click();
+  await typed('a press on an image, which does nothing');
+  await page.getByTestId('picture-field').setInputFiles([file('c.png', GREEN)]);
+  await page.getByTestId('picture-again').click();
+  await ready(page, 3);
+  await typed('tried again');
+  await page.getByTestId('picture-remove').first().click();
+  await ready(page, 2);
+  await typed('removed');
+  // Where the owner had written already, the words go on where they were left.
+  await box.fill('look: ');
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL)]);
+  await typed('picked with words there', 'look: ');
+});
+
+test('by touch a tap in the middle of an image leaves it, its two buttons meet neither each other nor the next image, no keyboard comes up, and what is new or was not taken is in sight', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), page = await ctx.newPage(), s = await fleet.readyWorker('alpha', 'thumbs');
+  const row = page.getByTestId('picture'), written = () => page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA');
+  /** Which boxes in the row meet: a button another one, or the square of another image. */
+  const meet = () => page.getByTestId('pictures').evaluate((ul) => {
+    const all = [...ul.children].flatMap((li, i) => [...li.querySelectorAll('button')].map((b) => ({ i, name: b.getAttribute('aria-label'), r: b.getBoundingClientRect() })));
+    const over = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
+    return all.flatMap((a, at) => [...all.slice(at + 1).filter((b) => over(a.r, b.r)).map((b) => `${a.name} and ${b.name}`), ...[...ul.children].flatMap((li, i) => (i !== a.i && over(a.r, li.getBoundingClientRect()) ? [`${a.name} and image ${i + 1}`] : []))]);
+  });
+  const whole = (at: number) => row.nth(at).evaluate((li) => { const a = li.getBoundingClientRect(), b = li.parentElement!.getBoundingClientRect(); return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom; });
+  await open(page, s);
+  const more = Array.from({ length: 7 }, (_, i) => png(20 + i, [40 * i, 120, 200]));
+  await answers(page, { once: [VIOLET, more[0]] });
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('picture-add').tap()]);
+  await picker.setFiles([file('a.png', CORAL), file('b.png', VIOLET), file('c.png', GREEN)]);
+  await ready(page, 2);
+  await expect(page.getByTestId('picture-again')).toHaveCount(1);
+  expect(await written(), 'picked: the phone\'s keyboard stays down').toBe(false);
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(600); // the buttons moved: they take no tap for a moment, and one that did nothing for that would prove nothing
+    expect(await meet(), `at ${size.width} px`).toEqual([]);
+    for (const b of await page.locator('.picture button').all()) { const r = (await b.boundingBox())!; expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(44); }
+    for (const at of [0, 1]) {
+      const r = (await row.nth(at).boundingBox())!;
+      await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+    }
+    await expect(row, `tapped in the middle at ${size.width} px`).toHaveCount(3);
+    await expect(page.getByTestId('picture-again')).toHaveCount(1);
+    await picture(page, `thumbs-${size.width}.png`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(600);
+  await page.getByTestId('picture-again').tap();
+  await ready(page, 3);
+  await page.getByTestId('picture-field').setInputFiles(more.map((b, i) => file(`${i}.png`, b)));
+  await expect(page.getByTestId('pictures-wrong')).toContainText('Image 4: Its computer could not keep the image (ENOSPC).');
+  await ready(page, 9);
+  await expect.poll(() => whole(3), 'the one that was not taken').toBe(true);
+  await page.waitForTimeout(600);
+  await picture(page, 'thumbs-ten.png');
+  await page.getByRole('button', { name: 'Remove image 4' }).tap();
+  await expect(row).toHaveCount(9);
+  expect(await written(), 'removed: the keyboard stays down').toBe(false);
+  await page.getByTestId('picture-field').setInputFiles([file('last.png', png(33, [9, 9, 9]))]);
+  await ready(page, 10);
+  expect(await whole(9), 'the newest').toBe(true);
+  await ctx.close();
+});
+
+test('a page opened anew while images are on their way says which did not get there, and Send waits until they are added again or removed', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'anew'), box = page.getByTestId('composer'), send = page.getByTestId('composer-send'), wrong = page.getByTestId('pictures-wrong');
+  await open(page, s);
+  const go = await answers(page, { waits: [VIOLET, GREEN] });
+  await box.fill('What is the difference between these three?');
+  await page.getByTestId('picture-field').setInputFiles([file('a.png', CORAL), file('b.png', VIOLET), file('c.png', GREEN)]);
+  await ready(page, 1);
+  await expect(page.getByTestId('composer-holds')).toBeVisible();
+  await page.reload();
+  await expect(wrong).toHaveText('Images 2 and 3 had not reached the session\'s computer as this page was opened anew.');
+  await expect(page.getByTestId('picture')).toHaveCount(3);
+  await expect(box).toHaveValue('What is the difference between these three?');
+  await expect(send).toBeDisabled();
+  await expect(page.getByTestId('composer-holds')).toHaveText('Add those images again, or remove them.');
+  await picture(page, 'anew.png');
+  await page.unroute('**/api/sessions/*/pictures');
+  go();
+  await page.getByTestId('picture-field').setInputFiles([file('b.png', VIOLET)]);
+  await ready(page, 2);
+  await expect(wrong).toHaveText('Image 3 had not reached the session\'s computer as this page was opened anew.');
+  await expect(send).toBeDisabled();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Remove image 3' }).click();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await last('anew', new RegExp(`^${saw(CORAL, VIOLET)}\\. Echo: What is the difference`));
+});
+
+test('an image sent alone while Claude works on another one is said to wait, until Claude read it', async ({ page }) => {
+  // Each of its turns takes a while, as a real one does.
+  await fleet.startNode('works', { FAKE_CLAUDE_DELAY_MS: '20000' });
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'works' && n.online), 20_000, 'the computer that works');
+  await fleet.loggedInAccount('works', 'third');
+  const s = await fleet.readyWorker('works', 'alone'), sent = page.getByTestId('composer-sent');
+  await open(page, s);
+  for (const one of [CORAL, VIOLET]) {
+    await page.getByTestId('picture-field').setInputFiles([file('a.png', one)]);
+    await ready(page, 1);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('pictures')).toHaveCount(0);
+  }
+  await expect(sent).toHaveText('Sent. Claude is working and reads it when it is done.');
+  await page.waitForTimeout(2000);
+  const { lastPrompt } = await fleet.session('alone');
+  await expect(sent, `it read ${lastPrompt} so far`).toBeVisible();
+  await expect.poll(async () => (await fleet.session('alone')).lastPrompt, { timeout: 40_000 }).toContain('[Image #2]');
+  await expect(sent).toHaveCount(0);
 });
