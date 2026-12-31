@@ -3,7 +3,7 @@
 // fault), so that none can pass by finding nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT, DOC, ac1Faults, ac2Faults, ac3Faults, ac4Faults, ac5Faults, codeCitations, escape, filesOf, real, testTitles, threatCases, threats } from './threat-model-checks.mjs';
+import { AGENT, DOC, ac1Faults, ac2Faults, ac3Faults, ac4Faults, ac5Faults, codeCitations, escape, filesOf, gapDefinitions, real, testTitles, threatCases, threats } from './threat-model-checks.mjs';
 
 const doc = real.read(DOC);
 const code = () => ({ model: real.read('packages/protocol/src/model.ts'), router: real.read('packages/hub/src/api/router.ts'), server: real.read('packages/hub/src/api/server.ts'), skill: real.read('.claude/skills/auto-boundary/SKILL.md') });
@@ -231,11 +231,13 @@ test('O-1 AC-2: every threat states a mitigation whose code or test exists, or a
   const markD = first(/^\*\*\(d\)[^*]*\*\*/m)[0];
   const merged = listed.replace(markD, () => 'Through the files Fleet keeps private:');
   has(ac2Faults(merged, real), /^T-4 \(c\) says no decision accepts a risk, yet holds evidence that covers another/, /«## Open risks» lists T-4 \(c\), which is no case without evidence/);
-  // ADR-026 accepts eleven cases and no other: the lines that cite it are those, each by its own number.
-  const eleven = ['T-2 (b)', 'T-4 (b)', 'T-4 (c)', 'T-4 (e)', 'T-19 (b)', 'T-20 (b)', 'T-26 (b)', 'T-27 (b)', 'T-29 (b)', 'T-32 (b)', 'T-33 (b)'];
-  assert.deepEqual(threats(doc).flatMap(threatCases).flatMap((c) => c.lines.flatMap((l) => (/^- Accepted by: \[ADR-026/.test(l) ? [`${c.id} ${/§\d+/.exec(l)?.[0]}`] : []))), eleven.map((id, k) => `${id} §${k + 1}`));
+  // What ADR-026 still accepts, each case by the number it has there, which never moves: a task that closes one takes its line out here, and the
+  // ADR then says «n. Closed by X (date): …» in its place. The lines of this document that cite the ADR, and the ADR, are both held to it.
+  const accepted = { 1: 'T-2 (b)', 2: 'T-4 (b)', 3: 'T-4 (c)', 4: 'T-4 (e)', 5: 'T-19 (b)', 6: 'T-20 (b)', 7: 'T-26 (b)', 8: 'T-27 (b)', 9: 'T-29 (b)', 10: 'T-32 (b)', 11: 'T-33 (b)' };
+  const numbered = Object.entries(accepted).map(([n, id]) => `${id} §${n}`);
+  assert.deepEqual(threats(doc).flatMap(threatCases).flatMap((c) => c.lines.flatMap((l) => (/^- Accepted by: \[ADR-026/.test(l) ? [`${c.id} ${/§\d+/.exec(l)?.[0]}`] : []))), numbered);
   const given = real.read(`docs/decisions/${real.list('docs/decisions').find((x) => x.startsWith('ADR-026-'))}`);
-  assert.deepEqual([...given.matchAll(/^(\d+)\. \*\*(T-\d+ \([a-z]\))/gm)].map((m) => `${m[2]} §${m[1]}`), eleven.map((id, k) => `${id} §${k + 1}`));
+  assert.deepEqual([...given.matchAll(/^(\d+)\. \*\*(T-\d+ \([a-z]\))/gm)].map((m) => `${m[2]} §${m[1]}`), numbered);
   // The real ADRs: ADR-006 holds «Not covered» twice, and its second leaves the disk to this document; ADR-005's
   // Consequences leave a prompt-injected supervisor to it. None of them accepts what it leaves here.
   const adr = (n) => real.list('docs/decisions').find((x) => x.startsWith(`${n}-`));
@@ -290,7 +292,9 @@ test('O-1 AC-4: each condition before an outside login or money has a unique TM 
   has(ac4Faults(doc.replace(/^(\| TM-5 \|[^|]*\|)[^|]*\|/m, '$1 — |')), /TM-5 says nothing of what proves it/);
   has(ac4Faults(doc.replace(/^(\| TM-3 \|(?:[^|]*\|){2})[^|]*\|/m, '$1 GAP-99 |')), /TM-3 is delivered by GAP-99, which is no task/, /TM-3 names no task/);
   // A task under «## Gaps» delivers a condition only where its own line names it, and every condition it names says so.
-  has(ac4Faults(doc.replace(/^(\| TM-4 \|(?:[^|]*\|){2})[^|]*\|/m, '$1 N-11 |')), /TM-4 is delivered by N-11, whose line under «## Gaps» names no TM-4/,
+  const other = gapDefinitions(doc).find((g) => !g.conditions.includes('TM-4'));
+  assert.ok(other, 'every task under «## Gaps» names TM-4: this fixture must learn another');
+  has(ac4Faults(doc.replace(/^(\| TM-4 \|(?:[^|]*\|){2})[^|]*\|/m, `$1 ${other.task} |`)), new RegExp(`TM-4 is delivered by ${other.task}, whose line under «## Gaps» names no TM-4`),
     /N-10 names TM-4, whose «Delivered by» does not name it/);
 });
 

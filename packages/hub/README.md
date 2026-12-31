@@ -60,6 +60,7 @@ account takes over a depleted session (`rules/rotation.ts`: the most headroom, o
 handoff onto a full account with a 409, every pick skips it, and a rotation it blocked runs once a place frees up),
 what the supervisor may still spend (`rules/budget.ts`, V-4: its workers at once, its starts an hour and its studio
 calls a day, from its own records in `store/budget.ts`; past one, a 429 that says when, or by what, a place frees),
+whether an account has only enough left for what cannot wait (`rules/low.ts`: from 80 % of its five hours or 90 % of its week),
 what a wait waits for (`rules/wait.ts`), and in which order
 a release moves the nodes (`rules/rollout.ts`: least to lose first, the supervisor's node last), how far the supervisor's
 conversation can be trusted when it writes (`rules/supervisor-gate.ts`: what it would hold is audited, with whether the MCP

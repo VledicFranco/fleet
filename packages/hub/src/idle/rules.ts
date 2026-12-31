@@ -1,6 +1,6 @@
 // Which worker that stands still Lysica is told of, how often, and when the owner is asked instead (ADR-038, «She is told»). Pure: what the
 // hub's log and its sessions say comes in, one verdict goes out.
-import { LEAVE_HOURS, usageNow, type AccountInfo, type QuietWhy, type StandingState } from '@fleet/protocol';
+import { LEAVE_HOURS, type QuietWhy, type StandingState } from '@fleet/protocol';
 
 const MIN = 60_000;
 /** The numbers of the ADR: chosen, not measured, and to be looked at again after a week of use. */
@@ -19,8 +19,6 @@ export const IDLE = {
   /** The least time between two notes, and where a permission waits. */
   spacingMs: 5 * MIN,
   permissionSpacingMs: MIN,
-  /** From here on her account has only enough left for permissions, in % of its 5-hour and its weekly limit. */
-  low: { session: 80, week: 90 },
 } as const;
 
 /** Why the owner is asked what becomes of one: she was told often enough, or took no step. */
@@ -120,10 +118,4 @@ export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 
   // A permission and a limit are in the owner's tray as it is: no second question about them.
   if (told && told.times >= IDLE.tellings) return idle ? ask('no-step') : quiet('told');
   return spent ? ask('rounds') : { does: 'tell' };
-}
-
-/** Whether her account has only enough left for permissions. What is not known, or was read of a window that is over, holds nothing back: held back she takes no turn, and nobody reads it anew. */
-export function runsLow(a: AccountInfo | undefined, now: number): boolean {
-  const u = a && usageNow(a, now);
-  return (u?.fiveHours ?? 0) >= IDLE.low.session || (u?.week ?? 0) >= IDLE.low.week;
 }
