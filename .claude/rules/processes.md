@@ -9,6 +9,9 @@ paths:
 - **Who may do what is decided by credentials** (`hub/src/auth/`), never by request data; supervisor writes go through
   `rules/arbitration.ts` (`guard` in `api/common.ts`); every write is audited (`hub.audit`). Owner-only routes are
   registered with `humanOnly`. A change here gets `/security-review` (Law 2).
+- A change to a rule of Lysica's (what she may do and where, what she must have read first, who goes before her) runs
+  `node tools/ci/run.mjs --worktree --only experiment`, which nothing else starts: how many of the scripted scenarios pass
+  five times in a row ([`packages/e2e/src/scenarios`](../../packages/e2e/src/scenarios/README.md)).
 - Decisions are pure functions with unit tests: the hub's `rules/`, the node's `session/signals.ts` and
   `accounts/rules.ts`, the keeper's `rules.ts`. Wire them in; do not grow them inside a class.
 - fleet-keeper (ADR-006): code from a commit (`npm ci`, its build) runs only with `buildEnv`'s allowlist, in its own

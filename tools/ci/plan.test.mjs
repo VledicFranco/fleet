@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { frontMatter } from '../gates/agent-tooling.mjs';
 import { again, ASKED, blocks, canRunAgain, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
 import { everyTestOnce } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
@@ -55,6 +57,17 @@ test('A-9 AC-1: only --only experiment plays the scripted scenarios five times, 
   assert.deepEqual(checks({ only: 'experiment' }).map((c) => [c.lane, c.run, c.tells]), [['experiment', 'npm run experiment', '| ']]);
   for (const o of [{}, { e2e: false }, { only: 'scenarios' }, { only: 'journeys' }]) assert.ok(checks(o).length && checks(o).every((c) => !/experiment/.test(`${c.lane} ${c.run}`)), JSON.stringify(o));
   assert.equal(checks({}).filter((c) => c.files?.includes(at('scenarios'))).length, 1);
+});
+
+test('A-9: whoever opens a file that holds one of Lysica\'s rules or tools is told to run the experiment, by the rules that load for that file', () => {
+  const root = new URL('../../', import.meta.url), rules = new URL('.claude/rules/', root);
+  const told = fs.readdirSync(rules).map((f) => fs.readFileSync(new URL(f, rules), 'utf8')).filter((text) => text.includes('--only experiment'))
+    .flatMap((text) => [...frontMatter(text).paths.matchAll(/"(.+)"/g)].map(([, glob]) => glob));
+  // The rules that the six scenarios hold, her node's second look at what she types, and her tools.
+  for (const f of ['hub/src/rules/arbitration.ts', 'hub/src/rules/asked.ts', 'hub/src/tasks/folders.ts', 'hub/src/api/sessions.ts', 'protocol/src/hers.ts', 'node/src/session/hers.ts', 'mcp/src/tools.ts']) {
+    assert.ok(fs.existsSync(new URL(`packages/${f}`, root)), `${f} moved: name the file that holds the rule now`);
+    assert.ok(told.some((glob) => path.matchesGlob(`packages/${f}`, glob)), `${f}: no file of .claude/rules that loads for it names --only experiment`);
+  }
 });
 
 test('a run\'s name says when it began its checks; another tool\'s container is never taken for one', () => {
