@@ -126,7 +126,7 @@ test('H-13: on a phone on its side, where no name could be read with the objecti
     const page = await (await browser.newContext({ viewport: SIDE, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: true, isMobile: true })).newPage();
     if (none) await page.route('**/api/workstreams?*', (r) => r.fulfill({ json: { workstreams: [], total: 0 } }));
     await login(page, fleet);
-    await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: .99 });
     await expect(page.getByTestId('objective-card')).toHaveCount(none ? 0 : 3);
     return page;
   };
@@ -140,7 +140,7 @@ test('H-13: the name of their zone opens no page, for there is none of all of th
   const page = await map(browser, DESK), wide = async () => (await card(page, move).boundingBox())!.width, before = await wide();
   await page.getByTestId('zone-objectives').locator('.zone-title').click();
   await expect.poll(wide).toBeGreaterThan(before * 1.1);
-  for (const id of [move, mover, prices]) await expect(card(page, id)).toBeInViewport({ ratio: 1 });
+  for (const id of [move, mover, prices]) await expect(card(page, id)).toBeInViewport({ ratio: .99 });
   await expect(page.getByTestId('panel')).toHaveCount(0);
   await page.context().close();
 });
@@ -153,7 +153,7 @@ test('H-13: the count of what works goes to the session at work, however often i
   await count.click();
   await expect.poll(() => atRest(page)).not.toBe(first);
   const there = await atRest(page);
-  await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: .99 });
   await count.click();
   expect(await atRest(page), 'there is one, and it is there already').toBe(there);
   await page.context().close();

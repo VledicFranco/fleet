@@ -24,7 +24,7 @@ export class ToldToWait extends Error {
   readonly until: number | null;
   constructor(said: string | null, now: number) {
     const until = nextTime(said ?? '', now);
-    super(`It is told to wait: Claude Code says that the usage page is rate limited${until === null ? ', with no time that Fleet can read. Fleet asks again an hour after it said so' : ` until ${said!.trim()}, by its computer's clock. Fleet asks again once that is over`}`);
+    super(`It is told to wait: Claude Code says that the usage page is rate limited${until === null ? ', with no time that Fleet can read. It can be checked again an hour after it said so' : ` until ${said!.trim()}, by its computer's clock. It can be checked again once that is over`}`);
     this.until = until;
   }
 }

@@ -150,7 +150,7 @@ test('USAGE-PANEL: the page as Claude Code 2.1.358 draws it, higher than a termi
   const row = page.getByTestId('account-row-warned');
   await row.getByTestId('account-menu-warned').click();
   await row.getByTestId('account-probe-warned').click();
-  await expect(page.getByText(`the usage page is rate limited until ${time}, by its computer's clock. Fleet asks again once that is over`)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(`the usage page is rate limited until ${time}, by its computer's clock. It can be checked again once that is over`)).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: test.info().outputPath('told-to-wait.png') });
   await expect(row.getByTestId('account-status')).toHaveAttribute('data-status', 'ready');
   await expect(row.getByTestId('account-week')).toContainText('72%');

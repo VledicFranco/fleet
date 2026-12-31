@@ -332,7 +332,7 @@ test('PLAN-ENDED: an account that is refused for its plan waits for the owner in
   const waits = under(ask()!, 'Waiting for the owner');
   assert.deepEqual(waits, ['- account a1 on «laptop»: Claude Code refuses it, for its plan has ended or is unpaid: only the owner can mend that']);
   const says = (more: Partial<SessionInfo>) => waitsForOwner({ role: 'worker', state: 'limited', ...more } as SessionInfo);
-  assert.deepEqual([says({ limitHit }), says({ limitHit: { at: '', message: 'usage at 100%' } }), says({})], ['limited: Claude Code refuses its account, for the plan has ended or is unpaid', ...Array(2).fill('limited: its account ran out of usage')]);
+  assert.deepEqual([says({ limitHit }), says({ limitHit: { at: '', message: 'usage at 100%' } }), says({})], ['limited: Claude Code refused its account, for the plan had ended or was unpaid', ...Array(2).fill('limited: its account ran out of usage')]);
 }));
 
 test('A-17: what the owner\'s tray shows of the plugins and the accounts is what waits for them, her board\'s questions first, without a word of a card', () => on(({ hub, ask }) => {

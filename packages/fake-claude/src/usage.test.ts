@@ -41,8 +41,7 @@ test('USAGE-PANEL: the tall page shows an older figure first and then the one as
 
 test('USAGE-PANEL: the command can be at work before its page comes, and Esc ends that; a page told to ask no more says until when, with no figures', async (t) => {
   const s = await usage(t, { limitedUntil: '9:12am', workMs: 1500 });
-  await s.waitFor(/^❯ \/usage$/m);
-  assert.match(s.screen(), /esc to interrupt/);
+  await s.waitFor(/^❯ \/usage$[\s\S]*esc to interrupt/m);
   await s.waitFor(/ {2}✘ The usage page is rate limited until 9:12am\.\n/);
   await s.waitFor(/←\/→ to switch · r to retry · esc to close/);
   assert.doesNotMatch(s.screen(), /% used|esc to interrupt/);
@@ -51,6 +50,6 @@ test('USAGE-PANEL: the command can be at work before its page comes, and Esc end
   const w = await usage(t, { workMs: 60_000 });
   await w.waitFor(/esc to interrupt/);
   await w.type('\x1b');
-  await w.waitFor(MAIN);
-  assert.doesNotMatch(w.screen(), /esc to interrupt|Settings/);
+  // (MAIN alone does not tell: that line stands under a command at work as well. Its Esc has ended it once the rest is gone.)
+  await w.waitFor(/^(?![\s\S]*(?:esc to interrupt|Settings))[\s\S]*\n {2}\? for shortcuts\s*$/);
 });

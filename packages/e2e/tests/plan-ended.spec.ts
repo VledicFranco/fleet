@@ -53,6 +53,17 @@ test('PLAN-ENDED: refused, she goes on on the other account and only the refused
   expect(await cut()).toEqual([]);
   await widerLetters(page);
   expect(await cut()).toEqual([]);
+  // A press in a menu leaves the focus on the menu's button. Safari gives it to no button or link but to what is around, and a menu that lost it would close under the press, with nothing done.
+  const presses = async (menu: string, item: string) => {
+    await page.getByTestId(menu).click();
+    await page.getByTestId(item).hover();
+    await page.mouse.down();
+    await expect(page.getByTestId(menu)).toBeFocused();
+    await page.mouse.up();
+  };
+  await presses('nav-menu', 'nav-accounts');
+  await expect(page.getByTestId('account-row-first')).toBeVisible();
+  await page.goto(`${fleet.url}/#/`);
   await page.reload();
   await page.setViewportSize({ width: 1280, height: 720 });
   await openSession(page, fleet, worker.id);
@@ -64,8 +75,7 @@ test('PLAN-ENDED: refused, she goes on on the other account and only the refused
   fleet.setFakeUsage(first, LEFT);
   await openPanel(page, 'accounts');
   await expect(page.getByTestId('account-row-first')).toContainText('pay or renew at claude.ai/settings/billing');
-  await page.getByTestId('account-menu-first').click();
-  await page.getByTestId('account-probe-first').click();
+  await presses('account-menu-first', 'account-probe-first');
   await expect(page.getByTestId('account-row-first').getByTestId('account-status')).toHaveText('ready');
   await page.goto(`${fleet.url}/#/`);
   await expect(tray.getByTestId('need-account-first')).toHaveCount(0);

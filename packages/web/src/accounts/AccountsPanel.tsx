@@ -75,7 +75,8 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
                 onKeyDown={(e) => { if (e.key === 'Escape' && menu.current?.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}
                 onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) closeMenu(false); }}>
                 <summary className="icon-btn" aria-label={`More for ${a.name}`} title="More" data-testid={`account-menu-${a.name}`}><Icon name="more" /></summary>
-                <div className="menu-items">
+                {/* A press leaves the focus on the menu's button: Safari gives it to no button in here but to what is around, and the menu would close under the press. */}
+                <div className="menu-items" onMouseDown={(e) => e.preventDefault()}>
                   {!needsLogin && (
                     <button disabled={!!busy} onClick={() => void run('probe', () => post(`${base}/probe`))} data-testid={`account-probe-${a.name}`}
                       title="Reads Claude Code’s /usage screen. Costs no tokens.">

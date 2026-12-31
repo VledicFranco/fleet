@@ -1,7 +1,7 @@
 // What Lysica is told of workers that stand still, and what the owner is asked about one (ADR-038). Pure. Her note is Fleet's words, ids
 // and states alone: no name, no folder and no word of a worker is ever handed to it. A card names the session, between quotes.
 import { clip, oneLine } from '@fleet/harness';
-import { asIdentifier, CARD_LIMITS, IDLE_NOTE, NAME_SHOWN_MAX, type NewDecisionCard, type StandingState } from '@fleet/protocol';
+import { accountRefused, asIdentifier, CARD_LIMITS, IDLE_NOTE, NAME_SHOWN_MAX, planRefused, type AccountInfo, type NewDecisionCard, type SessionInfo, type StandingState } from '@fleet/protocol';
 import { CHOOSING } from '../rules/index.ts';
 import { IDLE, type AskWhy } from './rules.ts';
 
@@ -9,15 +9,27 @@ import { IDLE, type AskWhy } from './rules.ts';
 const LISTED = 8;
 const SAYS: Record<StandingState, string> = { idle: 'idle', 'awaiting-permission': 'waits for a permission', limited: 'out of usage' };
 
+const PLAN = { refused: 'its account\'s plan ended or is unpaid', again: 'stopped on its account, which can be used again' };
+
+/**
+ * How it stands with the plan of the account a session stopped on, by the account as it is now, for it may be paid for since: refused, or to be used again. Undefined: it is out of
+ * usage, or the session did not stop. Where the account says nothing of it now (logged out, not known), what the session was told as it stopped counts.
+ */
+export function planNow(s: Pick<SessionInfo, 'state' | 'limitHit'>, a: Pick<AccountInfo, 'status' | 'depletedReason'> | undefined): keyof typeof PLAN | undefined {
+  if (s.state !== 'limited') return undefined;
+  if (a?.status === 'depleted') return accountRefused(a) ? 'refused' : undefined;
+  return !planRefused(s.limitHit?.message) ? undefined : a?.status === 'ready' ? 'again' : 'refused';
+}
+
 /** Words of a note no other note has: how her log is asked for it. */
 export const noteNumber = (no: number): string => `(note ${no} on workers)`;
 
-/** `refused`: its account is refused for its plan, which no hour ends. `ownerEnds`: they chose to end it, and that could not be done. `chooses`: what it asks is no permission: Claude's own question, with answers of its own. */
-export function standingNote(due: ReadonlyArray<{ id: string; state: StandingState; refused?: boolean; ownerEnds?: boolean; chooses?: boolean }>, no: number): string {
+/** `plan`: see `planNow`. `ownerEnds`: they chose to end it, and that could not be done. `chooses`: what it asks is no permission: Claude's own question, with answers of its own. */
+export function standingNote(due: ReadonlyArray<{ id: string; state: StandingState; plan?: keyof typeof PLAN; ownerEnds?: boolean; chooses?: boolean }>, no: number): string {
   const more = due.length - LISTED;
   return [
     `${IDLE_NOTE.begins} ${due.length} ${due.length === 1 ? 'waits' : 'wait'} for your decision ${noteNumber(no)}:`,
-    ...due.slice(0, LISTED).map((w) => `- ${asIdentifier(w.id, NAME_SHOWN_MAX) ?? 'one whose id cannot be shown'}: ${w.chooses ? CHOOSING : w.refused ? 'its account\'s plan ended or is unpaid' : SAYS[w.state]}${w.ownerEnds ? '; the owner chose to end it, and that could not be done' : ''}`),
+    ...due.slice(0, LISTED).map((w) => `- ${asIdentifier(w.id, NAME_SHOWN_MAX) ?? 'one whose id cannot be shown'}: ${w.chooses ? CHOOSING : w.plan ? PLAN[w.plan] : SAYS[w.state]}${w.ownerEnds ? '; the owner chose to end it, and that could not be done' : ''}`),
     ...(more > 0 ? [`and ${more} more`] : []),
     `fleet_idle says since when each stands still, what you may do there and how the owner wants it. Read a worker before you decide, and take one step for each: a prompt, an answer, another account, its end where may.end says so, a question to the owner that names it in worker, or fleet_idle_leave. ${IDLE_NOTE.ends}`,
   ].join('\n');

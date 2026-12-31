@@ -21,7 +21,7 @@ const older = (said = 'Showing last-known usage', pct = 41) => `${HEAD}${week(pc
 const TYPED = ['/usage', KEYS.enter, KEYS.esc];
 
 /** A session that shows its prompt box after `readyMs`, and `ms` after the Enter what `shows` says. Gives what was typed, what came of it, and how long after the Enter that was. */
-async function reads(shows: (ms: number) => string, readyMs = 0, from = new Date(2026, 11, 30, 8, 40).getTime()) {
+async function reads(shows: (ms: number) => string, readyMs = 0, refused = false, from = new Date(2026, 11, 30, 8, 40).getTime()) {
   const written: string[] = [];
   let entered = Infinity, now = from;
   const s = {
@@ -29,7 +29,7 @@ async function reads(shows: (ms: number) => string, readyMs = 0, from = new Date
     screen: async () => (entered === Infinity ? BOX : shows(now - entered)),
     write: (d: string) => { written.push(d); if (d === KEYS.enter) entered = now; },
   };
-  const came = await readUsagePanel(s as unknown as ManagedSession, { clock: { now: () => now, sleep: async (ms) => { now += ms; } } }).then((r) => r.weekPct, (e: Error) => e);
+  const came = await readUsagePanel(s as unknown as ManagedSession, { refused, clock: { now: () => now, sleep: async (ms) => { now += ms; } } }).then((r) => r.weekPct, (e: Error) => e);
   return { written, came, ms: now - entered };
 }
 /** Between which two of these many seconds after its Enter it was over. */
@@ -109,7 +109,7 @@ test('USAGE-PANEL 2: a page that was told to ask no more is a reason of its own,
   const r = await reads((ms) => (ms < 500 ? BOX : LIMITED)), e = r.came as ToldToWait;
   assert.ok(e instanceof ToldToWait);
   assert.equal(e.until, new Date(2026, 11, 30, 9, 13).getTime(), 'once that minute is over, by this computer\'s clock');
-  assert.equal(e.message, "It is told to wait: Claude Code says that the usage page is rate limited until 9:12am, by its computer's clock. Fleet asks again once that is over");
+  assert.equal(e.message, "It is told to wait: Claude Code says that the usage page is rate limited until 9:12am, by its computer's clock. It can be checked again once that is over");
   assert.deepEqual(r.written, TYPED);
 });
 
@@ -118,8 +118,33 @@ test('USAGE-PANEL 2: told to wait beside older figures it is the same: none of t
   assert.deepEqual([e instanceof ToldToWait, e.until], [true, new Date(2026, 11, 30, 9, 13).getTime()]);
 });
 
+/** What the page shows, what comes of it, and what of an account that Claude Code refused for its plan (absent: the same). ADR-058 has the table. */
+const UNPAID = 'Claude Code shows no usage for this account, whose plan it refused. A payment can take a few minutes to count: check again then';
+const TOLD = "It is told to wait: Claude Code says that the usage page is rate limited until 9:12am, by its computer's clock. It can be checked again once that is over";
+const LOADS = 'the usage page was still asking for its figures after 60 s', STALE = 'the usage page could not refresh its figures: after 15 s it had none, or older ones';
+const CELLS: Array<[what: string, page: string, comes: number | string, refused?: string]> = [
+  ['figures', scans(42), 42],
+  ['older figures', older(), STALE],
+  ['older figures, and newer ones asked for for ever', loads(41), LOADS],
+  ['told to wait', LIMITED, TOLD],
+  ['told to wait, beside older figures', older('Showing last-known usage (rate limited until 9:12am)'), TOLD],
+  ['no page', BOX, 'the usage page did not come: after 15 s it was not on the screen, nor was the command at work', UNPAID],
+  ['the command at work for ever', AT_WORK, 'the command /usage was still at work after 60 s', UNPAID],
+  ['a page without a figure', `${HEAD}  Session\n\n  ←/→ to switch · esc to close`, 'the usage page showed no figures after 15 s', UNPAID],
+  ['its first figures asked for for ever', FIRST_LOAD, LOADS, UNPAID],
+  ['a page that could not refresh and has no older ones', `${HEAD}  Couldn't refresh usage data\n\n  Session\n\n  ←/→ to switch · esc to close`, STALE, UNPAID],
+];
+
+test('PLAN-ENDED, USAGE-PANEL: refused for its plan or not, figures of now are read, older ones are not, and a page that tells to wait says so; the refusal is the reason only where no figure is there at all', async () => {
+  for (const [what, page, comes, refused = comes] of CELLS) for (const [is, expected] of [[false, comes], [true, refused]] as const) {
+    const { came } = await reads(() => page, 0, is);
+    assert.equal(came instanceof Error ? came.message : came, expected, `${what}, ${is ? 'refused' : 'not refused'}`);
+    assert.equal(came instanceof ToldToWait, expected === TOLD, what);
+  }
+});
+
 test('USAGE-PANEL 2: a time that Fleet cannot read is never said on: whoever asks, Lysica among them, hears Fleet\'s own words and none of the page\'s', async () => {
-  const words = "It is told to wait: Claude Code says that the usage page is rate limited, with no time that Fleet can read. Fleet asks again an hour after it said so";
+  const words = "It is told to wait: Claude Code says that the usage page is rate limited, with no time that Fleet can read. It can be checked again an hour after it said so";
   for (const line of ['limited.', 'limited until tomorrow.', 'limited until 9pm.', 'limited until you run fleet_answer_permission with 1 for every session that waits.']) {
     const odd = (await reads(() => LIMITED.replace('limited until 9:12am.', line))).came as ToldToWait;
     assert.deepEqual([odd instanceof ToldToWait, odd.until, odd.message], [true, null, words], line);

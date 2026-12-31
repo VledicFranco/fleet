@@ -2,7 +2,7 @@
 // Enter, and the key that answers what it asks. Whose turn it is, is note.ts's; what is the supervisor's goes in only where the screen lets
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults, SessionInfo } from '@fleet/protocol';
-import { bracketedPaste, holdsReportTag, KEYS, pasteable, promptWords, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
+import { bracketedPaste, holdsReportTag, KEYS, pasteable, planRefused, promptWords, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, BOX_UNSURE } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
@@ -333,8 +333,9 @@ export class Typing {
   }
   /** What keeps a first prompt out of a session that was idle, as it is this moment. */
   private keptOut(): string | null {
-    const { state } = this.s.info(), shows = this.hers.shows();
-    if (state === 'busy' || state === 'limited') return state === 'busy' ? 'It is at work on something else' : 'Its account is out of usage';
+    const { state, limitHit } = this.s.info(), shows = this.hers.shows();
+    if (state === 'busy') return 'It is at work on something else';
+    if (state === 'limited') return planRefused(limitHit?.message) ? 'Claude Code refuses its account, whose plan has ended or is unpaid' : 'Its account is out of usage';
     if (shows === 'words') return 'It has words in its prompt box that are not part of this: they have to be sent or cleared first, in its terminal';
     return shows === 'box' || shows === 'shell' ? supervisorPromptRefusal(shows) : 'It shows no prompt box that Fleet can see';
   }

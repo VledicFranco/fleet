@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ManagedSession } from '../session/index.ts';
+import { sleep } from '../util.ts';
 import { BOX, computer, PANEL, until } from './conversation.testkit.ts';
+import { clockIn, limited, older, plays } from './usage-page.testkit.ts';
 
 const ENDED = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due", SAID = `${ENDED} · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)`;
 const LONG = { timeout: 160_000 };
@@ -65,6 +67,25 @@ test('PLAN-ENDED: a check that shows no figures leaves the account refused, and 
   await until(() => c.runs[2].written.includes('\r'));
   c.runs[2].prints(PANEL);
   await second;
+  assert.deepEqual([is(d), told(c)], [READY, [TOLD, ['account.recovered', 'probe shows headroom']]]);
+});
+
+test('PLAN-ENDED, USAGE-PANEL: a refused account stays refused where its page tells to wait, which is what the owner hears then and no word of a payment, and where it shows an older figure; asked again once that is over, figures of now end it', LONG, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), a = await c.spawn('a'), time = clockIn(120), waits = new RegExp(`^Error: It is told to wait: Claude Code says that the usage page is rate limited until ${time}, by its computer's clock\\. It can be checked again once that is over$`);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  refuses(a);
+  const asked = d.probeAccount('acc_1');
+  await Promise.all([assert.rejects(asked, waits), plays(c, 1, limited(time))]);
+  await assert.rejects(d.probeAccount('acc_1'), waits);
+  assert.deepEqual([is(d), told(c), c.runs.length], [REFUSED, [TOLD], 2]);
+  t.mock.timers.setTime(Date.now() + 122 * 60_000);
+  const second = d.probeAccount('acc_1'), stale = assert.rejects(second, /^Error: the usage page could not refresh its figures: /);
+  await plays(c, 2, older(41, 'Showing last-known usage'));
+  await sleep(1000);
+  t.mock.timers.setTime(Date.now() + 16_000); // (which only the clock says)
+  await stale;
+  assert.deepEqual([is(d), told(c)], [REFUSED, [TOLD]]);
+  await Promise.all([d.probeAccount('acc_1'), plays(c, 3, PANEL)]);
   assert.deepEqual([is(d), told(c)], [READY, [TOLD, ['account.recovered', 'probe shows headroom']]]);
 });
 

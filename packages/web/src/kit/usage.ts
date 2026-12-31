@@ -148,12 +148,12 @@ export function stuckOnUsage(s: Pick<SessionInfo, 'nodeId' | 'accountId' | 'limi
   const rest = others(s, accounts), logIn = rest.find((a) => a.status === 'needs-login'), checked = rest.find((a) => a.status === 'unknown');
   if (logIn) return { says: `${logIn.name} is not logged in to Claude. Logged in, it can take this on if it has usage left. Or ${go}.`, logIn };
   if (checked) return { says: `${checked.name} is still being checked: it may be able to take this on. Or ${go}.` };
-  return { says: `${rest.length ? 'No other account on its computer has usage left' : 'Its computer has no other account'}. Add one in Claude accounts, or ${go}.`, ...(again === 'maybe' ? { goOn: true } : {}) };
+  return { says: `${rest.length ? `No other account on its computer ${rest.some(accountRefused) ? 'can be used now' : 'has usage left'}` : 'Its computer has no other account'}. Add one in Claude accounts, or ${go}.`, ...(again === 'maybe' ? { goOn: true } : {}) };
 }
 
 /** What «Move to» says first: that Fleet picks the account, or why there is none to pick. */
 export function moveFirst(s: Pick<SessionInfo, 'nodeId' | 'accountId'>, accounts: readonly AccountInfo[], now = Date.now()): string {
   const rest = others(s, accounts);
   if (canTake(s, accounts, now).length > 0) return 'Most headroom';
-  return !rest.length ? 'No other account' : rest.some((a) => a.status === 'needs-login' || a.status === 'unknown') ? 'None is ready now' : 'None has usage left';
+  return !rest.length ? 'No other account' : rest.some((a) => a.status === 'needs-login' || a.status === 'unknown') ? 'None is ready now' : rest.some(accountRefused) ? 'None can be used now' : 'None has usage left';
 }

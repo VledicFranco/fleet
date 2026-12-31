@@ -6,7 +6,7 @@ import { HttpError, nodeError } from '../errors.ts';
 import { rulePorts } from '../rule-ports.ts';
 import { HOUR, MIN, on, SECOND, type World } from './idle.testkit.ts';
 
-const limit = (w: World, status: 'depleted' | 'ready', id = 'a1') => w.hub.accounts.set(id, { id, nodeId: 'n1', name: id, configDir: '', status } as never);
+const limit = (w: World, status: 'depleted' | 'ready', id = 'a1', depletedReason: string | null = null) => w.hub.accounts.set(id, { id, nodeId: 'n1', name: id, configDir: '', status, depletedReason } as never);
 const named = (w: World) => w.notes.map((n) => [...n.text.matchAll(/^- (\S+): (.*)$/gm)].map((m) => `${m[1]} ${m[2]}`));
 
 test('a worker of hers that stops is told of within two minutes while she is free, once', on(async (w) => {
@@ -98,12 +98,16 @@ test('each state has its time: a permission half a minute, a limit a minute and 
   assert.ok(!w.notes.some((n) => n.text.includes('PLANTED')));
 }));
 
-test('PLAN-ENDED: one whose account is refused for its plan is not told of as out of usage, and none of the refusal\'s words come with it', on(async (w) => {
-  limit(w, 'depleted');
-  w.stops('unpaid', { state: 'limited', limitHit: { at: 'l1', message: "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due" } });
+test('PLAN-ENDED: one whose account is refused for its plan is not told of as out of usage, and none of the refusal\'s words come with it; once it is paid for, that it can be used again', on(async (w) => {
+  const said = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  limit(w, 'depleted', 'a2', said); // (hers is another: on this one nothing would be typed to her)
+  w.stops('unpaid', { state: 'limited', accountId: 'a2', limitHit: { at: 'l1', message: said } });
   await w.pass(2 * MIN);
   assert.deepEqual(named(w), [["unpaid its account's plan ended or is unpaid"]]);
   assert.doesNotMatch(w.notes[0].text, /subscription|past due/);
+  limit(w, 'ready', 'a2');
+  await w.pass(11 * MIN);
+  assert.deepEqual(named(w).slice(1), [['unpaid stopped on its account, which can be used again']]);
 }));
 
 test('nobody is told of one that never had a turn, whose first prompt has yet to go in, or whose task goes on; a task\'s worker that asks is told of', on(async (w) => {

@@ -93,13 +93,17 @@ test('words on its screen that read like a notice of Claude Code\'s change nothi
   assert.ok(!/bank|flat 4/.test(JSON.stringify(events)));
 });
 
-test('an account that runs out while reading says so; a text that opens as a command is refused', async () => {
+test('an account that runs out while reading says so, and one that is refused for its plan (PLAN-ENDED) says that; a text that opens as a command is refused', async () => {
   const { s } = session([]);
   await assert.rejects(() => readerAnswer(s, ' /exit now'), /starts with its instructions/);
   const asked = readerAnswer(s, 'Summarise.');
   setTimeout(() => s.handleHook({ hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: 'You\'ve hit your weekly limit' }), 700);
   await assert.rejects(asked, /out of usage/);
   s.dispose();
+  const { s: unpaid } = session([]), read = readerAnswer(unpaid, 'Summarise.');
+  setTimeout(() => unpaid.handleHook({ hook_event_name: 'StopFailure', error: 'unknown', last_assistant_message: "Claude Code isn't included in your plan · Upgrade at https://claude.ai/upgrade" }), 700);
+  await assert.rejects(read, /^Error: Claude Code refuses the account, whose plan has ended or is unpaid$/);
+  unpaid.dispose();
 });
 
 test('a turn that fails ends the reading at once: nobody waits for an answer that cannot come', async () => {

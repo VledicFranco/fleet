@@ -117,7 +117,7 @@ export function waitsForOwner(s: SessionInfo): string | null {
   if (s.role !== 'worker' && s.role !== 'supervisor') return null;
   switch (s.state) {
     case 'awaiting-permission': return asksToChoose(s.pendingPermission) ? CHOOSING : `waits for a permission answer (${askedTool(s.pendingPermission?.tool ?? '')})`;
-    case 'limited': return planRefused(s.limitHit?.message) ? 'limited: Claude Code refuses its account, for the plan has ended or is unpaid' : 'limited: its account ran out of usage';
+    case 'limited': return planRefused(s.limitHit?.message) ? 'limited: Claude Code refused its account, for the plan had ended or was unpaid' : 'limited: its account ran out of usage';
     case 'gate':
       if (s.gate === 'trust') return s.otherFolder ? 'asks whether to trust another folder, in its terminal' : 'at a gate: whether to trust its folder';
       return s.gate === 'login' ? 'at a gate: the owner must log in' : s.gate === 'other' ? 'asks something in its terminal' : 'at a gate: a setup screen';

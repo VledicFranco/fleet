@@ -5,6 +5,7 @@
 // told to keep no history (launch.ts), and a transcript one that does not know how to wrote is deleted.
 import fs from 'node:fs';
 import { transcriptPath } from '@fleet/claude';
+import { planRefused } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { sleep } from '../util.ts';
 
@@ -17,15 +18,16 @@ export const inert = (text: string): string => text.replaceAll('@', '＠');
 export async function readerAnswer(s: ManagedSession, text: string): Promise<string> {
   // At the start of a prompt these are a command, a shell line and a memory: the caller's own instructions come first.
   if (/^\s*[/!#]/.test(text)) throw new Error('a text for the reader starts with its instructions');
-  const outOfUsage = () => s.info.limitHit !== null && s.info.limitHit !== undefined;
+  /** Why its account took it no further; null: that is not what kept it. */
+  const stopped = () => (!s.info.limitHit ? null : planRefused(s.info.limitHit.message) ? 'Claude Code refuses the account, whose plan has ended or is unpaid' : 'the account is out of usage');
   await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'limited' || i.state === 'exited' || !s.pty, READY_MS);
   if (!s.pty) throw new Error('the reader could not start (exited)');
   if (s.info.state !== 'idle') throw new Error(`the reader could not start (${s.info.state}${s.info.gate ? `: ${s.info.gate}` : ''})`);
   await sleep(300);
-  if (!(await s.submit(inert(text))).accepted) throw new Error(outOfUsage() ? 'the account is out of usage' : 'the reader did not take the text');
+  if (!(await s.submit(inert(text))).accepted) throw new Error(stopped() ?? 'the reader did not take the text');
   // Taken, it is busy: idle again without an answer, its turn failed (a provider out of reach, a login that ended).
   await s.waitFor((i) => s.answer !== null || ['idle', 'limited', 'exited'].includes(i.state) || !s.pty, ANSWER_MS);
-  if (s.answer === null) throw new Error(outOfUsage() ? 'the account is out of usage' : `the reader gave no answer (${s.info.state})`);
+  if (s.answer === null) throw new Error(stopped() ?? `the reader gave no answer (${s.info.state})`);
   return s.answer;
 }
 

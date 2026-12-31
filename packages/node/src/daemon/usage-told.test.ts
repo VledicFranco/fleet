@@ -6,19 +6,12 @@ import fs from 'node:fs';
 import type { AccountInfo } from '@fleet/protocol';
 import type { Checked } from '../accounts/index.ts';
 import { sleep } from '../util.ts';
-import { BOX, computer, PANEL, until } from './conversation.testkit.ts';
+import { computer, PANEL, until } from './conversation.testkit.ts';
 import { ToldToWait } from './probe.ts';
 import { UsageClock } from './usage-clock.ts';
+import { clockIn, limited, older, plays } from './usage-page.testkit.ts';
 
 const LONG = { timeout: 160_000 }, HOUR = 3_600_000, MIN = 60_000, NOW = Date.parse('2026-01-01T12:00:00Z');
-type Computer = ReturnType<typeof computer>;
-/** A clock time some minutes from now, as Claude Code writes one: its computer's own. */
-const clockIn = (min: number) => { const d = new Date(Date.now() + min * MIN), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`; };
-const limited = (until: string) => `\x1b[2J\x1b[H  Settings  Status   Config   Usage   Stats\r\n\r\n  ✘ The usage page is rate limited until ${until}.\r\n\r\n  Session\r\n\r\n  ←/→ to switch · r to retry · esc to close`;
-/** A page that could not ask: the figure it has is one from before. (Its words are the program's, 2.1.358; it was never seen drawn.) */
-const older = (pct: number, said: string) => `\x1b[2J\x1b[H  Settings  Status   Config   Usage   Stats\r\n\r\n  Current week (all models)\r\n  ██████   ${pct}% used\r\n  Resets Dec 16 at 10pm (UTC)\r\n\r\n  ${said}\r\n\r\n  Session\r\n\r\n  ←/→ to switch · esc to close`;
-/** Claude Code number `n` shows its box, is asked for its usage, and shows `page`. */
-const plays = async (c: Computer, n: number, page: string) => { await until(() => c.runs.length > n); c.runs[n].prints(BOX); await until(() => c.runs[n].written.includes('\r')); c.runs[n].prints(page); };
 
 test('USAGE-PANEL 2: told to wait, an account is asked at the first look after that and not before, and no guessed hour waits for it; a failure is counted apart, so the log has each once', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
@@ -55,7 +48,7 @@ test('USAGE-PANEL 3: a node that starts again waits as long as the one before wo
 
 test('USAGE-PANEL 2: the owner who asks is told so in words, and asked again before that time is over no claude is started; by itself Fleet asks the others and not that one', LONG, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: HOUR }), logged = t.mock.method(console, 'error', () => undefined), time = clockIn(120);
-  const asked = d.probeAccount('acc_1'), says = new RegExp(`^Error: It is told to wait: Claude Code says that the usage page is rate limited until ${time}, by its computer's clock\\. Fleet asks again once that is over$`);
+  const asked = d.probeAccount('acc_1'), says = new RegExp(`^Error: It is told to wait: Claude Code says that the usage page is rate limited until ${time}, by its computer's clock\\. It can be checked again once that is over$`);
   await Promise.all([assert.rejects(asked, says), plays(c, 0, limited(time))]);
   await assert.rejects(d.probeAccount('acc_1'), says);
   assert.equal(c.runs.length, 1);
@@ -102,7 +95,7 @@ test('USAGE-PANEL 1: an account that its status line had used up stays used up w
   await second;
   assert.deepEqual(['acc_1', 'acc_2'].map((id) => d.accounts.must(id)), before, 'neither is ready, nor read just now');
   assert.deepEqual(logged.mock.calls.map((x) => String(x.arguments[0]).replace(/ \d+ s /, ' n s ')), [
-    `[fleet-node] the usage of acc_1 could not be read: It is told to wait: Claude Code says that the usage page is rate limited until ${time}, by its computer's clock. Fleet asks again once that is over`,
+    `[fleet-node] the usage of acc_1 could not be read: It is told to wait: Claude Code says that the usage page is rate limited until ${time}, by its computer's clock. It can be checked again once that is over`,
     '[fleet-node] the usage of acc_2 could not be read: the usage page could not refresh its figures: after n s it had none, or older ones',
   ]);
 });

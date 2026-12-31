@@ -79,6 +79,13 @@ test('a first prompt that is given up says what kept it out: «never became idle
   works.hook('UserPromptSubmit', { prompt: 'go' });
   await sent;
   assert.deepEqual(said(works), [['.skipped', 'It is at work on something else']]);
+  for (const [message, why] of [["You've hit your weekly limit", 'Its account is out of usage'], ["Claude Code isn't included in your plan", 'Claude Code refuses its account, whose plan has ended or is unpaid']]) {
+    const stopped = typed(t), given = stopped.s.promptWhenReady(TASK, true, 5000);
+    await sleep(100);
+    stopped.s.set({ state: 'limited', limitHit: { at: '2026-01-01T12:00:00Z', message } });
+    await given;
+    assert.deepEqual(said(stopped), [['.skipped', why]]);
+  }
   const starts = typed(t);
   starts.s.set({ state: 'spawning' });
   await starts.s.promptWhenReady(TASK, true, 5000);

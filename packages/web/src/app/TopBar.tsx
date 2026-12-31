@@ -59,7 +59,8 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
         {small ? (
           <details className="menu" ref={menu} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }} onKeyDown={onKeyDown}>
             <summary className="icon-btn" aria-label="Menu" data-testid="nav-menu"><Icon name="menu" size={19} /></summary>
-            <div className="menu-items nav-items">{links}</div>
+            {/* As in an account's menu: Safari would take the focus out of it at the press, and it would close with nothing opened. */}
+            <div className="menu-items nav-items" onMouseDown={(e) => e.preventDefault()}>{links}</div>
           </details>
         ) : (
           <>{links}<button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" size={18} /></button></>

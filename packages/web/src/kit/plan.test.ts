@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
-import { accountTone, eventText, momentToast, outOfUsage, planTrouble, sessionWords, stuckOnUsage, usageAgain, usageLine, usageSaid } from './index.ts';
+import { accountTone, eventText, momentToast, moveFirst, outOfUsage, planTrouble, sessionWords, stuckOnUsage, usageAgain, usageLine, usageSaid } from './index.ts';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z'), ENDED = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
 const SEAT = "Claude Code can't use your Claude subscription, usually because your organization's payment is past due, its plan has ended, or you don't have a seat that includes Claude Code";
@@ -29,6 +29,10 @@ test('PLAN-ENDED: a session stopped by it is told to go on once its account is r
   assert.equal(usageAgain(stopped, account('a', { usage: { weekPct: 100, weekResetsAt: '2026-01-03T00:00:00Z', observedAt: '2026-01-01T11:30:00Z', source: 'probe' } }), [], NOW), 'maybe', 'paid for, and used up as it was read');
   assert.equal(stuckOnUsage(stopped, [refused(), account('b')], [], NOW), null, 'another takes it on');
   assert.equal(stuckOnUsage(stopped, [refused()], [], NOW)?.says, 'Its computer has no other account. Add one in Claude accounts, or pay for its own (claude.ai/settings/billing) and tell it to go on once that is ready.');
+  // Another that is refused is not out of usage either: of one like that, beside others or alone, it is said that none can be used.
+  const spent = account('a', { status: 'depleted' }), other = refused({ id: 'b' });
+  for (const rest of [[other], [other, account('c', { status: 'depleted' })]]) assert.deepEqual([stuckOnUsage(stopped, [spent, ...rest], [], NOW)?.says.split('.')[0], moveFirst(stopped, [spent, ...rest], NOW)], ['No other account on its computer can be used now', 'None can be used now']);
+  assert.deepEqual([stuckOnUsage(stopped, [refused(), account('c', { status: 'depleted' })], [], NOW)?.says.split('.')[0], moveFirst(stopped, [refused(), account('c', { status: 'depleted' })], NOW)], ['No other account on its computer has usage left', 'None has usage left']);
 });
 
 test('PLAN-ENDED: the toasts and the timeline say it too', () => {
