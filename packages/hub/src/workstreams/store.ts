@@ -108,7 +108,7 @@ export class Workstreams {
 
   /**
    * Changes the plan, the parent, the domain or who does a to-do. A new next step replaces what it waited for too (nothing, unless
-   * given with it), but of a to-do, whose day nothing else would bring back; `null` clears, and makes a to-do a workstream. The
+   * given with it), but the day of a to-do, which nothing else would bring back; `null` clears, and makes a to-do a workstream. The
    * timeline keeps every plan and every domain. Whether a domain is one of the owner's is the route's to say.
    */
   update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
@@ -121,7 +121,7 @@ export class Workstreams {
     if (domain !== undefined) w.domain = domain === null ? undefined : textOf(domain, 'domain', MAX.domain);
     if (todo !== undefined) w.todo = todo === null ? undefined : doerOf(todo);
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
-    if (waits !== undefined || (next !== undefined && !w.todo)) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
+    if (waits !== undefined || (next !== undefined && !(w.todo && w.waits?.kind === 'date'))) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
     if (w.todo && w.waits && (todo !== undefined || waits !== undefined)) checkDay(w.waits, this.now());
     if (parent !== undefined) {
       w.parent = parent === null ? undefined : idOf(parent, 'parent');

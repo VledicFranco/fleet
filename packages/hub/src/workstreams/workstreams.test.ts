@@ -177,6 +177,11 @@ test('A-13: a to-do keeps its day when only its next step changes, as it was set
   assert.equal(ws.update(1, { next: 'Go to the shop', waits: { kind: 'date', what: '2027-01-09' } }, 'supervisor').waits?.what, '2027-01-09');
   assert.equal(ws.update(1, { waits: null }, 'human').waits, undefined);
   assert.deepEqual(ws.timeline(1).entries.map((e) => e.text), ['No next step; waits for 2027-01-07', 'Next: Measure the desk; waits for 2027-01-07', 'No next step; waits for 2027-01-07', 'Next: Go to the shop; waits for 2027-01-09', 'Next: Go to the shop']);
+  // Whom or which document it waited for was that step's: kept, the timeline and the digest would say it of the new one.
+  for (const [kind, what] of [['person', 'the plumber'], ['document', 'the invoice']]) {
+    ws.update(1, { next: 'Have it hung', waits: { kind, what } }, 'supervisor');
+    assert.deepEqual([ws.update(1, { next: 'Pay the bill' }, 'supervisor').waits, ws.timeline(1).entries.at(-1)?.text], [undefined, 'Next: Pay the bill'], kind);
+  }
 }));
 
 test('A-13: a to-do takes no day that is over wherever the owner may be, as it is kept, given another or handed over; a workstream still does', () => on((ws, _db, skip) => {

@@ -293,7 +293,7 @@ POST   /api/rules/:id/take-back {mark?} -> {rule, takenBack: true, underWay}  (m
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?, waits?, todo?} -> Workstream  (todo: `owner` or `lysica`, it is a to-do and who does it; 400 for one with a day that is over; domain: the id of one of the owner's; null, an empty one or `default` for none; 400 for another; without a domains file any label; 404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
-POST   /api/workstreams/:id {next?, waits?, parent?, domain?, todo?} -> Workstream  (null clears; a new next replaces waits too, but of a to-do; todo: as above, null makes it a workstream; 400 for a to-do given, or handed over with, a day that is over; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next, waits and another domain, 1,000 entries already)
+POST   /api/workstreams/:id {next?, waits?, parent?, domain?, todo?} -> Workstream  (null clears; a new next replaces waits too, but the day of a to-do; todo: as above, null makes it a workstream; 400 for a to-do given, or handed over with, a day that is over; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next, waits and another domain, 1,000 entries already)
 POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
 POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
 POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
@@ -1112,9 +1112,13 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   workstream holds for it, the 100 open and the 60 a day are shared, and so a day's hundred can still all come back on one morning («Outside events» keeps as many of one source).
   The mark gives nobody leave for anything: neither arbitration, the gate nor a standing rule reads it. What it changes:
   - **Its day is said once, and one of the owner's is never asked after:** `workstream.due` as for any, and no `workstream.quiet` for one of the owner's (below). One of hers comes back for its silence as a workstream does.
-  - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it.
+    She says one of the owner's on a decision card and settles its event to that card, and her tool has her ask it for four weeks: with no end given it would be over in one («Decision cards»), perhaps before an owner who
+    is away has seen it. **When the card ends unanswered** she is told so, as of any card, and that is all: the to-do stays in the list and the digest, and is not brought up again until it is given a new day. While it
+    waits, the card is one of the five that may wait from her; where the next is refused for that (429), its event stays among those that wait, and she asks once one is answered.
+  - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it. A person or a document it waits for goes with the step, as a workstream's does.
   - **A day that is over is refused** (400, which says what day it is), wherever the owner may be: before today on the clock twelve hours behind UTC. So is handing it over (`todo` in an
-    update) with such a day, until it has another or none. A workstream still takes one (V-13).
+    update) with such a day, until it has another or none. A workstream still takes one (V-13). **A day that has come and is not over there yet is taken,** as it is handed over too, and one that was brought already is not brought
+    again: her tool says to give it a new day, or to ask the owner on a card at once.
   - `todo` in an update hands it over, makes a workstream one, or with null makes it a workstream again. Like a new parent it is in the log and not on the timeline.
   - One for today comes back within a minute of being kept: a day has no hour, and the owner's page is where it stands. No push reaches a closed page, so Fleet promises a day and never an hour.
   - **Known limit:** of one Lysica kept in a conversation that held outside text by then, the digest says whose it is and its day and holds back its words, as for any record of hers;

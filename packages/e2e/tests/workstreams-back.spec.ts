@@ -61,10 +61,12 @@ test('V-13 AC-1 AC-5, A-13 AC-3: a workstream that waits for a day that has come
 
     // As her tool tells her (fleet_workstream): one card, the event settled to it, and the to-do closed once the owner answered.
     expect(await call('fleet_events')).toContain(`"summary":"Workstream ${papers} waited for ${today}, and that day has come"`);
-    const { id: card } = JSON.parse(await call('fleet_card_ask', {
-      what: 'Are the car papers renewed?', why: 'You asked to be reminded of it today.', recommend: 'tomorrow', undo: 'Tell me, and it is open again.',
+    const until = new Date(Date.now() + 28 * 86_400_000).toISOString();
+    const { id: card, until: ends } = JSON.parse(await call('fleet_card_ask', {
+      what: 'Are the car papers renewed?', why: 'You asked to be reminded of it today.', recommend: 'tomorrow', undo: 'Tell me, and it is open again.', until,
       options: [['done', 'They are renewed'], ['tomorrow', 'Remind me tomorrow'], ['drop', 'Drop it']].map(([id, label]) => ({ id, label, cost: 'nothing' })),
-    })) as { id: string };
+    })) as { id: string; until: string };
+    expect(ends, 'it stands four weeks, for an owner who is away').toBe(until);
     await call('fleet_event_triage', { id: 2, outcome: 'carded', ref: `card:${card}` });
     expect(await call('fleet_events'), 'it waits no more').not.toContain(`Workstream ${papers} `);
     await login(page, f);

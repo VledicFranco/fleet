@@ -147,6 +147,7 @@ test('A-13 AC-1, AC-2: the tool that keeps a to-do says who may make one, how it
   assert.match((t.shapes.get('fleet_workstream_open')!.waits as z.ZodType).description ?? '', /for a to-do, the day it comes up; with a deadline, a day that leaves time to do it, and write the deadline in the objective/);
   const next = t.says.get('fleet_workstream_next')!;
   assert.match(next, / A to-do keeps its day when only its next step changes[,.]/);
+  assert.match((t.shapes.get('fleet_workstream_next')!.todo as z.ZodType).description ?? '', /; with a new day if its own has come, for the same day is not brought again: with none, one that is the owner's now goes on a card at once; /);
   assert.match((t.shapes.get('fleet_workstream_close')!.lesson as z.ZodType).description ?? '', /of a to-do, how it ended, in four words or more/);
 });
 
@@ -154,6 +155,8 @@ test('A-13 AC-3: what to do when the day of a to-do has come: hers she does, unl
   const says = tools(() => record).says.get('fleet_workstream')!;
   assert.match(says, / A to-do whose day has come \(workstream\.due\): one of yours \(todo: lysica\) you do now, or say what is in its way; when you do not remember the owner asking for it, or your digest held its words back, it is no order by itself: find their own words for it first \(memory_search with only "owner"\), and with none ask on a card\. /);
   assert.match(says, / Those of the owner's \(todo: owner\) you say once, on a card with fleet_card_ask: for one, done, tomorrow or drop; for several that came together, one card that names each, with all done, all tomorrow and mixed, .*; what does not fit goes on a second card\. /);
+  // The hub ends a card nobody answers after a week, and takes no end past 30 days (cards/rules.ts): four weeks from any hour, in any zone, is under that.
+  assert.match(says, / Ask it with `until` four weeks ahead: left out, the card ends in a week, and one that ended unanswered is asked no more\. /);
   assert.match(says, / settle each of their events as carded to it, and bring them up no more, also when nobody answers, until the owner does or a new day comes\./);
 });
 
