@@ -89,7 +89,7 @@ export class LysicaKeeper {
   /** What the step under way is doing, for the failure's wording. */
   private acting: 'wake' | 'stop' = 'wake';
   /**
-   * Sessions the keeper started or revived in a base camp the owner had already let her into: only for these does it
+   * Sessions the keeper started, revived or moved in a base camp the owner had already let her into: only for these does it
    * answer the folder question, once. A session the owner is answering right now is never answered twice.
    */
   private readonly mayTrust = new Set<string>();
@@ -314,7 +314,8 @@ export class LysicaKeeper {
       case 'trust': {
         const s = plan.session;
         if (!this.mayTrust.delete(s.id)) { this.ok(); return; }
-        await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
+        // A 409: her computer gives that yes itself (a move can carry one), or she asks no longer. She was answered: no failed wake.
+        try { await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id }); } catch (e) { if (e instanceof HttpError && e.status === 409) return; throw e; }
         hub.audit('system', 'lysica.trust', refs(s), { cwd: s.cwd, reason: 'a folder the owner let her into before' });
         return;
       }
@@ -356,6 +357,7 @@ export class LysicaKeeper {
         this.waking();
         if (hub.stopRequested.delete(s.id)) this.starts = [];
         this.notTooFast();
+        this.allowTrust(s);
         await hub.handoff(s.id, plan.accountId, 'system');
         this.starts.push(Date.now());
         return;

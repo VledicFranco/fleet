@@ -5,6 +5,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { nodeError } from '../errors.ts';
 import { campKey } from '../lysica/index.ts';
 import { LYSICA_ASLEEP, LYSICA_CURRENT, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED } from './keeper.ts';
 import { exitedLysica, launchedNow, stub } from './keeper.testkit.ts';
@@ -84,6 +85,35 @@ test('her account is out of usage: her session moves to the account with headroo
   assert.deepEqual(t.handoffs[0][2].mcp, { hubUrl: 'http://hub', apiToken: 'tok' }, 'any handoff of her brings her current MCP server');
   assert.deepEqual(t.hub.relaunchFor({ role: 'worker', name: 'builder' } as SessionInfo), {}, 'a worker keeps what it was started with');
   assert.match(String(t.handoffs[0][2].appendSystemPrompt), /<identity>/);
+});
+
+test('AUTO-USAGE: moved as she is started again, she is let into the folder the owner let her into before, once, and into no other', async () => {
+  /** Her session ended, her account may still be out of usage: she is moved, and the new account asks about her folder. `says`: how her computer answers the yes. */
+  const moved = async (o: { camp?: string; says?: string; lost?: true } = {}) => {
+    const t = stub(), usage = (weekPct: number, minutes: number) => ({ weekPct, observedAt: new Date(Date.now() - minutes * 60_000).toISOString(), source: 'probe' });
+    t.settings.set(LYSICA_TRUSTED, JSON.stringify([campKey('n1', o.camp ?? '/camp')]));
+    t.hub.accounts.set('a1', { ...t.hub.accounts.get('a1')!, usage: usage(100, 90) } as AccountInfo);
+    t.hub.accounts.set('a2', { id: 'a2', nodeId: 'n1', name: 'spare', status: 'ready', usage: usage(60, 1) } as AccountInfo);
+    t.hub.sessions.set('old', exitedLysica());
+    const { handoff, rpc } = t.hub;
+    t.hub.handoff = async (id, to) => {
+      const s = { ...(await handoff(id, to)), accountId: to, state: 'gate', gate: 'trust' } as SessionInfo;
+      t.hub.sessions.set(id, s);
+      if (o.lost) throw new Error('rpc timeout'); // it was moved all the same
+      return s;
+    };
+    t.hub.rpc = async (n, method, params) => { const r = await rpc(n, method, params); if (method === 'session.trust' && o.says) throw nodeError(o.says); return r; };
+    for (let i = 0; i < 4; i++) await t.keeper.wakeNow();
+    assert.deepEqual(t.handoffs.map(([id, to]) => [id, to]), [['old', 'a2']]);
+    return [t.calls.map((c) => c.method), t.audits, t.events, t.keeper.status().state];
+  };
+  assert.deepEqual(await moved(), [['session.trust'], ['lysica.trust'], [], 'awake']);
+  assert.deepEqual(await moved({ lost: true }), [['session.trust'], ['lysica.trust'], ['lysica.wake.failed'], 'awake'], 'also where nobody heard that she was moved');
+  assert.deepEqual(await moved({ camp: '/elsewhere' }), [[], [], [], 'awake'], 'a folder the owner never let her into waits for them');
+  // Her computer types a yes of its own as she is moved, or she is past the question by now: answered, and no failed wake.
+  for (const says of ['It was given that yes already: look at what it shows in a few seconds', 'It is not asking whether to trust its folder: look at what it asks now'])
+    assert.deepEqual(await moved({ says }), [['session.trust'], [], [], 'awake'], says);
+  assert.deepEqual((await moved({ says: 'session is not running' }))[2], ['lysica.wake.failed'], 'any other refusal is told as one');
 });
 
 test('the first computer has no ready account: she starts on the second', async () => {

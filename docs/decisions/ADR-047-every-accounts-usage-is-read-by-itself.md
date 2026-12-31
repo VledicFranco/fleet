@@ -31,7 +31,8 @@
 9. **It never stands in the owner's way:** an account they remove meanwhile has its reading ended first. It takes no place of a session, and types in none but its own.
 10. **An old figure sends no work anywhere.** Where nobody said when an account is back, its own figures having had it used up, the next reading says it and not the guessed hour: after a sleep that hour has passed for each. The hour decides where none can be had: they are turned off, held for memory or a login, or failed twice in a row.
    A status line repeats what its session was told last, so one that speaks of a window that is over, or of less than was known to be used, changes nothing; one that says nothing new does not make a figure look read just now. The hub picks the account a session moves to, or a new one starts on, by figures whose window still runs.
-   One that was read as used up last, and is ready only because the guessed hour passed, comes after every other there: the hour is a guess, and a session sent there may stop at once. Lysica, started again after her session ended, leaves such an account of hers for one with usage left.
+   One that was read as used up last, and is ready only because the guessed hour passed, comes after every other there: the hour is a guess, and a session sent there may stop at once. Lysica, started again after her session ended, leaves such an account of hers for one with usage left,
+   and the hub answers there whether to trust a folder the owner let her into before (ADR-008). A task's worker does not start on such an account of the task's either, the one it was filed with or its worker before was started on, while another there has usage left.
 
 ## Alternatives rejected
 - **The hub asks each node:** a second clock over the network, that stops with the hub, for something only the node can do.

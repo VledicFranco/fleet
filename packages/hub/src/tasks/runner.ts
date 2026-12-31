@@ -8,7 +8,7 @@ import { DoneCheck, supervisorWordsRefusal, type Actor, type FleetEvent, type Se
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
+  afterCheck, afterLapse, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, leavesFor, lowest, pastDeadline, retryPrompt, roomReason,
   TASK_LIMITS, taskCharter, taskPrompt, tellsHer, trustOfWords, waitsForTask, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
@@ -238,9 +238,11 @@ export class TaskRunner {
     // Another worker in its folder, or git still removing a removed session's worktree there: each its own reason, as the owner reads it.
     const busy = this.folders.folderBusy(t.nodeId, t.cwd, null, t.id) ? 'folder_busy' : this.folders.removalNear(t.nodeId, t.cwd) ? 'worktree_removing' : null;
     if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: busy }, this.iso()); return; }
-    // The task's own account while it is ready and has a place under its session cap (H-3), else the one with most headroom.
-    const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
-    const accountId = own ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;
+    // The task's own account (it was filed with it, or its worker before started there) while it is ready and has a place under its session cap (H-3),
+    // else the one with most headroom; also where its own may be empty still and that one is not (ADR-047).
+    const own = t.accountId ? this.hub.accounts.get(t.accountId) : undefined, best = this.hub.pickAccount(t.nodeId);
+    const ownOk = own?.status === 'ready' && !this.hub.fullAccounts().has(own.id) && !leavesFor(own, best, this.now());
+    const accountId = (ownOk ? own : best)?.id;
     if (!accountId) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'no_account' }, this.iso()); return; }
     // A computer that says it has no room (its last reading, or its answer to another task in this pass; O-12) is not asked.
     const full = this.full.get(t.nodeId) ?? this.hub.resources.refuses(t.nodeId);

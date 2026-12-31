@@ -11,3 +11,6 @@ export function pickAccount(accounts: Iterable<AccountInfo>, nodeId: string, exc
     .sort((a, b) => { const [ae, aw, as] = score(a), [be, bw, bs] = score(b); return ae - be || aw - bw || as - bs || a.name.localeCompare(b.name); });
   return c[0] ?? null;
 }
+
+/** Whether what has an account of its own, ready again, starts on `other` (the pick) all the same: its own was read as used up last and may be empty still, and that one was not. */
+export const leavesFor = (own: AccountInfo, other: AccountInfo | null, now: number): boolean => other !== null && usageSpent(own, now) && !usageSpent(other, now);
