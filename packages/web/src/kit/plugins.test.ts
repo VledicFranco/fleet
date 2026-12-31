@@ -6,7 +6,7 @@ import type { AccountInfo, PluginInstance, PluginState, SessionInfo, TaskInfo } 
 import { attention } from './attention.ts';
 import { spanText, whenText } from './format.ts';
 import { hostOf, saysHost, shortHost } from './host.tsx';
-import { cardTone, silent, troubleOf, waits } from './plugins.ts';
+import { cardTone, silent, troubleOf, waits, wrote } from './plugins.ts';
 import { cardPath, connectionPath, connectPath, parseRoute, sessionPath } from './route.ts';
 import { accountTone, asTone, sessionTone, sessionWords, taskTone, worstTone, type Tone } from './tone.tsx';
 
@@ -81,6 +81,18 @@ test('what waits: the items that say so, or the card when none does; a connectio
   assert.deepEqual(silent(p), []);
   assert.equal(silent(plugin('auth')).length, 1);
   assert.equal(silent(plugin('off')).length, 0, 'one the owner switched off is not a trouble');
+});
+
+test('H-22 AC-1: a person who wrote is no thing that waits: their line is quiet and says that it is a message, and the page reads who wrote from that; an amber line stays a decision, whatever else it says', () => {
+  const list = (items: object[], more?: number) => [{ type: 'list', items, ...(more ? { more } : {}) }];
+  const p = plugin('ok', [
+    { id: 'chat', instance: 'c1', tone: 'quiet', blocks: list([{ id: '1', title: 'Ana', tone: 'quiet', message: true }, { id: '2', title: '#plan', who: 'Bo', tone: 'quiet', message: true }, { id: '3', title: 'A note', tone: 'quiet' }], 7) },
+    { id: 'day', instance: 'c1', tone: 'needs-you', blocks: list([{ id: 'clash', title: 'Two meetings', tone: 'needs-you' }, { id: 'odd', title: 'Marked and amber', tone: 'needs-you', message: true }], 2) },
+  ]);
+  assert.deepEqual(waits([p]).map((w) => [w.card.id, w.item?.id]), [['day', 'clash'], ['day', 'odd']], 'only what is amber waits');
+  assert.deepEqual([wrote([p]).items.map((w) => [w.card.id, w.item?.id]), wrote([p]).more], [[['chat', '1'], ['chat', '2']], 7], 'and only what is marked and quiet is somebody who wrote; the list says how many more');
+  assert.deepEqual([cardTone(p, p.cards[0]), cardTone(p, p.cards[1])], ['quiet', 'needs-you']);
+  assert.deepEqual(wrote([plugin('ok', [])]), { items: [], more: 0 });
 });
 
 test('every panel has an address, and what is in it survives the way there and back', () => {

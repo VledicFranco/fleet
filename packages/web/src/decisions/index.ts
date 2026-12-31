@@ -2,4 +2,5 @@
 // (pure), Decisions.tsx is the tray that shows them, AskedHere.tsx shows a session's own in its panel.
 export { AskedHere, HerAsked, useAsked, type Asked, type Stands } from './AskedHere.tsx';
 export { Decisions, type PluginActs } from './Decisions.tsx';
-export { decisions, waitingCount } from './decide.ts';
+export { calm, type Computer } from './calm.ts';
+export { decisions, people, waitingCount, type People } from './decide.ts';

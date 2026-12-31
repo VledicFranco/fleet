@@ -7,7 +7,7 @@
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
 import { isHerSession, named, sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
+import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, wrote, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
@@ -62,6 +62,8 @@ export interface Decision {
   stuck?: 'helps' | 'waits';
   /** Fleet's own question what should become of a worker that stands still: no work waits for it. */
   still?: true;
+  /** A person who wrote (H-22): news and no decision, so it is counted nowhere and nothing of it is amber. */
+  quiet?: true;
   testId: string;
 }
 
@@ -178,21 +180,40 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
       });
     }
   }
-  /** Behind the last item a card shows: the line for the rest of them. */
   const rest = new Map<string, Decision>();
-  for (const all of Map.groupBy(waiting, (w) => w.card).values()) {
-    const items = all.map(fromPlugin).sort(order);
+  out.push(...byCard(waiting, rest), ...offers.map(fromOffer));
+  return inOrder(out, rest);
+}
+
+/** A card's items as the tray lists them: its first ones. `rest`: behind the last of them, the line for the others, which opens the card. */
+function byCard(waiting: readonly Waits[], rest: Map<string, Decision>, quiet = false): Decision[] {
+  return [...Map.groupBy(waiting, (w) => w.card).values()].flatMap((all) => {
+    const items = all.map((w) => fromPlugin(w, quiet)).sort(order);
     const shown = items.length > PER_CARD + 1 ? items.slice(0, PER_CARD) : items;
-    out.push(...shown);
-    if (shown.length === items.length) continue;
+    if (shown.length === items.length) return shown;
     const { plugin, card } = all[0], last = shown[PER_CARD - 1];
     rest.set(last.key, {
       key: `${last.key}-more`, kind: 'plugin', who: card.title, what: `${items.length - shown.length} more`, effect: null, icon: card.icon ?? plugin.info?.icon,
-      options: [{ ...open(cardPath(plugin.id, card.instance, card.id)), primary: true }], testId: 'need-more',
+      options: [{ ...open(cardPath(plugin.id, card.instance, card.id)), primary: true }], testId: 'need-more', ...(quiet ? { quiet: true as const } : {}),
     });
-  }
-  out.push(...offers.map(fromOffer));
-  return out.sort(order).flatMap((d) => { const more = rest.get(d.key); return more ? [d, more] : [d]; });
+    return shown;
+  });
+}
+const inOrder = (all: Decision[], rest: ReadonlyMap<string, Decision>): Decision[] => all.sort(order).flatMap((d) => { const more = rest.get(d.key); return more ? [d, more] : [d]; });
+
+/** How many of the people who wrote the tray's line names. */
+const NAMED = 4;
+/** `says`: how many they are. `names`: at most four of them. `messages`: what they wrote, with its answers, as the tray lists a card's items. */
+export interface People { says: string; names: string[]; messages: Decision[] }
+/**
+ * The people who wrote and wait for an answer (H-22, kit `wrote`): news and no decision, so the tray counts none of them and
+ * says them on one quiet line, its last. Whoever wrote in two chats is one person. Null: nobody wrote.
+ */
+export function people(plugins: readonly PluginState[]): People | null {
+  const { items, more } = wrote(plugins);
+  if (!items.length) return null;
+  const names = [...new Set(items.map((w) => w.item!.who ?? w.item!.title))], count = names.length + more, rest = new Map<string, Decision>();
+  return { says: `${count} ${count === 1 ? 'person' : 'people'} wrote`, names: names.slice(0, NAMED), messages: inOrder(byCard(items, rest, true), rest) };
 }
 
 /** The session that asks by a card, as the page has it. While it has none of it, as when she is not running, what the card says: one made with the supervisor's credential is hers (V-8). Null: nobody's, Fleet asks. */
@@ -246,7 +267,7 @@ const fromOffer = (o: RuleOffer): Decision => ({
 /** How many things wait: a line that stands for several counts as many, a rule that is offered as none. */
 export const waitingCount = (all: readonly Decision[], plugins: readonly PluginState[]): number => all.filter((d) => d.kind !== 'plugin' && d.kind !== 'rule').length + waits(plugins).length;
 
-function fromPlugin({ plugin, card, item }: Waits): Decision {
+function fromPlugin({ plugin, card, item }: Waits, quiet = false): Decision {
   const instance = item?.instance ?? card.instance;
   const to = cardPath(plugin.id, card.instance, card.id);
   const option = (a: CardAction): Option => ({
@@ -261,6 +282,6 @@ function fromPlugin({ plugin, card, item }: Waits): Decision {
     who: item?.title ?? card.title, what: item ? [item.who, item.detail].filter(Boolean).join(': ') : card.headline ?? '', gist: item?.gist, effect: null,
     from: plugin.instances.find((i) => i.id === instance)?.title, at: item?.at, until: item?.until, connectionId: instance,
     options: [...(item?.href ? [{ answer: 'link' as const, label: 'Open it', href: item.href, icon: 'open', primary: !own.some((x) => x.primary), testId: 'need-link' }] : []), ...own, { ...open(to, 'Card'), primary: !item?.href && !own.some((x) => x.primary) }],
-    testId: `need-${plugin.id}`,
+    testId: `need-${plugin.id}`, ...(quiet ? { quiet: true as const } : {}),
   };
 }

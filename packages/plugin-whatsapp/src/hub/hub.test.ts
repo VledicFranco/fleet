@@ -79,8 +79,9 @@ test('until a phone takes it, its card is the code to scan; then the last days, 
   assert.deepEqual([draw(h)[0].tone, live], ['working', []], 'nobody is said to wait, or not to, before all is in');
   say(news({ whole: true }));
   [card] = draw(h);
-  assert.deepEqual([card.id, card.tone, card.headline, live], ['waiting', 'needs-you', '2 conversations wait for you', ['ok']]);
+  assert.deepEqual([card.id, card.tone, card.headline, live], ['waiting', 'quiet', '2 conversations wait for you', ['ok']]);
   const list = card.blocks.find((b) => b.type === 'list')!;
+  assert.deepEqual(list.items.map((i) => [i.tone, i.message]), [['quiet', true], ['quiet', true]], 'H-22 AC-1: people who wrote are no decision');
   assert.deepEqual(list.items.map((i) => [i.title, i.who, i.detail, i.href]),
     [['Ana', undefined, 'Did you book the table for Friday?', 'https://wa.me/15550100001'], ['Saturday football', '~Ben', '@you are you in?', undefined]]);
   assert.match(card.coverage!, /^2 messages of the last 7 days/);

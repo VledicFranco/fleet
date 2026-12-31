@@ -55,12 +55,19 @@ test('the card names who waits, and shows one person\'s words with their name', 
   const h = host(chat([msg('1', 'd1', 'Ana', '09:00'), msg('2', 'g1', 'Bo', '09:01', { toMe: true })]));
   const [card] = assertCards(plugin, [chatCard(h.ctx, { icon: 'chat' })]);
   assert.equal(card.headline, '2 conversations wait for you');
-  assert.equal(card.tone, 'needs-you');
   const items = card.blocks.flatMap((b) => (b.type === 'list' ? b.items : []));
   assert.deepEqual(items.map((i) => [i.title, i.who, i.detail]), [['Ana', undefined, 'text 1'], ['Trip', 'Bo', 'text 2']]);
   assert.equal(assertCards(plugin, [chatCard(host(chat([])).ctx, { icon: 'chat' })])[0].headline, 'Nobody waits for you');
   assert.equal(chatCard({ ...host(chat([])).ctx, data: null }, { icon: 'chat' }).tone, 'unknown', 'not read yet is not «nobody»');
   assertCards(plugin, [chatCard({ ...host(chat([])).ctx, data: null }, { icon: 'chat' })]);
+});
+
+test('H-22 AC-1: people who wrote are news and no decision: their card, their lines and the «Waiting» figure are quiet, and each line says that it is a message', () => {
+  const h = host(chat([msg('1', 'd1', 'Ana', '09:00'), msg('2', 'g1', 'Bo', '09:01', { toMe: true })]));
+  const [card] = assertCards(plugin, [chatCard(h.ctx, { icon: 'chat' })]);
+  assert.deepEqual([card.tone, card.headline], ['quiet', '2 conversations wait for you']);
+  assert.deepEqual(card.blocks.flatMap((b) => (b.type === 'list' ? b.items : [])).map((i) => [i.tone, i.message]), [['quiet', true], ['quiet', true]]);
+  assert.deepEqual(card.blocks.flatMap((b) => (b.type === 'stats' ? b.stats : [])).map((s) => [s.label, s.value, s.tone])[0], ['Waiting', '2', undefined]);
 });
 
 test('«Seen» clears up to what the owner was looking at, and lasts through a refresh', async () => {

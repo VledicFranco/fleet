@@ -1,22 +1,22 @@
 // What the canvas says in one look, and the owner's hold on it (UX.md rules 13, 15): how many things are in each state
-// that matters, each a button that goes to the next of them, whether what is shown is live, and the camera: nearer,
-// farther, everything, and moving the zones about.
+// that matters, each a button that goes to the next of them, where no decision is counted that none waits (H-22), whether
+// what is shown is live, and the camera: nearer, farther, everything, and moving the zones about.
 import { Icon, lens, timeOfDay, TONE_WORDS, ToneIcon, type Tone } from '../kit/index.ts';
 
 /** The states worth counting: what is quiet or done asks for nothing. */
 const COUNTED: readonly Tone[] = ['needs-you', 'broken', 'working', 'unknown'];
 
-/** `full`: a computer starts no new worker, which is not counted, and is not «all quiet» either. */
-export function Status({ counts, full, lost, connected, onNext }: { counts: Record<Tone, number>; full: boolean; lost: string | null; connected: boolean; onNext: (tone: Tone) => void }) {
+/** `calm`: what stands in the amber count's place while nothing is counted there (decisions/calm.ts); null while the page cannot know. */
+export function Status({ counts, calm, lost, connected, onNext }: { counts: Record<Tone, number>; calm: string | null; lost: string | null; connected: boolean; onNext: (tone: Tone) => void }) {
   const shown = COUNTED.map((tone) => ({ tone, n: counts[tone] })).filter((x) => x.n > 0);
   return (
     <div ref={lens} className="hud hud-status" data-testid="status">
+      {calm && !counts['needs-you'] && !lost && <span className="hud-calm" title={calm} data-testid="no-decision">{calm}</span>}
       {shown.map(({ tone, n }) => (
         <button key={tone} className={`hud-count tone-text-${tone}`} onClick={() => onNext(tone)} title={`${n} ${TONE_WORDS[tone]}: go to the next`} data-testid={`count-${tone}`}>
           <ToneIcon tone={tone} size={18} label="" /><b>{n}</b><span className="sr">{TONE_WORDS[tone]}</span>
         </button>
       ))}
-      {!shown.length && !lost && !full && <span className="hud-count hud-quiet" title="No session is running and nothing waits"><ToneIcon tone="quiet" size={18} label="" />All quiet</span>}
       <span className={`hud-live${lost ? ' hud-lost' : ''}`} role="status" data-testid="ws-status" title={lost ? 'The hub is out of reach: this is how it was' : 'Live'}>
         {lost
           ? <><Icon name="clock" size={15} />as of {timeOfDay(lost)}<span className="sr">, the last word from the hub; reconnecting</span></>

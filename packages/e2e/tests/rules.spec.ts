@@ -70,11 +70,11 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   await expect(page.getByTestId('asked-here').getByTestId('decision-rule')).toHaveCount(0);
   const offer = tray.getByTestId('decision-rule'), head = tray.getByTestId('needs-you-toggle');
   await expect(offer).toContainText(WORDS);
-  // She still stands at her folder, which her conversation asks about: the tray beside it does not say that nothing needs the owner.
+  // She still stands at her folder, which her conversation asks about: the tray beside it does not say that no decision waits.
   await expect(page.getByTestId('lys-trust')).toBeVisible();
   await expect(head).toHaveText('A rule?');
   await fleet.ok('POST', `/api/sessions/${(await fleet.session('Lysica')).id}/trust`);
-  await expect(head).toHaveText('Nothing needs you');
+  await expect(head).toHaveText('No decision waits.');
   await page.screenshot({ path: test.info().outputPath('rule-offered.png'), animations: 'disabled' });
   await offer.getByTestId('rule-grant').click();
   await expect(offer).toHaveCount(0);
@@ -253,7 +253,7 @@ test('H-10 AC-1: where her conversation is the page, which has no tray, the rule
   if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.tap();
   for (const [width, height] of [[390, 780], [320, 568]]) {
     await page.setViewportSize({ width, height });
-    await expect(toggle).toContainText('Nothing needs you');
+    await expect(toggle).toContainText('No decision waits.');
     await expect.poll(() => parts(tray).offer.locator('.decision-what').evaluate((e) => e.scrollHeight - e.clientHeight), { message: `its words are whole at ${width}x${height}` }).toBeLessThan(2);
     await expect.poll(() => covered(parts(tray).offer), { message: `its answers at ${width}x${height}` }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`rule-alone-${width}x${height}.png`), animations: 'disabled' });

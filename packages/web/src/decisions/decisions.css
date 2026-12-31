@@ -1,6 +1,6 @@
 /* The tray of what needs the owner (decisions/Decisions.tsx). Beside the canvas on a wide screen; on a small one a sheet
    at the canvas's foot that shows the first thing and opens to all of them, its answers full width so one thumb reaches them.
-   Everything here is amber, for it needs the owner; what it is, each card says in words. */
+   What needs the owner is amber, and what it is each card says in words; a rule that is offered and the people who wrote are not. */
 .tray { position: fixed; z-index: 21; top: 68px; right: calc(var(--edge-gap) + var(--chat-right, 0px)); width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; overflow: hidden; animation: fade .2s var(--ease) both; }
 .tray:not(.open):not(.tray-sheet) { width: auto; }
 .tray-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 14px; cursor: pointer; }
@@ -41,6 +41,15 @@
 @media (max-width: 600px) { .tray:not(.open, .tray-sheet) .tray-rule .icon { display: none; } }
 .tray-sheet:not(.open) .tray-calm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .decision-rule .decision-icon { background: rgba(255, 255, 255, .08); color: var(--muted); }
+/* People who wrote are no decision (H-22): one quiet line, the tray's last, and nothing of them amber. It begins where a card's words do;
+   how many they are is never cut, their names are. */
+.tray-people { flex: none; display: flex; align-items: center; gap: 15px; min-height: 44px; padding: 0 12px 0 18px; border: 0; border-radius: var(--r-2); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tray-people:hover { background: rgba(255, 255, 255, .065); }
+.tray-people:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tray-people > .icon { flex: none; }
+.tray-people > b { flex: none; margin-right: -7px; font-weight: 600; color: var(--text); }
+.tray-people-names { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decision-quiet .decision-icon { background: rgba(255, 255, 255, .08); color: var(--muted); }
 /* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */
 .decision-why { color: var(--muted); overflow-wrap: anywhere; }
 .decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
@@ -63,11 +72,20 @@
 .decision:not(:first-child) .btn-primary { color: var(--accent-2); background: rgba(255, 142, 99, .14); filter: none; }
 .decision:not(:first-child) .btn-primary .decision-cost { opacity: 1; }
 .decision:not(:first-child) .btn-primary:hover { background: rgba(255, 142, 99, .24); }
+/* A message is news: when it came and what answers it are as quiet as it is, beside the amber of what waits. */
+.decision-quiet .decision-what time { color: var(--muted); }
+.decision.decision-quiet .btn-primary { color: var(--text); background: rgba(255, 255, 255, .08); filter: none; }
+.decision.decision-quiet .btn-primary:hover { background: rgba(255, 255, 255, .14); }
 
 /* Where it stands is mission.css's (.mission-foot). */
 .tray-sheet { flex: 0 1 auto; min-height: 120px; max-height: min(62vh, 62dvh); }
 .tray-sheet:not(.open) .tray-head { position: absolute; z-index: 1; top: 0; right: 4px; min-width: 44px; padding: 0 10px; gap: 5px; translate: 0 calc(-1 * var(--up, 0px)); }
 .tray-sheet:not(.open) .tray-list { padding-block: 8px; }
+/* The people who wrote, alone on the folded sheet: the sheet is that one line, and the head's arrow stands at its end. */
+.tray-sheet:not(.open):not(:has(.decision)) { min-height: 0; }
+.tray-sheet:not(.open):not(:has(.decision)) .tray-list { padding-block: 0; }
+.tray-sheet:not(.open) .tray-people { padding-right: 48px; }
+.tray-sheet:not(.open) .tray-people > .icon:last-child { display: none; }
 .tray-sheet:not(.open) .decision { row-gap: 8px; border-color: transparent; background: none; padding: 4px 4px 2px; }
 .tray-sheet:not(.open) .decision-what { padding-right: 84px; -webkit-line-clamp: 3; }
 /* The count stands beside the first line: what is long goes on under it. */

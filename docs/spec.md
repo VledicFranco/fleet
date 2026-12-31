@@ -821,7 +821,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     workers and supervisors at a permission question (with its tool as her status names it, `askedTool`: Claude Code's own name,
     `an MCP tool`, `the network` where the sandbox asks, or `a tool`; never what it wants to run or reach), at a gate or limited,
     never a login or a usage check; the plugins' connections to log in again or finish setting up; last, the other plugins' cards
-    with lines that wait (`card <plugin>:<card>`). Of a plugin's card it gives no word: other people wrote them, or she did with
+    with lines that wait (`card <plugin>:<card>`; people who wrote in a chat are no such line, H-22: she has them from the chat plugins' own tools). Of a plugin's card it gives no word: other people wrote them, or she did with
     nothing kept of what she had read; accounts and connections by their ids. Unlike the tray it also lists sessions and suggestions
     on a computer that does not answer now, as last reported. Code: `digest/tray.ts`.
   - **Its size** is 8,000 characters at most (`DIGEST_MAX`; Claude Code takes 10,000 from a hook). What does not fit is
@@ -1371,7 +1371,12 @@ in `packages/protocol/src/plugin.ts`.
   names in `coverage` the ones it knows nothing of. The connections that are not set up
   are in no card: a plugin is given their titles, to name them. One that fails to draw has one red card, until it can again.
   A card of one connection that is not `ok` is never calm: it gets the tone `unknown`, and its headline says «When last
-  read». An item's id is its own among all of its card's.
+  read». An item's id is its own among all of its card's. What waits for the owner is an item with the tone `needs-you`
+  (or a `needs-you` card with none). An item may say `message: true` (H-22): a person wrote and waits for an answer, which
+  is news and no decision. Such an item is quiet, and so are its card and its «Waiting» figure; only a chat's card says it
+  (`packages/plugin-kit/src/chat/card.ts`). The page counts it nowhere and draws nothing of it in amber; its tray's last
+  line says how many people wrote and names at most four (`packages/web/UX.md`, rule 2). A hub from before it sends such
+  items amber and unmarked, and a page from before it draws the quiet ones as any quiet line.
 - **Buttons:** `POST /api/plugins/act/:plugin` runs only what the card, or its item, offers now, on the connection it stands
   for, for at most 230 s. It is audited before it runs, so one that fails halfway is on record. `at` is the `at` of the card the owner saw, so a plugin does not count as seen what came later.
 - **A login on the provider's page** comes back to `<page>/oauth` with a state and a code, which the page takes out of the

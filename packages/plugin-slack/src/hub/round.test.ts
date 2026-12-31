@@ -53,6 +53,15 @@ test('«nobody» is said of what was read, until all of it was; and again after 
   assert.equal(cardOf(h).headline, NOBODY);
 });
 
+test('H-22 AC-1: a workspace read in part in which somebody waits is quiet and names them: «nobody» is never said of it', async () => {
+  const w = new Workspace(), h = host(w), ana = w.person('U0ANA', 'Ana');
+  for (let i = 0; i < 50; i++) w.room('channel', `C${i}`, { name: `c${i}` });
+  w.say(w.room('im', 'D0ANA', { partner: ana }), ana, 'Lunch?', 30);
+  await refresh(h);
+  assert.match(cardOf(h).coverage!, /^Read \d+ of 51 conversations in this round/);
+  assert.deepEqual([cardOf(h).tone, cardOf(h).headline], ['quiet', 'Ana waits for you']);
+});
+
 test('a conversation Slack refuses is said in every round, also in those that do not ask for it', async () => {
   const w = new Workspace(), h = host(w);
   for (let i = 0; i < 60; i++) w.room('channel', `C${i}`, { name: `c${i}` });

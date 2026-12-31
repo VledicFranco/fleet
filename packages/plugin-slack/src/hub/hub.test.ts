@@ -62,7 +62,7 @@ test('in a direct chat whoever wrote last waits; an answer, a reaction or a mach
   w.say(ana.room, ana.p, 'has joined', 1, { subtype: 'channel_join' });
   assert.deepEqual(await read(h), [['Ana', 'First', 'And this?']]);
   assert.ok(!JSON.stringify(h.ctx.data).includes('Build passed'), 'what an app says is not kept');
-  assert.deepEqual([card(h).tone, card(h).headline, card(h).coverage], ['needs-you', 'Ana waits for you', 'Read all 4 conversations']);
+  assert.deepEqual([card(h).tone, card(h).headline, card(h).coverage], ['quiet', 'Ana waits for you', 'Read all 4 conversations']);
   await slack.refresh!(h.ctx);
   assert.equal(card(h).coverage, 'Read all 3 conversations. 1 chat with apps left out', 'once known to be an app, it is not asked again');
 });

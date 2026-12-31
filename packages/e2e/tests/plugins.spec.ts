@@ -112,7 +112,7 @@ test('a login that was not finished, or that somebody else began, changes nothin
   expect((await connection('Job'))?.health).toBe('ok');
 });
 
-test('a second account is on the same card: what clashes between the two waits in the tray, and is left as it is in one tap', async ({ page }) => {
+test('H-22 AC-8: a second account is on the same card: what clashes between the two, tomorrow, is amber and counted, waits in the tray, and is left as it is in one tap', async ({ page }) => {
   await login(page, fleet);
   await googleSaysYes(page, 'stand-in-other');
   await openPanel(page, 'plugins');
@@ -126,6 +126,10 @@ test('a second account is on the same card: what clashes between the two waits i
   await expect(page.getByTestId('plugin-card-calendar')).toHaveCount(1);
   const clash = page.getByTestId('need-calendar').filter({ hasText: /Budget review|Dentist/ });
   await expect(clash).toHaveCount(1);
+  // Not today's (the stand-in has both tomorrow): amber on the canvas and in the count all the same.
+  await expect(page.getByTestId('plugin-card-calendar')).toHaveAttribute('data-tone', 'needs-you');
+  await expect(page.getByTestId('count-needs-you')).toBeVisible();
+  await expect(clash).not.toHaveClass(/decision-quiet/);
   await page.screenshot({ path: test.info().outputPath('canvas-calendars.png'), animations: 'disabled' });
   await clash.getByTestId('need-fine').click();
   await expect(clash).toHaveCount(0);
@@ -152,7 +156,7 @@ test('Google asks before it hands over one calendar: the owner says yes in the t
   await expect.poll(async () => JSON.stringify((await plugins()).find((p) => p.id === 'calendar')!.cards)).toContain('week');
 });
 
-test('Slack by its token: who waits is in the tray; «Seen» answers one, and it stays answered', async ({ page }) => {
+test('Slack by its token: who wrote is one quiet line of the tray; opened, «Seen» answers one, and it stays answered', async ({ page }) => {
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/plugins/new/slack`);
   await page.getByTestId('pf-title').fill('Studio');
@@ -166,10 +170,12 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
   await expect(page.getByTestId('plugin-form'), 'the form is not where «back» leads').toHaveCount(0);
   await page.goto(`${fleet.url}/#/`);
   const card = page.getByTestId('plugin-card-slack');
-  await expect(card).toHaveAttribute('data-tone', 'needs-you');
-  const waits = page.getByTestId('need-slack');
-  await expect(waits.first()).toBeVisible();
-  const count = async () => (await plugins()).find((p) => p.id === 'slack')!.cards[0].blocks.flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.tone === 'needs-you').length;
+  // People who wrote are news and no decision (H-22): their card is quiet, and none of them is a card of the tray until its last line is opened.
+  await expect(card).toHaveAttribute('data-tone', 'quiet');
+  const waits = page.getByTestId('need-slack'), line = page.getByTestId('people-wrote');
+  await expect(line).toContainText('people wrote');
+  await expect(waits).toHaveCount(0);
+  const count = async () => (await plugins()).find((p) => p.id === 'slack')!.cards[0].blocks.flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.message).length;
   const before = await count();
   expect(before).toBeGreaterThan(2);
   // On the canvas: whole items only, and the others are counted. That is what a card shows from near; with the open tray and her conversation beside it the canvas
@@ -186,6 +192,7 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
   expect(list).toEqual({ shown: 3, whole: true });
   await expect(card.getByTestId('more-items')).toHaveText(`and ${before - 3} more`);
   await toggle.click();
+  await line.click();
   // Two taps in a row answer one person: the second lands where the next one has moved to, and is nobody's answer.
   const longest = 'Both work for me';
   await expect(waits.first()).toContainText(longest);

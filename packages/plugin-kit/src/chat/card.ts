@@ -31,14 +31,15 @@ function itemOf(chat: Chat, w: Waiting): CardItem {
   const direct = w.conversation.kind === 'direct';
   const link = last.link ?? w.conversation.link;
   return {
-    id: w.id, title: plain(w.conversation.title, 120) || (direct ? 'A direct message' : 'A group'), tone: 'needs-you', icon: direct ? 'user' : 'chat',
+    // A person who wrote is news and no decision (H-22): quiet, and marked so that the page can say who wrote.
+    id: w.id, title: plain(w.conversation.title, 120) || (direct ? 'A direct message' : 'A group'), tone: 'quiet', message: true, icon: direct ? 'user' : 'chat',
     ...(direct ? {} : { who: plain(last.who, 120) }), detail: theirWords(w, 1000) || 'Sent something that is not text',
     ...(gist ? { gist: plain(`${gist.gist}${gist.due ? ` (by ${gist.due})` : ''}`, 200) } : {}),
     at: w.messages[0].at, ...(link ? { href: link } : {}), actions: [{ id: 'seen', label: 'Seen', icon: 'check' }],
   };
 }
 
-/** Its one card: who waits, longest first, and what was read to say so. */
+/** Its one card: who waits, longest first, and what was read to say so. Quiet also while people wait: only a decision is amber (H-22). */
 export function chatCard<C, D extends Chat>(c: Connection<C, D>, o: { icon: string; coverage?: string }): CardDraft {
   const chat = c.data;
   const waiting = chat ? waitingIn(chat) : [];
@@ -47,12 +48,12 @@ export function chatCard<C, D extends Chat>(c: Connection<C, D>, o: { icon: stri
   const headline = !chat ? null : !waiting.length ? 'Nobody waits for you'
     : people === 1 ? `${plain(waiting[0].conversation.title, 80) || 'Someone'} waits for you` : `${people} conversations wait for you`;
   return {
-    id: 'waiting', instance: c.instance, title: c.title, icon: o.icon, size: 'm', tone: waiting.length ? 'needs-you' : chat ? 'quiet' : 'unknown',
+    id: 'waiting', instance: c.instance, title: c.title, icon: o.icon, size: 'm', tone: chat ? 'quiet' : 'unknown',
     ...(headline ? { headline } : {}),
     blocks: [
       ...(waiting.length ? [{ type: 'list' as const, items: waiting.slice(0, MAX_ITEMS).map((w) => itemOf(chat!, w)), ...(waiting.length > MAX_ITEMS ? { more: waiting.length - MAX_ITEMS } : {}) }] : []),
       ...(chat ? [{ type: 'stats' as const, stats: [
-        { label: 'Waiting', value: String(waiting.length), ...(waiting.length ? { tone: 'needs-you' as const } : {}) },
+        { label: 'Waiting', value: String(waiting.length) },
         ...(news === null ? [] : [{ label: 'Unread', value: String(news) }]),
         { label: 'Conversations', value: String(new Set(chat.messages.map((m) => m.conversation)).size) },
       ] }] : []),

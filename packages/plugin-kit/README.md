@@ -28,6 +28,8 @@ suite every plugin passes. A new ability is one package on this one, and one lin
 A **plugin** has **connections** (accounts). Each reads on a timer (`refresh`) or holds something open (`listen`), and saves
 **data**: a cache. What the provider cannot give again is the connection's **state**. From all connections the plugin draws
 **cards**; what waits for the owner is an item with the tone `needs-you`, and an item's id is its own among all of its card's.
+Somebody who wrote in a chat is no such item (H-22): `chat/card.ts` sends it quiet with `message: true`, on a quiet card, and the
+page says who wrote on one line of its own.
 A connection that is not set up is in no list: `cards` and a tool's `run` are given its title as `missing`, so that nothing
 over several accounts calls itself whole without it. A **tool** answers Lysica with `facts` (tokens the
 code computed) apart from `words` (what other people wrote); of a connection that cannot be read now they say `whole: false` and

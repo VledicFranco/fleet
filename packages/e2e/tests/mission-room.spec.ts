@@ -38,7 +38,8 @@ test.describe('the first steps', () => {
       await shot(page, `choose-${size.width}`);
       for (const id of ['persona-pick-lysica', 'persona-pick-aurora', 'persona-make']) expect.soft(await reached(page, id), id).toBe(true);
       await expect(page.getByTestId('map-fit'), 'the camera has nothing to show yet').toHaveCount(0);
-      await expect(page.getByText('All quiet')).toBeVisible();
+      await expect(page.getByTestId('ws-status')).toBeVisible();
+      await expect(page.getByTestId('no-decision'), 'who commands is the owner\'s to decide: the page does not say that no decision waits').toHaveCount(0);
       await page.context().close();
     });
   }
@@ -147,22 +148,19 @@ test.describe('with a fleet', () => {
     await page.context().close();
   });
 
-  test('on a phone the card a count goes to stands clear of the sheet; on its side the count and the button of the camera are clear of the conversation and of each other, beside a notch too', async ({ browser }) => {
+  test('H-22 AC-7: on a phone a tap on the count opens the sheet to all that waits, and the map stays where it was; on its side the count and the button of the camera are clear of the conversation and of each other, beside a notch too', async ({ browser }) => {
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${'a-folder-of-many/'.repeat(23)}${name}.txt` });
     await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 60_000, 'two permissions');
     for (const size of [PHONE, SMALL]) {
-      const page = await open(browser, fleet, size), sheet = page.getByTestId('needs-you');
+      const page = await open(browser, fleet, size), sheet = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle');
+      // Folded, the sheet shows the first of the two, as high as a long command makes it.
       await expect(sheet.locator('.decision')).toHaveCount(1);
-      // As high as a long command makes it: on the small phone it reaches where a card would stand if the canvas did not know.
-      expect((await sheet.boundingBox())!.height, 'the sheet').toBeGreaterThan(280);
-      for (const name of ['one', 'four']) {
-        await page.getByTestId('count-needs-you').tap();
-        // Said with where each stands: of a red run in a container only its words are left.
-        await expect.poll(async () => {
-          const b = await page.getByTestId(`session-card-${name}`).boundingBox(), s = await sheet.boundingBox(), p = await page.getByTestId('chat-pane').boundingBox();
-          return !!b && !!s && b.y > 0 && b.y + b.height <= s.y ? 'clear' : `the card ${JSON.stringify(b)}, the sheet ${JSON.stringify(s)}, her conversation ${JSON.stringify(p)}`;
-        }, { message: `${name} at ${size.width}` }).toBe('clear');
-      }
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      const camera = () => page.locator('.react-flow__viewport').getAttribute('style'), before = await camera();
+      await page.getByTestId('count-needs-you').tap();
+      await expect(toggle, `at ${size.width}`).toHaveAttribute('aria-expanded', 'true');
+      await expect(sheet.locator('.decision'), 'both are answered there').toHaveCount(2);
+      expect(await camera(), `the map stays where it was at ${size.width}`).toBe(before);
       await shot(page, `counted-${size.width}`);
       await page.context().close();
     }

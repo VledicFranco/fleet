@@ -6,7 +6,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
 import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, usePageShown, useSteady, useTick, type Tone } from '../kit/index.ts';
-import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
+import { calm, Decisions, decisions, people, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
@@ -109,16 +109,22 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const inTray = inPane.length ? items.filter((d) => !inPane.includes(d)) : items;
   const sheAsks = items.some((d) => d.sessionId !== undefined && d.sessionId === live.her?.id);
   const waiting = waitingCount(items, plugins);
+  // People who wrote are no decision (H-22): counted nowhere, and one line of the tray, its last.
+  const wrote = useMemo(() => people(plugins), [plugins]);
+  // Where no amber count stands the page says that no decision waits, or which computer is offline or full; nothing while the hub is away or still tells what waits.
+  const says = useMemo(() => calm({ heard: fleet.connected && fleet.greeted && lost === null, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full.has(n.id) })) }), [fleet.connected, fleet.greeted, lost, waiting, nodes, full]);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
 
   const at = useRef<Partial<Record<Tone, string>>>({});
   const next = useCallback((tone: Tone) => {
+    // On a phone the count opens the tray (H-22): all that waits is answered there, and the map stays where it was. What is asked in her conversation alone has no tray.
+    if (tone === 'needs-you' && sheets && inTray.length) { setSheetOpen(true); return; }
     const ids = [...(sheAsks && tone === 'needs-you' ? ['lysica'] : []), ...zones.flatMap((z) => z.cards.filter((c) => c.tone === tone && c.kind !== 'invite').map((c) => c.id))];
     if (!ids.length) { if (tone === 'needs-you') { setTrayOpen(true); setSheetOpen(true); } return; }
     const id = ids[(ids.indexOf(at.current[tone] ?? '') + 1) % ids.length];
     at.current[tone] = id;
     canvas.current?.show(id);
-  }, [zones, sheAsks, setTrayOpen]);
+  }, [zones, sheAsks, setTrayOpen, sheets, inTray.length]);
   const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);
   // The keys move the camera only while its canvas can be seen.
   useImperativeHandle(ref, () => ({
@@ -128,6 +134,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
   const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
     : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
+  // A first step asks the owner something itself: beside it the page does not say that no decision waits.
+  const calmly = setup ? null : says;
   // A task that waits for the owner's yes is answered in the tray, which may be closed, or not there under a side panel.
   const foot = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<string | null>(null);
@@ -145,7 +153,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   }, [asked, cover]);
 
   // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
-  const asking = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0, tray = asking && cover === 'none';
+  const asking = useSteady(inTray.length || wrote ? ['tray'] : [], String, 1).length > 0, tray = asking && cover === 'none';
   const open = sheets ? sheetOpen : trayOpen;
   // The sheet folds as the tray empties: the next question never comes opened over her line, where it would shut what the owner is saying to her.
   useEffect(() => { if (!asking) setSheetOpen(false); }, [asking]);
@@ -174,7 +182,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null} {...(cover === 'all' ? { inert: '' } : null)}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
-      <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
+      <Status counts={counts} calm={calmly} lost={lost} connected={fleet.connected} onNext={next} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup" data-testid="mission-setup" style={{ '--foot': `${now.bottom + (shape !== 'low' && chat.bottom && !tray ? FOUND - OVER : 0)}px`, '--beside': `${now.right}px` } as CSSProperties}>{setup}</div>}
       {/* On a small screen the first step takes their place, and nothing on the canvas is worth a closer look yet. */}
       {!hidden && !(setup && small) && (
@@ -182,7 +190,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} onCard={onCard} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} calm={calmly} people={wrote} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} onCard={onCard} plugins={{ press, mend, openLink }} />}
       </div>
       {cover === 'none' && !setup && <Week beside={chat.right} />}
     </div>

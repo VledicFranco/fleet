@@ -1,6 +1,6 @@
 // The card of one workspace: the one every chat plugin draws, with what the last round read and what it could not.
 import type { Connection } from '@fleet/plugin-kit';
-import { chatCard } from '@fleet/plugin-kit/chat';
+import { chatCard, waitingIn } from '@fleet/plugin-kit/chat';
 import type { CardDraft } from '@fleet/protocol';
 import { manifest } from '../index.ts';
 import type { Data } from './model.ts';
@@ -33,5 +33,7 @@ export const factsOf = ({ round: r }: Data) => ({
 export function cardOf(c: Connection<object, Data>): CardDraft {
   const round = c.data?.round;
   const card = chatCard(c, { icon: manifest.icon, ...(round ? { coverage: coverageOf(round) } : {}) });
-  return card.tone === 'quiet' && !(round && isWhole(round)) ? { ...card, headline: 'Nobody waits in what was read' } : card;
+  // Never while people wait: their card is quiet too (H-22), and its headline names them.
+  const nobody = c.data !== null && !waitingIn(c.data).length;
+  return nobody && !(round && isWhole(round)) ? { ...card, headline: 'Nobody waits in what was read' } : card;
 }

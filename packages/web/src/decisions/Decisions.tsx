@@ -3,13 +3,14 @@
 // stands. On a phone it is a sheet at the canvas's foot that shows the first one and opens to all of them. A card the owner may be
 // about to answer keeps its place, and what is new waits behind it; only what holds up work passes news that nobody touches.
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
-// (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
+// (kit, AnswerButton). People who wrote are no decision (H-22): one quiet line, the last, that opens to their messages. The cards
+// are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { answer, errorText, give, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
-import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
+import { holdsUp, type Answer, type Decision, type Option, type People } from './decide.ts';
 
 const ICON: Record<Decision['kind'], string> = { card: 'target', permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', account: 'user', suggestion: 'bot', task: 'check', connection: 'plug', plugin: 'bell', rule: 'sliders' };
 
@@ -76,8 +77,12 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, onStands, onCard, plugins }: {
+export function Decisions({ items, count, elsewhere = false, calm = null, people = null, lost, greeted, returns, glanced = false, sheet, open, onOpen, onStands, onCard, plugins }: {
   items: Decision[]; count: number; lost: boolean;
+  /** What the head says where nothing is counted (calm.ts): that no decision waits, or which computer is offline or full. Null: the page cannot know. */
+  calm?: string | null;
+  /** The people who wrote (H-22): counted nowhere, and the last line of the tray. */
+  people?: People | null;
   /** Something is asked beside the tray (her folder question, in her conversation) and not counted here: then the tray never says that nothing needs the owner. */
   elsewhere?: boolean;
   /** False while the page is being told what waits, as it opens or is seen again (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
@@ -111,15 +116,32 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   }, [greeted, returns]);
   const rows = useSteady(items, (d) => d.key, !read ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
+  // People who wrote: one line behind all that waits, and on the folded sheet only where nothing does. Opened, their messages stand under it, each
+  // in its place while it is read, as a card is (a sheet is read while it is open, the tray beside the canvas while the owner is at it): one taken back
+  // from a toast is where it was. Folded again, or with the tray, they are gone at once.
+  const [told, setTold] = useState(false);
+  useEffect(() => { if (!open) setTold(false); }, [open]);
+  const said = useSteady(open && told && people ? people.messages : [], (d) => d.key, open && told && read && (sheet || near) ? Infinity : 0);
+  const line = people !== null && (open || (sheet && !rows.length));
+  // Opened, the line goes to the head of the list: its messages stand under it in sight, not under the tray's foot behind all that waits.
+  const lineAt = useRef<HTMLButtonElement>(null), telling = open && told;
+  useLayoutEffect(() => {
+    const l = list.current, b = lineAt.current;
+    if (telling && l && b) l.scrollTo({ top: l.scrollTop + b.getBoundingClientRect().top - l.getBoundingClientRect().top });
+  }, [telling]);
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
   useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);
   // How far the list is scrolled: on the folded sheet the count goes up with it (decisions.css, --up). One that is drawn anew stands at its beginning.
-  const listed = shown.length > 0, up = () => head.current?.style.setProperty('--up', `${list.current?.scrollTop ?? 0}px`);
+  const listed = shown.length > 0 || line || said.length > 0, up = () => head.current?.style.setProperty('--up', `${list.current?.scrollTop ?? 0}px`);
   useLayoutEffect(up, [listed]);
   // Where a rule is offered and nothing counts, the head names it: folded beside the canvas none of it is in sight. Without one, what stands there was just answered.
   const named = items.some((d) => d.kind === 'rule') && (elsewhere || (!open && !sheet));
+  // The same of the people who wrote, where no rule is named: folded beside the canvas their line is not in sight.
+  const wrote = people !== null && !named && !open && !sheet;
+  // Where nothing may be claimed (the hub is away), the head has no word in sight: for who hears the page it is named by what the tray holds.
+  const unsaid = count === 0 && !named && !wrote && !elsewhere && !calm;
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
-  const there = rows.length > 0;
+  const there = rows.length > 0 || people !== null || said.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
   useLayoutEffect(() => { onStands?.(there); }, [there]);
   const card = sheet && !open && shown[0]?.item.kind === 'card';
@@ -130,16 +152,28 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
     <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
       onPointerEnter={enter} onPointerDown={(e) => { enter(e); setRead(true); }} onPointerLeave={exit}
       onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) { come(); setRead(true); } /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
-      <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
+      <button ref={head} className="tray-head" onClick={() => { if (!open && line && !rows.length) setTold(true); onOpen(!open); }} aria-expanded={open} data-testid="needs-you-toggle">
         {count > 0
           ? <><ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span></>
           : <>
-            {!elsewhere && <span className={named ? 'sr' : 'tray-calm'} role="status">Nothing needs you</span>}
+            {!elsewhere && calm && <span className={named || wrote ? 'sr' : 'tray-calm'} role="status">{calm}</span>}
             {named && <span className="tray-calm tray-rule"><Icon name="sliders" size={16} />A rule?</span>}
+            {wrote && <span className="tray-calm tray-rule"><Icon name="chat" size={16} />{people.says}</span>}
+            {unsaid && <span className="sr tray-calm">{items.some((d) => d.kind === 'rule') ? 'A rule?' : people ? people.says : 'Answered'}</span>}
           </>}
-        <span className="grow" />{(!sheet || items.length > 1 || ['card', 'rule'].includes(rows[0].item.kind)) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
+        <span className="grow" />{(!sheet || rows.length + Number(people !== null) > 1 || !rows.length || ['card', 'rule'].includes(rows[0].item.kind)) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
-      {listed && <div ref={list} className="tray-list" onScroll={up}>{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
+      {listed && (
+        <div ref={list} className="tray-list" onScroll={up}>
+          {shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}
+          {line && (
+            <button ref={lineAt} type="button" className="tray-people" aria-expanded={open && told} onClick={() => { setTold(!open || !told); if (!open) onOpen(true); }} data-testid="people-wrote">
+              <Icon name="chat" size={16} /><b>{people.says}</b><span className="tray-people-names">{people.names.join(', ')}</span><Icon name={open && told ? 'up' : 'down'} size={14} />
+            </button>
+          )}
+          {said.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}
+        </div>
+      )}
     </section>
   );
 }
@@ -241,7 +275,7 @@ export function DecisionCard({ d, gone, lost, plugins, onAnswer }: { d: Decision
   const answers = d.options.filter((o) => o !== go);
   return (
     // With more than one thing to answer, the words are what an answer allows: shown whole.
-    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${d.stuck ? ' decision-stuck' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
+    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${d.stuck ? ' decision-stuck' : ''}${d.quiet ? ' decision-quiet' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body" data-testid="decision-body">
         <p className={`decision-what${d.what.length - (d.asked?.summary.length ?? 0) > LONG ? ' decision-long' : ''}`}><b>{d.who}</b> {by && <><time className="decision-by" dateTime={d.until}>{by}</time> </>}{(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}<Asked d={d} /></span>}</p>

@@ -230,7 +230,8 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 button.hud-count { cursor: pointer; }
 button.hud-count:hover { background: var(--glass-2); }
 button.hud-count:focus-visible { outline: 2px solid var(--accent); }
-.hud-quiet { font-size: 13px; color: var(--muted); }
+/* Where no decision is counted (H-22): that none waits, or the computer that is offline or full. One line: a long name is cut, and said whole in its title. */
+.hud-calm { flex: 0 1 auto; min-width: 0; max-width: 40vw; padding: 0 9px; font-size: 13px; line-height: 36px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-live { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hud-live .dot { color: var(--warn); }
 .hud-live .dot-ok { color: var(--ok); }
@@ -290,6 +291,8 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
   /* Every count fits beside the mark. With the time of the last word it takes a second line rather than another's place. */
   .hud-status { left: calc(58px + env(safe-area-inset-left)); max-width: calc(100vw - 158px); height: auto; min-height: 44px; padding-left: 0; padding-right: 0; gap: 0; flex-wrap: wrap; }
   .hud-count { justify-content: center; gap: 4px; padding: 0 3px; }
+  /* Beside two counts on a small phone; with more it takes the second line, as the time of the last word does. */
+  .hud-calm { max-width: 100%; padding: 0 3px; font-size: 12px; }
   .hud-live { padding: 0 6px 0 4px; }
 }
 @media (pointer: coarse) {

@@ -1,5 +1,5 @@
-// What the page works out from the plugins' state (ADR-017 §5, §6): which items wait for the owner, what is wrong with a
-// connection and the one button that mends it, and the keys that name a card across updates. Pure.
+// What the page works out from the plugins' state (ADR-017 §5, §6): which items wait for the owner, which are people who
+// wrote (H-22), what is wrong with a connection and the one button that mends it, and the keys that name a card across updates. Pure.
 import type { CardItem, PluginCard, PluginInstance, PluginState, Tone } from '@fleet/protocol';
 import { asTone } from './tone.tsx';
 
@@ -50,4 +50,15 @@ export function waits(plugins: readonly PluginState[]): Waits[] {
     if (items.length) return items.map((item) => ({ plugin, card, item }));
     return asTone(card.tone) === 'needs-you' ? [{ plugin, card, item: null }] : [];
   }));
+}
+
+/**
+ * The people who wrote and wait for an answer (H-22): the items their card marks so. News, not a decision: `waits` has none of
+ * them, for their tone is quiet, and one that is amber all the same is a decision and stays one. `more`: how many their lists left out.
+ */
+export function wrote(plugins: readonly PluginState[]): { items: Waits[]; more: number } {
+  const said = (i: CardItem) => i.message === true && asTone(i.tone ?? 'quiet') !== 'needs-you';
+  const items = plugins.flatMap((plugin) => plugin.cards.flatMap((card) => listed(card).filter(said).map((item): Waits => ({ plugin, card, item }))));
+  const more = plugins.flatMap((p) => p.cards).flatMap((c) => c.blocks).reduce((n, b) => n + (b.type === 'list' && b.items.some(said) ? b.more ?? 0 : 0), 0);
+  return { items, more };
 }

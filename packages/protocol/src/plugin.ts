@@ -57,6 +57,11 @@ export const CardItem = z.object({
   /** When it ends, or the last moment to act on it. A day is included. */
   until: At.optional(),
   tone: Tone.optional(),
+  /**
+   * A person wrote and waits for an answer (H-22): news, not a decision. Its tone is never `needs-you`: the page counts it
+   * nowhere, draws it quiet, and names who wrote on the tray's last line. Only a chat's card says it (plugin-kit, chat/card.ts).
+   */
+  message: z.literal(true).optional(),
   icon: IconRef.optional(),
   /** Opens the thing itself where it lives. */
   href: Href.optional(),
@@ -81,7 +86,7 @@ export type CardBlock = z.infer<typeof CardBlock>;
 /**
  * What a plugin returns for one card. What waits for the owner is its items with the tone `needs-you`, always in `blocks`,
  * also when a face draws the card: the badge counts them and the tray lists them. A `needs-you` card with no such item
- * waits itself, and its `headline` says why.
+ * waits itself, and its `headline` says why. People who wrote are none of them: their items say `message`, and are quiet.
  */
 export const CardDraft = z.object({
   /** Unique among the cards of its `instance`. */
