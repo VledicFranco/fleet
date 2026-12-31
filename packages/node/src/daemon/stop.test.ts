@@ -50,7 +50,7 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   const events: Array<{ session?: string | null; kind: string; data: unknown }> = [];
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ session: m.event.sessionId, kind: m.event.kind, data: m.event.data }); };
   /** What the hub is sent for a call of its own. */
-  const answer = (method: 'session.kill' | 'session.handoff', params: object) => rpcAnswer(1, () => dispatchRpc(d, method, params as never), () => {}, () => {});
+  const answer = (method: 'session.kill' | 'session.handoff' | 'session.forget', params: object) => rpcAnswer(1, () => dispatchRpc(d, method, params as never), () => {}, () => {});
   const said = (kind: string) => events.filter((e) => e.kind === kind).map((e) => e.data), exits = () => said('session.exited');
   return { d, work, answer, said, exits, of: (id: string) => events.filter((e) => e.session === id), kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
 }
@@ -88,6 +88,19 @@ test('N-14 AC-3: a stop that left the process running is answered as failed, and
     all[0].obeys = true;
     assert.equal((await f.answer('session.kill', { sessionId: s.id })).ok, true);
     assert.deepEqual([f.d.session(s.id).info.state, f.exits()], ['exited', [{ exitCode: 0, requested: true }]]);
+  } finally { f.cleanup(); }
+});
+
+test('an ended session whose files the system does not let go is answered as not removed, by the code alone: the hub writes that answer down, and the system\'s own words hold the path, an image\'s too', async (t) => {
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  try {
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w' }), dir = f.d.session(id).dir;
+    all[0].end();
+    const held = t.mock.method(fs, 'rmSync', (file: string) => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path.join(file, 'pictures', 'x.png')}'`), { code: 'EBUSY' }); });
+    const said = await f.answer('session.forget', { sessionId: id });
+    held.mock.restore();
+    assert.deepEqual(said, { t: 'rpc.result', id: 1, ok: false, error: 'could not remove its files from its computer (EBUSY)' });
+    assert.ok(fs.existsSync(dir));
   } finally { f.cleanup(); }
 });
 

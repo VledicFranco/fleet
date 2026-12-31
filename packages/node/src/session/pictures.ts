@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NO_PICTURE, PICTURE_TYPES, PICTURE_UNSENT_MS, PICTURES_KEPT_MAX, pictureType, type RpcParams, type RpcResults, type SessionInfo } from '@fleet/protocol';
+import { codeOf } from '../util.ts';
 import type { Marks } from './marks.ts';
 
 /** A file that is not whole yet, and one that was typed with no message. */
@@ -18,8 +19,7 @@ const missing = (places: number[]): string => {
 };
 const BROKEN = 'It is not the image that was sent: add it again';
 const NOT_KEPT = (code: string) => `its computer could not keep the image (${code})`, NOT_READ = (code: string) => `It was not able to read the images on its computer (${code}), so nothing was typed: send this again`;
-const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? 'unknown');
-/** Does something with its files. Where the system refuses it, only what failed and its code go on, to the page and the hub's log: its own words hold the file's path, home folder and all. */
+/** Does something with its files. Where the system refuses it, only what failed and its code go on (`codeOf`). */
 function onDisk<T>(failed: (code: string) => string, does: () => T): T {
   try { return does(); } catch (e) {
     if ((e as { code?: unknown } | null)?.code === undefined) throw e; // said here, in words of Fleet's

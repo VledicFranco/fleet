@@ -4,7 +4,7 @@
 // there and cannot be read is not taken for one without marks: of a message sent before this node started nobody can tell then.
 import fs from 'node:fs';
 import { MARK_KEPT_MS, type RpcResults } from '@fleet/protocol';
-import { writeJsonAtomic } from '../util.ts';
+import { codeOf, writeJsonAtomic } from '../util.ts';
 import { KEYS_MEANWHILE } from './note.ts';
 
 type Became = NonNullable<RpcResults['session.marked']>;
@@ -40,7 +40,7 @@ export class Marks {
     const known = this.known(mark, sentAt);
     if (known) return known;
     const mine: Mark = { mark, at: Date.now() }, since = mine.at - MARK_KEPT_MS, { marks, lost = 0 } = this.kept();
-    try { this.keep({ marks: [...marks.filter((m) => m.at > since), mine], ...(lost > since ? { lost } : {}) }); } catch (e) { throw new Error(`not sent: its computer could not write down that it was going to (${said(e)})`); }
+    try { this.keep({ marks: [...marks.filter((m) => m.at > since), mine], ...(lost > since ? { lost } : {}) }); } catch (e) { throw new Error(`not sent: its computer could not write down that it was going to (${codeOf(e)})`); }
     const typed: Promise<Became> = this.keysAt() >= sentAt ? Promise.resolve({ refused: KEYS_MEANWHILE }) : type().catch((e: unknown) => ({ refused: said(e) }));
     const became = typed.then((b) => { this.tell(mine, b); return b; });
     this.typing.set(mark, became);

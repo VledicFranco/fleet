@@ -19,7 +19,7 @@ import type { DaemonConfig } from './config.ts';
 import { conversationsOf, goOn, startAgain } from './conversation.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd, worktreeRefusal, worktreeRepository } from '../workdirs/index.ts';
-import { dropTemps, now, safely } from '../util.ts';
+import { dropTemps, now, removeFiles, safely } from '../util.ts';
 import { AccountBook } from './account-book.ts';
 import { DigestDesk } from './digest.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
@@ -418,7 +418,7 @@ export class Daemon implements RpcTarget {
     s.dispose();
     this.sessions.delete(id);
     this.extras.delete(id);
-    fs.rmSync(s.dir, { recursive: true, force: true });
+    removeFiles(s.dir);
     const worktree = this.worktrees.settle(s.info);
     this.send({ t: 'session.removed', sessionId: id });
     this.persist();
