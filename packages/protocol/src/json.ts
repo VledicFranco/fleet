@@ -1,7 +1,7 @@
 // A JSON text read with the line each part of it is on, so that a file the owner wrote can be refused with its line named.
 // JSON.parse says no line for some mistakes and, of a key written twice, silently keeps the last one (ADR-021). The
-// grammar is JSON's own, with no comments and no trailing commas, and JSON.parse still reads the values. Read so are the
-// owner's domains (domains/) and their schedules and weather (time-place/).
+// grammar is JSON's own, with no comments and no trailing commas, and JSON.parse still reads the values. The hub and the node
+// both read such files, and neither imports the other. Pure: whoever has the file hands in its text.
 
 /**
  * Something wrong at a line. `what` may quote the file (a key, a value), for whoever wrote it. `plain` never does: the place in

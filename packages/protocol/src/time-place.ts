@@ -1,7 +1,7 @@
 // The owner's time and place (E-3): their time zone, the schedules whose time coming is an outside event, and the place and
 // thresholds of the weather, as they write them in one JSON file the hub reads. Here are its shape and every reason to
 // refuse one; each problem carries the path of what is wrong, which the hub turns into a line, and quotes nothing
-// of the file: Lysica and the log get it (hub/src/json.ts `plain`). The file grows by optional
+// of the file: Lysica and the log get it (json.ts `plain`). The file grows by optional
 // keys only: the files owners have must go on being read.
 import { z } from 'zod';
 import { DomainId } from './domains.ts';

@@ -5,8 +5,7 @@
 // file: the place is in there. Its shape is @fleet/protocol's `TimePlace`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { TimePlace } from '@fleet/protocol';
-import { readChecked } from '../json.ts';
+import { readChecked, TimePlace } from '@fleet/protocol';
 
 export const TIME_PLACE_FILE = 'time-place.json';
 

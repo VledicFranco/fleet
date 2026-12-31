@@ -3,8 +3,7 @@
 // before the hub has opened its database or a port, with the exit code its keeper knows (HUB_EXIT_REFUSED).
 import fs from 'node:fs';
 import path from 'node:path';
-import { DomainsFile, HUB_EXIT_REFUSED, type Domain } from '@fleet/protocol';
-import { readChecked } from '../json.ts';
+import { DomainsFile, HUB_EXIT_REFUSED, readChecked, type Domain } from '@fleet/protocol';
 
 /** What the hub knows of the owner's domains while it runs; `file` null: there is none, and every worker is in DEFAULT_DOMAIN. */
 export interface DomainsConfig { file: string | null; domains: Domain[] }
