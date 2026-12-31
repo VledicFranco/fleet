@@ -9,12 +9,18 @@ export const now = () => new Date().toISOString();
 export const randomId = (prefix: string, bytes = 4) => `${prefix}_${crypto.randomBytes(bytes).toString('hex')}`;
 export const secret = () => crypto.randomBytes(24).toString('base64url');
 
-/** What the system refused, for whoever is not at this computer: its own words hold the file's path, home folder and all, and what the node answers is shown on the page and kept in the hub's log. */
-export const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? 'unknown');
+/**
+ * What the system refused, for whoever is not at this computer: its code alone, for its own words hold the file's path, home folder and all, and
+ * what the node answers is shown on the page and kept in the hub's log. Those words go in this node's own log, after `what`: they say which file it was.
+ */
+export function loggedCode(what: string, e: unknown): string {
+  console.error(`[fleet-node] ${what}: ${e instanceof Error ? e.message : String(e)}`);
+  return String((e as { code?: unknown } | null)?.code ?? 'unknown');
+}
 
 /** Removes a session's folder and all in it, its images too. */
 export function removeFiles(dir: string): void {
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { throw new Error(`could not remove its files from its computer (${codeOf(e)})`); }
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { throw new Error(`could not remove its files from its computer (${loggedCode('a session\'s files could not be removed', e)})`); }
 }
 
 /** `mode` for a file that holds tokens (state.json: a supervisor's API token, a session's vault token). */

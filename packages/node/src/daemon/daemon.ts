@@ -391,11 +391,11 @@ export class Daemon implements RpcTarget {
     try {
       s.start(false);
     } catch (e) {
-      // It never ran and the hub never saw it: leave nothing behind.
+      // It never ran and the hub never saw it: leave nothing behind. Why it did not start is the answer, whatever becomes of its files.
       this.sessions.delete(id);
       this.extras.delete(id);
       s.dispose();
-      fs.rmSync(s.dir, { recursive: true, force: true });
+      safely('removing the files of a session that did not start', () => fs.rmSync(s.dir, { recursive: true, force: true }));
       throw e;
     }
     if (RESUMABLE_ROLES.has(p.role)) this.accounts.began(s);
@@ -404,12 +404,13 @@ export class Daemon implements RpcTarget {
   }
 
   /**
-   * Removes an exited session. Its record goes at once; what becomes of its own worktree (N-7, ADR-025) is decided after,
-   * `worktree` resolving once it is (it never rejects), and git removes one that may go after that.
+   * Removes an exited session: its files first, so that one whose files are held stays as it is, to be removed again. What becomes of its own worktree
+   * (N-7, ADR-025) is decided once its record is gone, `worktree` resolving then (it never rejects), and git removes one that may go after that.
    */
   forget(id: string): { ok: true; worktree?: Promise<WorktreeFate> } {
     const s = this.session(id);
     if (s.pty || (s.handingOff && s.info.state !== 'exited')) throw new Error('session is still running; kill it first'); // (between the two claudes of a handoff too)
+    removeFiles(s.dir);
     this.watched.leave(id);
     this.browsers.forget(id);
     clearTimeout(this.sendTimers.get(id));
@@ -418,7 +419,6 @@ export class Daemon implements RpcTarget {
     s.dispose();
     this.sessions.delete(id);
     this.extras.delete(id);
-    removeFiles(s.dir);
     const worktree = this.worktrees.settle(s.info);
     this.send({ t: 'session.removed', sessionId: id });
     this.persist();
@@ -456,7 +456,7 @@ export class Daemon implements RpcTarget {
     this.browsers.ended(s.id);
     if (s.info.role === 'login') void this.accounts.refresh(s.info.accountId).catch(() => undefined);
     if ((s.info.role === 'login' || s.info.role === 'probe') && !this.shuttingDown) {
-      setTimeout(() => { if (this.sessions.get(s.id) === s && !s.pty) { try { this.forget(s.id); } catch { /* already gone */ } } }, 4000);
+      setTimeout(() => { if (this.sessions.get(s.id) === s && !s.pty) { try { this.forget(s.id); } catch { /* its files are held: it stays */ } } }, 4000);
     }
   }
 

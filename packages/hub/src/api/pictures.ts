@@ -42,11 +42,10 @@ class Turns {
   /** Those that wait behind the one whose turn it is, in the order they came, by what gives each its turn; none for a computer that nothing goes to. */
   private readonly waiting = new Map<string, Array<() => void>>();
 
-  /** Resolves as its turn comes, which `next` ends. Refused where as many wait as may, and as soon as nobody waits for its answer (`res`) any more: its page gave it up, and sends it again. */
+  /** Resolves as its turn comes, which `next` ends. Refused where as many wait as may, and as soon as nobody waits for its answer (`res`) any more: its page gave it up, and sends it again. Asked in the very step its request ended in, so nobody has left before: no `close` is missed. */
   mine(nodeId: string, res: ServerResponse): Promise<void> {
     return new Promise((goes, refused) => {
       const gone = () => refused(new HttpError(408, 'nobody waits for this image any more'));
-      if (res.destroyed) return gone();
       const line = this.waiting.get(nodeId);
       if (!line) { this.waiting.set(nodeId, []); return goes(); }
       if (line.length >= WAITING_MAX) return refused(new HttpError(503, TOO_MANY_WAIT));

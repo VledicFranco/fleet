@@ -90,13 +90,15 @@ test('keys typed into its terminal since a message was first sent refuse it as i
   assert.deepEqual([await send('m2', 'build it'), await send('m1', 'deploy it'), pastes(w, 'build it')], [{ accepted: true }, { refused: KEYS_MEANWHILE }, 1], 'one sent after them goes in');
 });
 
-test('a mark that cannot be written down is refused before anything is typed; one whose answer cannot be is answered all the same', async (t) => {
+test('a mark that cannot be written down is refused before anything is typed, and the node\'s log says which file it was; one whose answer cannot be is answered all the same', async (t) => {
   const w = typed(t), dir = path.join(w.s.dir, 'marks');
   let types = 0;
   const type = async () => { types++; return { accepted: true }; };
   fs.mkdirSync(path.join(dir, 'taken', 'by a folder'), { recursive: true });
   const blocked = anew(path.join(dir, 'taken')), at = Date.now() + 1000;
+  const log = t.mock.method(console, 'error', () => {});
   await assert.rejects(blocked.once('m1', at, type), /^Error: not sent: its computer could not write down that it was going to \(E[A-Z]+\)$/, 'its code alone: the system\'s own words hold the path');
+  assert.ok(log.mock.calls.some(({ arguments: [line] }: { arguments: unknown[] }) => /rename/.test(String(line)) && String(line).includes(path.join(dir, 'taken'))));
   assert.deepEqual([types, await blocked.became('m1', at)], [0, null], 'sent again it can still go in');
   const file = path.join(dir, 'marks.json'), marks = anew(file);
   const full = async () => { fs.rmSync(file); fs.mkdirSync(path.join(file, 'x'), { recursive: true }); return type(); };

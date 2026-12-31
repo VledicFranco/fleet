@@ -1,10 +1,11 @@
 // N-14: what the node answers and shows once a stop is over, through the real Daemon. A process that nothing ends is a stub, since
 // no system has one to order; the one that ignores the hang-up is real, in a real terminal, on Windows too.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { format } from 'node:util';
 import { KEYS, type AccountInfo, type NodeToHub } from '@fleet/protocol';
 import { isAlive, nodePtySpawner, type PtyExit, type PtyOptions, type PtyProcess } from '@fleet/terminal';
 import type { ManagedSession } from '../session/index.ts';
@@ -47,13 +48,18 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   d.nodeId = 'node_t';
   d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
   d.accounts.load(['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false }) as AccountInfo));
-  const events: Array<{ session?: string | null; kind: string; data: unknown }> = [];
-  (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ session: m.event.sessionId, kind: m.event.kind, data: m.event.data }); };
+  const events: Array<{ session?: string | null; kind: string; data: unknown }> = [], removed: string[] = [];
+  (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'session.removed') removed.push(m.sessionId); if (m.t === 'event') events.push({ session: m.event.sessionId, kind: m.event.kind, data: m.event.data }); };
   /** What the hub is sent for a call of its own. */
   const answer = (method: 'session.kill' | 'session.handoff' | 'session.forget', params: object) => rpcAnswer(1, () => dispatchRpc(d, method, params as never), () => {}, () => {});
   const said = (kind: string) => events.filter((e) => e.kind === kind).map((e) => e.data), exits = () => said('session.exited');
-  return { d, work, answer, said, exits, of: (id: string) => events.filter((e) => e.session === id), kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
+  return { d, work, answer, said, exits, removed, of: (id: string) => events.filter((e) => e.session === id), kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
 }
+
+/** The files of every folder that is to go are held by another program, until it is restored: the system says so with a file's path. */
+const holdAll = (t: TestContext) => t.mock.method(fs, 'rmSync', (dir: string) => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path.join(dir, 'pictures', 'x.png')}'`), { code: 'EBUSY' }); });
+/** What the node's own log is told from here on. */
+const logOf = (t: TestContext) => { const log: string[] = []; t.mock.method(console, 'error', (...line: unknown[]) => { log.push(format(...line)); }); return log; };
 
 test('N-14 AC-1, AC-2: a session whose process ignores the hang-up has ended within 10 seconds of its stop, and is shown as ended', { timeout: 60_000 }, async () => {
   let drew = '';
@@ -91,16 +97,33 @@ test('N-14 AC-3: a stop that left the process running is answered as failed, and
   } finally { f.cleanup(); }
 });
 
-test('an ended session whose files the system does not let go is answered as not removed, by the code alone: the hub writes that answer down, and the system\'s own words hold the path, an image\'s too', async (t) => {
+test('an ended session whose files the system does not let go is answered as not removed, by the code alone: the hub writes that answer down, and the system\'s own words hold the path, an image\'s too, and go in the node\'s log. It stays, and asked again it goes with its files', async (t) => {
   const { all, spawner } = stubs(), f = fixture(spawner);
   try {
-    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w' }), dir = f.d.session(id).dir;
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w' }), s = f.d.session(id), { dir } = s;
     all[0].end();
-    const held = t.mock.method(fs, 'rmSync', (file: string) => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path.join(file, 'pictures', 'x.png')}'`), { code: 'EBUSY' }); });
-    const said = await f.answer('session.forget', { sessionId: id });
+    const held = holdAll(t), log = logOf(t), forget = () => f.answer('session.forget', { sessionId: id }), said = await forget();
     held.mock.restore();
     assert.deepEqual(said, { t: 'rpc.result', id: 1, ok: false, error: 'could not remove its files from its computer (EBUSY)' });
     assert.ok(fs.existsSync(dir));
+    assert.deepEqual([f.d.sessions.get(id) === s, f.removed], [true, []], 'what is not removed is not said to be');
+    assert.ok(log.some((line) => line.includes(path.join(dir, 'pictures', 'x.png'))), log.join('\n'));
+    // Two at once: the first removes it, and the other finds none.
+    assert.deepEqual(await Promise.all([forget(), forget()]), [{ t: 'rpc.result', id: 1, ok: true, result: { ok: true } }, { t: 'rpc.result', id: 1, ok: false, error: `no session ${id}` }]);
+    assert.deepEqual([fs.existsSync(dir), f.removed], [false, [id]]);
+  } finally { f.cleanup(); }
+});
+
+test('a session that cannot start is answered with why, also where its files are held as they are to go: that is in the node\'s log, and no session is left', async (t) => {
+  const f = fixture(() => { throw new Error('no such program'); });
+  try {
+    const held = holdAll(t), log = logOf(t);
+    const why = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w' }).then(() => 'it started', (e: Error) => e.message);
+    held.mock.restore();
+    assert.equal(why, `could not start ${process.execPath}: no such program`);
+    const dir = String(held.mock.calls.at(-1)!.arguments[0]); // (the first was its browser's folder in there)
+    assert.ok(log.some((line) => line.includes(path.join(dir, 'pictures', 'x.png'))), log.join('\n'));
+    assert.deepEqual([path.basename(path.dirname(dir)), f.d.sessions.size], ['sessions', 0]);
   } finally { f.cleanup(); }
 });
 

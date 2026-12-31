@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NO_PICTURE, PICTURE_TYPES, PICTURE_UNSENT_MS, PICTURES_KEPT_MAX, pictureType, type RpcParams, type RpcResults, type SessionInfo } from '@fleet/protocol';
-import { codeOf } from '../util.ts';
+import { loggedCode } from '../util.ts';
 import type { Marks } from './marks.ts';
 
 /** A file that is not whole yet, and one that was typed with no message. */
@@ -19,11 +19,11 @@ const missing = (places: number[]): string => {
 };
 const BROKEN = 'It is not the image that was sent: add it again';
 const NOT_KEPT = (code: string) => `its computer could not keep the image (${code})`, NOT_READ = (code: string) => `It was not able to read the images on its computer (${code}), so nothing was typed: send this again`;
-/** Does something with its files. Where the system refuses it, only what failed and its code go on (`codeOf`). */
+/** Does something with its files. Where the system refuses it, only what failed and its code go on, and which file it was goes in this node's log (`loggedCode`). */
 function onDisk<T>(failed: (code: string) => string, does: () => T): T {
   try { return does(); } catch (e) {
     if ((e as { code?: unknown } | null)?.code === undefined) throw e; // said here, in words of Fleet's
-    throw new Error(failed(codeOf(e)));
+    throw new Error(failed(loggedCode('a session\'s images', e)));
   }
 }
 /** The oldest go first, and one that no message took by its age: what is added or sent again is new. */
@@ -81,9 +81,14 @@ export class Pictures {
     });
   }
 
-  /** Removes what is not whole or was typed with no message, once it is a day old. */
+  /** Removes what is not whole or was typed with no message, once it is a day old. One that is held stays till the next time. */
   sweep(now = Date.now()): void {
-    for (const f of this.files()) if (/^(?:part|new)-/.test(path.basename(f.file)) && now - f.at > PICTURE_UNSENT_MS) fs.rmSync(f.file, { force: true });
+    for (const f of this.files()) if (/^(?:part|new)-/.test(path.basename(f.file)) && now - f.at > PICTURE_UNSENT_MS) this.drop(f.file);
+  }
+
+  /** Removes one. Where another program holds it (a virus scan, a viewer), it stays, and the code of why is given. */
+  private drop(file: string): string | null {
+    try { fs.rmSync(file, { force: true }); return null; } catch (e) { return loggedCode('an image could not be removed', e); }
   }
 
   private broken(part: string): never {
@@ -91,15 +96,17 @@ export class Pictures {
     throw new Error(BROKEN);
   }
 
-  /** The oldest go where `size` more would be too much. */
+  /** The oldest go where `size` more would be too much, the next one in the place of one that is held. Throws where too many are. */
   private makeRoom(size: number): void {
     this.sweep();
     const whole = this.files().filter((f) => !path.basename(f.file).startsWith(PART)).sort((a, b) => a.at - b.at);
-    for (let all = whole.reduce((sum, f) => sum + f.size, size); all > this.keeps && whole.length;) {
-      const oldest = whole.shift()!;
-      fs.rmSync(oldest.file, { force: true });
-      all -= oldest.size;
+    let all = whole.reduce((sum, f) => sum + f.size, size), held: string | null = null;
+    for (const f of whole) {
+      if (all <= this.keeps) return;
+      const why = this.drop(f.file);
+      if (why) held ??= why; else all -= f.size;
     }
+    if (held && all > this.keeps) throw new Error(NOT_KEPT(held));
   }
 
   /** Their files, each once. */
@@ -142,7 +149,7 @@ export function dropPictures(sessionsDir: string, known: ReadonlySet<string>): v
   try { ids = fs.readdirSync(sessionsDir); } catch { return; }
   for (const id of ids) {
     const dir = picturesDir(path.join(sessionsDir, id));
-    try { if (known.has(id)) new Pictures(() => dir).sweep(); else fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`[fleet-node] pictures of a session could not be removed (${codeOf(e)})`); }
+    try { if (known.has(id)) new Pictures(() => dir).sweep(); else fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { loggedCode('the images of a session could not be removed', e); }
   }
 }
 

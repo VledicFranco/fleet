@@ -1,6 +1,6 @@
 // The owner's pictures on their computer: what comes in pieces, what is kept and for how long, and the message they go with, on a session
 // whose terminal the test draws. As the node's RPCs have it, which is how a hub asks for it.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,6 +19,9 @@ const send = (w: Typed, mark: string, text: string, ...pictures: Buffer[]) => ca
 const dirOf = (w: Typed) => path.join(w.s.dir, 'pictures');
 const files = (w: Typed) => (fs.existsSync(dirOf(w)) ? fs.readdirSync(dirOf(w)).sort() : []);
 const pastes = (w: Typed) => w.written.filter((x) => x.startsWith('\x1b[200~')).map((x) => x.slice(6, -6));
+
+/** What the node's own log is told from here on. */
+const logOf = (t: TestContext) => { const log: string[] = []; t.mock.method(console, 'error', (line: string) => { log.push(line); }); return log; };
 
 test('a picture comes in pieces, each where the last one ended, and is kept whole, named by its bytes, for its user alone', async (t) => {
   const w = typed(t);
@@ -356,10 +359,11 @@ test('an image of a message that was refused and never typed goes after a day, a
   assert.deepEqual(files(back), [`${idOf(PNG)}.png`]);
 });
 
-test('what the system refuses of an image\'s file is said by what failed and its code, never with the path; nothing is typed then, and none of the message\'s images counts as sent', async (t) => {
+test('what the system refuses of an image\'s file is said by what failed and its code, never with the path, which the node\'s log has; nothing is typed then, and none of the message\'s images counts as sent', async (t) => {
   const w = typed(t, true);
   w.draw(BOX);
   await piece(w, PNG); await piece(w, JPG);
+  const log = logOf(t);
   /** The second of the message's files is held by another program, as an antivirus does; the system says so with its path. */
   const held = async (what: 'renameSync' | 'utimesSync' | 'statSync', act: () => Promise<unknown>) => {
     const real = fs[what] as (...a: unknown[]) => unknown;
@@ -372,10 +376,52 @@ test('what the system refuses of an image\'s file is said by what failed and its
   for (const what of ['renameSync', 'utimesSync', 'statSync'] as const) {
     assert.deepEqual(await held(what, () => send(w, what, 'look', PNG, JPG)), { refused: 'It was not able to read the images on its computer (EBUSY), so nothing was typed: send this again' }, what);
     assert.deepEqual(files(w), [`new-${idOf(PNG)}.png`, `new-${idOf(JPG)}.jpg`].sort(), what);
+    assert.ok(log.some((line) => line.includes(`${what} '${path.join(dirOf(w), `new-${idOf(JPG)}.jpg`)}'`)), `${what}: ${log.join('\n')}`);
   }
   await assert.rejects(held('utimesSync', () => piece(w, JPG)), { message: 'its computer could not keep the image (EBUSY)' });
   assert.deepEqual(w.written, []);
   assert.deepEqual(await send(w, 'm', 'look', PNG, JPG), { accepted: true, pictures: [PNG.length, JPG.length] });
+});
+
+/** Does something while another program holds the files of these images, or every one: they cannot be removed, and the system says so with their paths. */
+function whileHeld(t: TestContext, held: readonly Buffer[] | 'all', act: () => void): void {
+  const real = fs.rmSync, mocked = t.mock.method(fs, 'rmSync', (file: string, o?: fs.RmOptions) => {
+    if (held === 'all' || held.some((b) => file.includes(idOf(b)))) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' });
+    real(file, o);
+  });
+  try { act(); } finally { mocked.mock.restore(); }
+}
+
+test('an old image that another program holds keeps no new one out: the next oldest makes room, and only where all are held is the new one refused, by the code alone', (t) => {
+  const w = typed(t), log = logOf(t), few = new Pictures(() => dirOf(w), PNG.length + JPG.length), GIF = Buffer.from('GIF89a');
+  const of = (b: Buffer, from = 0) => few.piece({ id: idOf(b), size: b.length, from, data: b.subarray(from).toString('base64') });
+  const old = (name: string, ms: number) => { const at = new Date(Date.now() - ms); fs.utimesSync(path.join(dirOf(w), name), at, at); };
+  const [png, jpg, gif] = [`new-${idOf(PNG)}.png`, `new-${idOf(JPG)}.jpg`, `new-${idOf(GIF)}.gif`];
+  for (const age of [PICTURE_UNSENT_MS + 1000, 120_000]) { // (what is a day old is to go before any other)
+    of(PNG); of(JPG);
+    old(png, age); old(jpg, 60_000);
+    whileHeld(t, [PNG], () => assert.deepEqual(of(GIF), { got: GIF.length, done: true }));
+    assert.deepEqual(files(w), [png, gif].sort());
+    assert.ok(log.splice(0).some((line) => line.includes(path.join(dirOf(w), png))));
+    fs.rmSync(path.join(dirOf(w), gif));
+  }
+  of(GIF);
+  whileHeld(t, 'all', () => assert.throws(() => of(JPG), { message: 'its computer could not keep the image (EBUSY)' }));
+  assert.deepEqual(files(w), [png, gif, `part-${idOf(JPG)}`].sort());
+  assert.ok(log.some((line) => line.includes(path.join(dirOf(w), png))));
+  assert.deepEqual(of(JPG, JPG.length), { got: JPG.length, done: true }, 'sent again once they are free, it goes on from where it was');
+  assert.deepEqual(files(w), [jpg, gif].sort());
+});
+
+test('as the node starts, an image that another program holds keeps no other from going, and the log says which it was', async (t) => {
+  for (const [held, other] of [[PNG, JPG], [JPG, PNG]]) {
+    const w = typed(t), log = logOf(t);
+    await piece(w, held); await piece(w, other);
+    aged(w, PICTURE_UNSENT_MS + 1000);
+    whileHeld(t, [held], () => asItStarts(w));
+    assert.deepEqual([files(w).length, files(w)[0].includes(idOf(held))], [1, true]);
+    assert.deepEqual([log.length, log[0].includes(path.join(dirOf(w), files(w)[0]))], [1, true], log.join('\n'));
+  }
 });
 
 test('an image that is there already is new as it is added again: the next one does not push it out, and it has its day from then on', async (t) => {
