@@ -4,9 +4,10 @@
 import { useState, type ReactNode } from 'react';
 import type { WorkstreamEntry } from '@fleet/protocol';
 import { named, sessionName, useCommander } from '../data/index.ts';
-import { domainShown, DomainTag, Icon, PageLink, sessionPath, taskEnded, taskPath, taskStatusText, useActiveTasks, useFleet, useTick, whenText, workstreamPath, type IconName } from '../kit/index.ts';
+import { domainShown, DomainTag, Icon, PageLink, sessionPath, taskPath, taskStatusText, useActiveTasks, useFleet, useTick, whenText, workstreamPath, type IconName } from '../kit/index.ts';
+import { tasksOn } from './objectives.ts';
 import { useWorkstream, useWorkstreams, type Told } from './useWorkstreams.ts';
-import { entryWords, gistOf, waitsText, whoText } from './words.ts';
+import { entryWords, gistOf, todoText, waitsText, whoText } from './words.ts';
 
 /** The latest lines of a timeline, and all there can be: the hub keeps a thousand and the ends of its tasks (hub workstreams/rules.ts). */
 const LATEST = 50, ALL = 1000;
@@ -29,17 +30,20 @@ function Part({ icon, title, testId, children }: { icon: IconName; title: string
 
 function Opened({ it: { workstream: w, entries, total }, onAll }: { it: Told; onAll?: () => void }) {
   const { sessions, domains } = useFleet(), open = useWorkstreams();
-  const working = useActiveTasks().filter((t) => w.tasks?.includes(t.id) && !taskEnded(t));
+  const working = tasksOn(w, open, useActiveTasks());
   const nameOf = (id: number) => open.find((x) => x.id === id)?.objective ?? `Objective ${id}`;
   const parts = open.filter((x) => x.parent === w.id).sort((a, b) => a.id - b.id);
+  // All were asked for and are not there yet: what is there says nothing of what the hub no longer has.
+  const asking = !onAll && total > entries.length && entries.length <= LATEST;
   const newest = [...entries].reverse(), domain = domainShown(w, domains);
   return (
     <article className="objective" data-testid="objective-panel" data-workstream={w.id}>
       <header>
         <h2 className="name" data-testid="objective-name">{w.objective}</h2>
         <p><span className="muted">Finished when:</span> <span data-testid="objective-done">{w.done}</span></p>
-        {(domain || w.parent !== undefined) && (
+        {(w.todo || domain || w.parent !== undefined) && (
           <p className="objective-of muted">
+            {w.todo && <span data-testid="objective-todo">{todoText(w.todo)}</span>}
             <DomainTag d={domain} className="objective-domain" />
             {w.parent !== undefined && <span>Part of <PageLink to={workstreamPath(w.parent)} data-testid="objective-parent">{nameOf(w.parent)}</PageLink></span>}
           </p>
@@ -47,7 +51,7 @@ function Opened({ it: { workstream: w, entries, total }, onAll }: { it: Told; on
       </header>
       {w.closed ? (
         <Part icon="check" title={`Closed. ${w.closed.by === 'owner' ? 'What you learned' : 'What was learned'}`} testId="objective-lesson"><p>{w.closed.lesson}</p><Said by={whoText(w.closed.by)} at={w.closed.at} /></Part>
-      ) : (
+      ) : (w.next || !w.todo) && ( // a to-do is one step itself
         <Part icon="forward" title="Next step" testId="objective-next">
           {w.next ? <><p>{w.next.step}</p><Said by={whoText(w.next.by)} at={w.next.at} /></> : <p className="muted">{named('No next step. Ask Lysica for one.')}</p>}
         </Part>
@@ -69,13 +73,13 @@ function Opened({ it: { workstream: w, entries, total }, onAll }: { it: Told; on
       )}
       {parts.length > 0 && (
         <Part icon="target" title="Its parts" testId="objective-parts">
-          <ul className="objective-list">{parts.map((p) => <li key={p.id}><PageLink to={workstreamPath(p.id)}>{p.objective}</PageLink><span className="muted small">{p.todo ? 'To-do. ' : ''}{gistOf(p)}</span></li>)}</ul>
+          <ul className="objective-list">{parts.map((p) => <li key={p.id}><PageLink to={workstreamPath(p.id)}>{p.objective}</PageLink><span className="muted small">{[p.todo && todoText(p.todo), (p.next || p.waits || !p.todo) && gistOf(p)].filter(Boolean).join('. ')}</span></li>)}</ul>
         </Part>
       )}
       <Part icon="activity" title="What happened" testId="objective-timeline">
         {newest.length > 0 ? <ol className="objective-line">{newest.map((e, i) => <Entry key={total - i} e={e} />)}</ol> : <p className="muted">Nothing yet.</p>}
-        {onAll && total > entries.length && <button className="btn btn-small" type="button" onClick={onAll} data-testid="objective-all">Show all {total}</button>}
-        {!onAll && total > entries.length && <p className="muted small">The oldest {total - entries.length} are not shown.</p>}
+        {total > entries.length && (onAll || asking) && <button className="btn btn-small" type="button" onClick={onAll} disabled={asking} data-testid="objective-all">{asking ? 'Loading…' : `Show all ${total}`}</button>}
+        {!onAll && !asking && total > entries.length && <p className="muted small">The oldest {total - entries.length} are not shown.</p>}
       </Part>
     </article>
   );

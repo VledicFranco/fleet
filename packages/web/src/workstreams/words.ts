@@ -22,6 +22,9 @@ export function gistOf(w: Pick<Workstream, 'next' | 'waits'>, now = new Date(), 
   return w.waits ? waitsText(w.waits, now, locale) : w.next ? nextText(w.next.step) : 'No next step yet';
 }
 
+/** Of a to-do (A-13): that it is one, and who does it. */
+export const todoText = (doer: NonNullable<Workstream['todo']>): string => (doer === 'owner' ? 'To-do, yours' : named("To-do, Lysica's"));
+
 /** Who wrote something, by the credential it came with. */
 export const whoText = (by: WorkstreamSource): string => (by === 'owner' ? 'You' : by === 'lysica' ? named('Lysica') : 'Fleet');
 

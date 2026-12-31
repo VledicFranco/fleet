@@ -53,7 +53,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   lines where it is alone. What it needs is said beside its name in any case («out of usage»), and whole in the tray.
 - **What it is for** (H-13). Each open objective is a card in the zone «Objectives», which is there while one is open: by age, each followed by its parts, so none moves because another was written on. From near it says its domain, who works on it and
   what it is part of on one line, then what is next and what it waits for, a line each: four lines with its name, all that a card holds. From mid-way its name and one line: what holds it up, else what is next, else «No next step yet». It turns as «working» while something tied to it works, and is
-  never amber: what asks is a session, a task or a decision card, and has a card of its own. So the status line does not count it either. The to-dos (A-13) are not on the map. A look at one, as below, ties it to the card of every session that works on
+  never amber: what asks is a session, a task or a decision card, and has a card of its own. So the status line does not count it either. The to-dos (A-13) are not on the map: who works on one is shown at work on the objective it is part of. A look at one, as below, ties it to the card of every session that works on
   it, to a task's own card where no session has it, and to the objective it is part of; a look at any of those shows the same line from its end. The zone's name brings it near, for there is no page of all of them. An objective with nobody on it stands there as the others do.
 - **Which account it spends** (H-14). At rest it is said in words, and no line is drawn: with twenty sessions a line each is a
   tangle nobody reads. A session's card names its account, from mid-way too, and so do the words under Lysica's face. An
@@ -271,7 +271,7 @@ Single letters are off as rule 7 says, and while a dialog is open. On Lysica's p
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
 - **An objective's page** (H-13) answers «how does this stand?» from the top down: what it is for and when it is finished, the next step, what it waits for, who works on it, its parts, and then all that happened, the newest
-  first: its first fifty lines, and the rest for a tap. It only reads, so it has no button that changes anything: that is said to Lysica, who may ask what a form could not. Each line says whose hand it is in; what somebody else wrote stands
+  first: its first fifty lines, and the rest for a tap. That the oldest are not shown it says only once the hub has given all it has. A to-do (A-13) opened there says first that it is one and whose («To-do, yours»), and no next step is missed of it: it is one step itself. It only reads, so it has no button that changes anything: that is said to Lysica, who may ask what a form could not. Each line says whose hand it is in; what somebody else wrote stands
   apart under «Somebody else's words», as plain text, and no address in it is a link. A day it waits for is a day where the owner is («Waits until Jan 9», «Its day is today», «Its day was yesterday»). The page calls it an objective, for the owner states
   objectives; «workstream» is Fleet's own word for the record, which her tools and the activity log use.
 

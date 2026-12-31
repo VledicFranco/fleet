@@ -39,6 +39,14 @@ test('H-13 AC-1: every open objective is a card that names its domain, tied to t
   await p.close();
 });
 
+test('H-13 AC-1: who works on a to-do of an objective works on that, for the to-do has no card: its card says who, turns, and is tied to theirs', () => {
+  const o = { work: [session('movers'), session('keys', 'idle')], tasks: [task(1, 'working', 'movers'), task(2, 'verifying', 'keys'), task(3, 'queued')] };
+  const card = (...more: Workstream[]) => { const all = { ...o, workstreams: [stream(1), ...more] }, c = objectives(all)!.cards[0]; return [c.tone, c.kind === 'objective' && c.workers, ties(all)]; };
+  assert.deepEqual(card(stream(2, { parent: 1, todo: 'lysica', tasks: [1] })), ['working', ['movers'], ['s:movers w:1']]);
+  assert.deepEqual(card(stream(2, { parent: 1, todo: 'owner', tasks: [2, 3] })), ['quiet', ['keys'], ['s:keys w:1', 't:3 w:1']]);
+  assert.deepEqual(card(stream(2, { todo: 'lysica', tasks: [1] })), ['quiet', [], []], 'one that is part of nothing is nowhere on the map');
+});
+
 test('H-13 AC-3: an objective that is part of another says so on its card and is tied to it, while both are open', async () => {
   const parts = [stream(1, { objective: 'Move house' }), stream(2, { parent: 1 }), stream(3, { parent: 2 })];
   assert.deepEqual(ties({ workstreams: parts }), ['w:2 w:1', 'w:3 w:2']);

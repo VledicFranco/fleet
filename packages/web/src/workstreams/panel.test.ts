@@ -33,7 +33,7 @@ test('H-13 AC-4: opened, it says what it is for, what is next, what it waits for
   assert.match(p.text('objective-panel')!, /HomePart of Move house/);
   assert.match(p.text('objective-next')!, /^ Next stepBook oneYou, /);
   assert.match(p.text('objective-waits')!, /Waits for the price of the millLysica is told of all that comes from webhook\.mill until then\.Lysica, /);
-  assert.match(p.text('objective-parts')!, /PackTo-do\. No next step yet$/);
+  assert.match(p.text('objective-parts')!, /PackTo-do, yours$/);
   assert.equal(p.props('objective-parent').href, '#/workstream/1');
   const all = lines(p);
   assert.deepEqual(all.map((n) => [n.attributes['data-kind'], n.attributes['data-outside'] ?? null, n.textContent.includes("Somebody else's words")]), [['plan', null, false], ['event', 'true', true], ['note', null, false]]);
@@ -81,9 +81,41 @@ test('H-13 AC-4: a long timeline shows its latest fifty lines, and all of them w
   await p.tap('objective-all');
   await wait(10);
   assert.deepEqual([lines(p).length, p.text('objective-all')], [63, null]);
+  assert.doesNotMatch(p.text('objective-timeline')!, /not shown/);
   await p.show(createElement(ObjectivePanel, { key: 9, id: 9 }));
   await wait(10);
   assert.match(p.text('objective-missing') ?? '', /There is no objective 9/);
+  await p.close();
+});
+
+test('H-13 AC-4: that the oldest lines are not shown is said once the hub gave all it has, and never while it is asked for them or does not answer: until then the button says that they are on their way', async () => {
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  const told = Array.from({ length: 1003 }, (_, i) => entry('note', `n${i}`)), w = stream(3);
+  let fails = true;
+  hub.set('/api/workstreams/3', (_, query) => { const limit = Number(query.get('limit')); if (fails && limit > 50) throw refusal('later', 503); return { workstream: w, entries: told.slice(-limit), total: told.length }; });
+  await connected();
+  const p = await draw(createElement(ObjectivePanel, { id: 3 }));
+  await wait(10);
+  await p.tap('objective-all');
+  await wait(10);
+  assert.deepEqual([lines(p).length, p.text('objective-all'), p.props('objective-all').disabled], [50, 'Loading…', true]);
+  assert.doesNotMatch(p.text('objective-timeline')!, /not shown/, 'the hub did not say so');
+  fails = false;
+  await wait(6_000);
+  assert.deepEqual([lines(p).length, p.text('objective-all')], [1000, null]);
+  assert.match(p.text('objective-timeline')!, /The oldest 3 are not shown\.$/);
+  await p.close();
+});
+
+test('H-13: a to-do, opened, says that it is one and whose, and misses no next step; who works on it is on its page, and on that of what it is part of', async () => {
+  const buy = stream(2, { objective: 'Buy stamps', todo: 'owner' }), ask = stream(3, { objective: 'Ask the mill', todo: 'lysica', parent: 1, tasks: [7], next: { step: 'Call them', ...said } }), move = stream(1);
+  hub.set('/api/tasks', () => ({ tasks: [{ id: 7, objective: 'call the mill', status: 'working', sessionId: null, updatedAt: at }] }));
+  hub.set('/api/workstreams', () => ({ workstreams: [move, buy, ask], total: 3 }));
+  for (const w of [move, buy, ask]) answers(w, []);
+  await connected();
+  const p = await draw(createElement('i'));
+  const opened = async (id: number) => { await p.show(createElement(ObjectivePanel, { key: id, id })); await wait(10); return [p.text('objective-todo'), p.text('objective-next')?.includes('step') ?? false, p.text('objective-work')?.includes('call the mill') ?? false]; };
+  assert.deepEqual([await opened(1), await opened(2), await opened(3)], [[null, true, true], ['To-do, yours', false, false], ["To-do, Lysica's", true, true]]);
   await p.close();
 });
 
