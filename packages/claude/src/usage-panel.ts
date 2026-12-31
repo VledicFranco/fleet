@@ -1,6 +1,7 @@
 // Claude Code's `/usage` page, which stands in the place of the prompt box: whether it is there, the figures on it, and what it says where it was told to ask no more. Recorded from
 // 2.1.341, and from 2.1.358 on 2026-12-31: that one is taller than a terminal of 36 rows, whose last lines, the footer among them, are then not drawn. So it is known by its head, the
-// row of tabs; by its footer only where the head is not on the screen.
+// row of tabs; by its footer only where the head is not on the screen. The words of a page that loads for the first time, whose refresh failed, or that was limited beside its figures were
+// never seen drawn: they are read out of the program (2.1.358), and looked for on any line of the page.
 
 export interface ParsedUsage { sessionPct: number | null; sessionResetsText: string | null; weekPct: number | null; weekResetsText: string | null }
 
@@ -8,26 +9,37 @@ export interface ParsedUsage { sessionPct: number | null; sessionResetsText: str
 export interface UsagePage {
   /** Null: the week's figure is not on it. */
   figures: ParsedUsage | null;
-  /** It says that it still asks for them: the figures on it are the ones it had from before (seen a point lower than those that came a moment later). */
+  /** It says that it still asks for them: the figures on it, if any, are the ones it had from before (seen a point lower than those that came a moment later). */
   loading: boolean;
-  /** It was told to ask no more for now, and shows no figures; `until`: the time it names, in its own words, if it names one. */
+  /** It says that it could not ask, or got a part alone: the figures on it, if any, can be from before, and it does not say from when. */
+  older: boolean;
+  /** It was told to ask no more for now; figures beside that are from before. `until`: the clock time it names («9:12am»), null where it names none. Never any other words of the page. */
   limited: { until: string | null } | null;
 }
 
-/** Its head: tabs set well apart, Settings first and Usage one of them. Which one is open its colours alone say; another one's page is no place for a prompt either. */
+/**
+ * Its head: tabs set well apart, Settings first and Usage one of them. Which one is open its colours alone say; another one's page is no place for a prompt either. (One with a marked
+ * row, as Config can have, is not known here: that mark is taken for a conversation's, OUTSIDE. It was not recorded.)
+ */
 const TABS = /^\s*Settings {2,}(?:[\w-]+ {2,})*Usage(?: {2,}[\w-]+)*\s*$/;
 /** What no line of the page is: one at the screen's very edge, or a marked one. Under such a row of tabs it says that a conversation, or what a dialog asks about, quotes it. */
 const OUTSIDE = /^(?:\S|[\s│]*❯)/;
 const WEEK = /Current week \(all models\)/, FOOT = /esc to close|to switch/;
-const LIMITED = /^[^\S\n]*(?:\S )?The usage page is rate limited\b(?: until ([^\n]+?))?\.?[^\S\n]*$/m;
+const LOADING = /^\s*(?:\S )?(?:Refreshing usage|Loading usage data)…/m;
+const OLDER = /last-known usage|couldn['’]t refresh|partial usage data/i;
+const LIMITED = /The usage page is rate limited\b|\brate limited until\b|requests temporarily limited|limiting requests to the usage page/i;
+/** (A cloud session's cost is asked for apart, and limited apart.) */
+const NOT_USAGE = /Remote cost/;
+/** The time, where nothing stands behind it that would make it another: a zone, a day. */
+const LIMITED_UNTIL = /\brate limited until (\d{1,2}(?::[0-5]\d)?\s?[ap]m)\s*(?:[.)·]|$)/i;
 
 /** The page, if it stands in these lines, those in the place of the prompt box; null: it does not. */
 export function usagePage(text: string): UsagePage | null {
   const lines = text.split('\n'), head = lines.findLastIndex((l) => TABS.test(l)), under = lines.slice(head + 1);
   const headed = head >= 0 && under.some((l) => l.trim()) && !under.some((l) => OUTSIDE.test(l));
   if (!headed && !(WEEK.test(text) && FOOT.test(text))) return null;
-  const page = headed ? under.join('\n') : text, limited = LIMITED.exec(page);
-  return { figures: parseUsagePanel(page), loading: /^\s*Refreshing usage…/m.test(page), limited: limited && { until: limited[1] ?? null } };
+  const own = headed ? under : lines, page = own.join('\n'), limited = own.find((l) => LIMITED.test(l) && !NOT_USAGE.test(l));
+  return { figures: parseUsagePanel(page), loading: LOADING.test(page), older: OLDER.test(page), limited: limited === undefined ? null : { until: LIMITED_UNTIL.exec(limited)?.[1] ?? null } };
 }
 
 /** The figures on the page (RFC S-11). Null: the week's is not there. */

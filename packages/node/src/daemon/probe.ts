@@ -1,5 +1,5 @@
 // The /usage reading (RFC §4.6, S-11), in a hidden session on the account: wait for the prompt, type /usage, take the figures as soon as its page shows them (@fleet/claude, usage-panel.ts:
-// the same on two looks in a row, and no newer ones asked for), then leave it with Esc, as it does where it gives up. Reads the screen only; no tokens are spent. It waits by the clock and
+// the same on two looks in a row, no newer ones asked for, and no word that they are older ones), then leave it with Esc, as it does where it gives up. Reads the screen only; no tokens are spent. It waits by the clock and
 // not by its looks, each of which takes longer on a busy computer, and says which of the things that can go wrong it was: ToldToWait is one of its own, the rest are failures.
 import { classifyScreen, nextTime, usagePage, type ParsedUsage, type ScreenClass, type UsagePage } from '@fleet/claude';
 import { KEYS } from '@fleet/protocol';
@@ -16,10 +16,16 @@ const PAGE_MS = 60_000;
 const NOTHING_MS = 15_000;
 const LOOK_MS = 250;
 
-/** Claude Code says that the usage page may not be asked again before `until`, in ms since 1970; null: it named no time that Fleet can read. */
+/**
+ * Claude Code says that the usage page may not be asked again before `until`, in ms since 1970; null: it named no time that Fleet can read. Its words are Fleet's own, for Lysica hears them
+ * through a tool that gives her no line of a screen: `said` stands in them only as the clock time it was read as.
+ */
 export class ToldToWait extends Error {
-  constructor(said: string | null, readonly until: number | null) {
-    super(`It is told to wait: Claude Code says that the usage page is rate limited${said ? ` until ${said}` : ''}${until === null ? '. Fleet asks again an hour after that' : ", by its computer's clock. Fleet asks again once that is over"}`);
+  readonly until: number | null;
+  constructor(said: string | null, now: number) {
+    const until = nextTime(said ?? '', now);
+    super(`It is told to wait: Claude Code says that the usage page is rate limited${until === null ? ', with no time that Fleet can read. Fleet asks again an hour after it said so' : ` until ${said!.trim()}, by its computer's clock. Fleet asks again once that is over`}`);
+    this.until = until;
   }
 }
 
@@ -27,7 +33,9 @@ export class ToldToWait extends Error {
 function reason(page: UsagePage | null, busy: boolean, ms: number, refused: boolean): string {
   if (refused && !page?.figures) return 'Claude Code shows no usage for this account, whose plan it refused. A payment can take a few minutes to count: check again then';
   const after = `after ${Math.round(ms / 1000)} s`;
-  if (page) return page.loading ? `the usage page was still asking for its figures ${after}` : `the usage page showed no figures ${after}`;
+  if (page?.loading) return `the usage page was still asking for its figures ${after}`;
+  if (page?.older) return `the usage page could not refresh its figures: ${after} it had none, or older ones`;
+  if (page) return `the usage page showed no figures ${after}`;
   return busy ? `the command /usage was still at work ${after}` : `the usage page did not come: ${after} it was not on the screen, nor was the command at work`;
 }
 
@@ -54,7 +62,8 @@ export async function readUsagePanel(s: ManagedSession, { refused = false, clock
     const text = await s.screen(), now = clock.now();
     page = usagePage(text);
     c = classifyScreen(text);
-    const says = page && (page.limited || (page.figures && !page.loading)) ? JSON.stringify(page) : '';
+    // (An older figure is waited over, as one that is still asked for is: it would be taken for how the account stands now.)
+    const says = page && (page.limited || (page.figures && !page.loading && !page.older)) ? JSON.stringify(page) : '';
     if (says && says === prev) break;
     prev = says;
     if (c.busy || page?.loading) seen = now;
@@ -63,6 +72,6 @@ export async function readUsagePanel(s: ManagedSession, { refused = false, clock
   // (Not at a question that came to stand there meanwhile: an Esc would answer it.)
   if (!(c.over || c.menu || c.offer || c.gate || c.permission)) s.write(KEYS.esc);
   if (!prev) throw new Error(reason(page, c.busy, clock.now() - began, refused));
-  if (page!.limited) throw new ToldToWait(page!.limited.until, nextTime(page!.limited.until ?? '', clock.now()));
+  if (page!.limited) throw new ToldToWait(page!.limited.until, clock.now());
   return page!.figures!;
 }

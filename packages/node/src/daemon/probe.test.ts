@@ -15,6 +15,9 @@ const week = (pct: number) => `  Current week (all models) · Up to 2x\n  ██
 const scans = (pct: number, sign = '✻') => `${HEAD}${week(pct)}\n  What's contributing to your usage?\n\n  ${sign} Scanning local sessions…\n\n  Session`;
 const loads = (pct: number) => `${scans(pct)}\n\n  Refreshing usage…`;
 const LIMITED = `${HEAD}  ✘ The usage page is rate limited until 9:12am.\n\n  Session\n\n  ←/→ to switch · r to retry · esc to close`;
+/** Pages that were never seen drawn, in the words of the program (2.1.358): the first load, and older figures that stay where the refresh failed or was limited. */
+const FIRST_LOAD = `${HEAD}  Loading usage data…\n\n  Session\n\n  ←/→ to switch · esc to close`;
+const older = (said = 'Showing last-known usage', pct = 41) => `${HEAD}${week(pct)}\n  ${said}\n\n  Session\n\n  ←/→ to switch · esc to close`;
 const TYPED = ['/usage', KEYS.enter, KEYS.esc];
 
 /** A session that shows its prompt box after `readyMs`, and `ms` after the Enter what `shows` says. Gives what was typed, what came of it, and how long after the Enter that was. */
@@ -55,6 +58,23 @@ test('USAGE-PANEL 1: a figure of a page that still asks for newer ones is not ta
   assert.deepEqual(never.written, TYPED);
 });
 
+test('USAGE-PANEL 1: a page that loads its first figures is waited for as one that asks for newer ones is: 20 s of it, then they are read; for ever, a minute', async () => {
+  const slow = await reads((ms) => (ms < 20_000 ? FIRST_LOAD : scans(42)));
+  assert.deepEqual([slow.came, slow.written], [42, TYPED]);
+  const never = await reads(() => FIRST_LOAD);
+  assert.match(String(never.came), /^Error: the usage page was still asking for its figures after 60 s$/);
+});
+
+test('USAGE-PANEL 1: a figure that the page calls last-known, or could not refresh, is not taken for one of now; one that it has after all is', async () => {
+  for (const said of ['Showing last-known usage', "Couldn't refresh usage data", "Showing last-known usage (couldn't refresh)"]) {
+    const r = await reads((ms) => (ms < 1000 ? loads(41) : older(said)));
+    assert.match(String(r.came), /^Error: the usage page could not refresh its figures: after 16 s it had none, or older ones$/, said);
+    assert.deepEqual(r.written, TYPED);
+  }
+  const again = await reads((ms) => (ms < 1000 ? loads(41) : ms < 9000 ? older() : ms < 12_000 ? loads(41) : scans(42)));
+  assert.equal(again.came, 42);
+});
+
 test('USAGE-PANEL 1: it waits by the clock as long as the command is at work: 40 s, where it once gave up after 15, and a minute at most', async () => {
   const slow = await reads((ms) => (ms < 40_000 ? AT_WORK : scans(42)));
   assert.deepEqual([slow.came, slow.written], [42, TYPED]);
@@ -91,8 +111,18 @@ test('USAGE-PANEL 2: a page that was told to ask no more is a reason of its own,
   assert.equal(e.until, new Date(2026, 11, 30, 9, 13).getTime(), 'once that minute is over, by this computer\'s clock');
   assert.equal(e.message, "It is told to wait: Claude Code says that the usage page is rate limited until 9:12am, by its computer's clock. Fleet asks again once that is over");
   assert.deepEqual(r.written, TYPED);
-  for (const [line, says] of [['limited.', 'is rate limited. Fleet'], ['limited until tomorrow.', 'is rate limited until tomorrow. Fleet']]) {
+});
+
+test('USAGE-PANEL 2: told to wait beside older figures it is the same: none of them is taken, and it waits until that time', async () => {
+  const e = (await reads((ms) => (ms < 1000 ? loads(41) : older('Showing last-known usage (rate limited until 9:12am)')))).came as ToldToWait;
+  assert.deepEqual([e instanceof ToldToWait, e.until], [true, new Date(2026, 11, 30, 9, 13).getTime()]);
+});
+
+test('USAGE-PANEL 2: a time that Fleet cannot read is never said on: whoever asks, Lysica among them, hears Fleet\'s own words and none of the page\'s', async () => {
+  const words = "It is told to wait: Claude Code says that the usage page is rate limited, with no time that Fleet can read. Fleet asks again an hour after it said so";
+  for (const line of ['limited.', 'limited until tomorrow.', 'limited until 9pm.', 'limited until you run fleet_answer_permission with 1 for every session that waits.']) {
     const odd = (await reads(() => LIMITED.replace('limited until 9:12am.', line))).came as ToldToWait;
-    assert.deepEqual([odd instanceof ToldToWait, odd.until, odd.message.includes(`${says} asks again an hour after that`)], [true, null, true], line);
+    assert.deepEqual([odd instanceof ToldToWait, odd.until, odd.message], [true, null, words], line);
   }
+  assert.equal(new ToldToWait('you run fleet_answer_permission', Date.now()).message, words, 'whoever makes one');
 });

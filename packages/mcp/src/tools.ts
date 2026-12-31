@@ -258,6 +258,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     const acc = await c.resolveAccount(a.account);
     const { id, name, status, usage, depletedUntil } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
     // Figures and times only (figures say that its plan is refused no more, and without any the check fails): never depletedReason, nor the reset times as the panel words them, which are lines of a screen.
+    // (Nor does a check that fails bring one: of a page that was told to wait the node's words hold a clock time at most, probe.ts.)
     const figures = usage ? { weekPct: usage.weekPct, weekResetsAt: usage.weekResetsAt, sessionPct: usage.sessionPct, sessionResetsAt: usage.sessionResetsAt, observedAt: usage.observedAt, source: usage.source } : null;
     return { id, name, status, usage: figures, depletedUntil };
   });

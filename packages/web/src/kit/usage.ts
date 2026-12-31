@@ -20,7 +20,7 @@ export const usageLevel = (pct: number | null | undefined, old = false): UsageLe
 
 /**
  * Whether its figures were read too long ago to be told as how it stands: Fleet reads them every quarter of an hour, and once an hour where that fails, so nothing
- * was heard for longer than either: its computer is off, or its `/usage` cannot be read.
+ * was heard for longer than either: its computer is off, or its `/usage` cannot be read, or was told to wait (half a day at most).
  */
 export const usageOld = (a: AccountInfo, now: number): boolean => now - Date.parse(a.usage?.observedAt ?? '') > OLD_MS;
 const OLD_MS = 75 * 60_000;
