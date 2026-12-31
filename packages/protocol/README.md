@@ -56,8 +56,8 @@ when the two disagree, this package wins.
   - what a computer is used for (`src/presence.ts`, E-11): the owner's file on it (`PresenceFile`), the message `PresenceMessage` with names from that file alone, and `programKey`, by which both sides say that two names are one program.
   - the owner's week (`src/measure.ts`, H-12): `Looked` and `LookReport` as a page sends them, `MeasuredWeek` and `Measured` as the hub answers;
   - what fails, in numbers (`src/observe.ts`, O-4): `Counted` and its `CountedDay` as the hub keeps and answers them, and what counts as a name (`countedName`: its form, and of a computer's failures the ones Fleet has); how the computers hold up (O-19): `FleetHealth` and its `HealthDay`, `KEY_SLOW_MS` and `KEYS_FEW`;
-  - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
-    `ADDED_KINDS`, the kinds a request may add; its `domain` groups and shows, and decides nothing (H-13);
+  - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS`,
+    `ADDED_KINDS`, the kinds a request may add, and `TODO_DOERS`, who does one that is a to-do (`todo`, A-13); its `domain` groups and shows, and decides nothing (H-13);
   - the commander's persona (`src/persona.ts`, V-10, ADR-023): `Persona` (what the owner may set), `SavedPersona` (one of
     the owner's, over a built-in one), `PersonaChoice` and `PersonasInfo` (the personas to choose from, and which commands)
     and `PersonaInfo` (the one in force);

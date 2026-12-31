@@ -1,7 +1,7 @@
 // A workstream (A-21): an objective the owner states once and Fleet holds until it ends: what it is for, when it is
 // finished, a timeline that only grows, the next step, what it waits for, and what was learned. It may be part of another
-// one, and it groups tasks (model.ts, TaskInfo) without replacing them. The hub keeps these as they are here, and two
-// releases of it read them (ADR-016): they grow by optional fields only.
+// one, and it groups tasks (model.ts, TaskInfo) without replacing them. A to-do (A-13) is one of these with a mark that says
+// who does it. The hub keeps these as they are here, and two releases of it read them (ADR-016): they grow by optional fields only.
 import { z } from 'zod';
 import { WrittenWith } from './model.ts';
 
@@ -13,6 +13,10 @@ export const WAIT_KINDS = ['person', 'date', 'document'] as const;
 /** What a workstream waits for; for a date, `what` is the day itself (YYYY-MM-DD). */
 export const WaitsFor = z.object({ kind: z.enum(WAIT_KINDS), what: z.string() });
 export type WaitsFor = z.infer<typeof WaitsFor>;
+
+/** Who does a to-do (A-13): the owner, or Lysica. */
+export const TODO_DOERS = ['owner', 'lysica'] as const;
+export type TodoDoer = (typeof TODO_DOERS)[number];
 
 /** What the owner or Lysica adds. `task_started` links a task to the workstream. */
 export const ADDED_KINDS = ['note', 'event', 'decision', 'task_started'] as const;
@@ -51,6 +55,8 @@ export const Workstream = z.object({
    * ever be decided by it.
    */
   domain: z.string().optional(),
+  /** It is a to-do, one thing to be done once, and who does it. Absent: a workstream. It gives nobody leave for anything. */
+  todo: z.enum(TODO_DOERS).optional(),
   /** The workstream it is part of. */
   parent: z.number().optional(),
   by: WorkstreamSource,

@@ -281,6 +281,7 @@ export function eventText(e: FleetEvent): string {
     const outcome = String(e.data.outcome);
     return `${scheduleOf(e) ? 'Decided about a schedule of yours' : cameBack(e) ? 'Decided about a matter of yours that came back' : EVENT_TEXT[e.kind]}${Object.hasOwn(DECIDED, outcome) ? `: ${DECIDED[outcome]}` : ''}`;
   }
+  if (e.kind === 'audit.workstream.open' && e.data.todo) return 'Kept a to-do';
   if (e.kind === 'session.resumed') return cutText(e) ?? EVENT_TEXT[e.kind];
   if (e.kind === 'rotation.complete' && e.data.resumed === false) return 'Switched accounts'; // and waits there: for the owner, say, after a restart cut its work twice
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;

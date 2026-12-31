@@ -38,7 +38,7 @@ function bench(start: string, zone = 'Etc/UTC') {
     to(iso: string) { clock.now = at(iso); up!.source.tick(); return b.keys(); },
     /** The source and the key of every event that waits, sorted. */
     keys: () => up!.desk.list().events.map((e) => `${e.source} ${up!.desk.get(e.id).key}`).sort(),
-    open: (words: Partial<Record<'objective' | 'done' | 'domain', string>> = {}) => up!.workstreams.open({ objective: 'The passports', done: 'both are in the drawer', ...words }, 'supervisor').id,
+    open: (words: Record<string, unknown> = {}) => up!.workstreams.open({ objective: 'The passports', done: 'both are in the drawer', ...words }, 'supervisor').id,
     waits: (id: number, day: string) => up!.workstreams.update(id, { waits: { kind: 'date', what: day } }, 'supervisor'),
     done() { b.down(); fs.rmSync(dir, { recursive: true, force: true }); },
   };
@@ -241,6 +241,29 @@ test('one nobody touches comes back for its silence alone each time the door has
     b.waits(b.open(), '2030-01-12');
     const quiet = 'workstream.quiet 1:2030-01-10T00:00:00.000Z';
     assert.deepEqual(daily(b, 300), ['2030-01-12 workstream.due 1:2030-01-12', `2030-01-16 ${quiet}`, `2030-04-17 ${quiet}`, `2030-07-17 ${quiet}`, `2030-10-16 ${quiet}`]);
+  } finally { b.done(); }
+});
+
+/** A to-do as one call keeps it, with its day if it has one. */
+const todo = (who: 'owner' | 'lysica', day?: string) => ({ objective: 'Buy a lamp', done: 'it stands on the desk', todo: who, ...(day ? { waits: { kind: 'date', what: day } } : {}) });
+
+test('A-13 AC-3: the day of a to-do of the owner\'s is brought once and nothing after it, in 300 days with a hub that starts anew on each, also when its next step changed meanwhile; of one closed before its day nothing is', () => {
+  const b = bench('2030-01-10T00:00Z');
+  try {
+    const [plain, stepped, closed] = [1, 2, 3].map(() => b.open(todo('owner', '2030-01-12')));
+    b.hub.workstreams.update(stepped, { next: 'Ask the shop' }, 'supervisor');
+    const came = daily(b, 300, (day) => { if (day === 1) b.hub.workstreams.close(closed, { lesson: 'It was bought a day early.' }, 'supervisor'); });
+    assert.deepEqual(came.sort(), [`2030-01-12 workstream.due ${plain}:2030-01-12`, `2030-01-12 workstream.due ${stepped}:2030-01-12`]);
+  } finally { b.done(); }
+});
+
+test('A-13: while a to-do is the owner\'s and no day of it has come, nothing of it comes back; one of hers just as old does after three whole days, and so does the owner\'s once it is handed to her', () => {
+  const b = bench('2030-01-10T00:00Z');
+  try {
+    const [theirs, hers, handed] = [b.open(todo('owner')), b.open(todo('lysica')), b.open(todo('owner'))];
+    const came = daily(b, 90, (day) => { if (day === 50) b.hub.workstreams.update(handed, { todo: 'lysica' }, 'supervisor'); });
+    assert.deepEqual(came, [`2030-01-14 workstream.quiet ${hers}:2030-01-10T00:00:00.000Z`, `2030-03-05 workstream.quiet ${handed}:2030-03-01T00:00:00.000Z`]);
+    assert.equal(b.hub.workstreams.get(theirs).closed, undefined, 'it is open, and in the list');
   } finally { b.done(); }
 });
 

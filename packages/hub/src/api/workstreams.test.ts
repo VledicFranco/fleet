@@ -248,6 +248,32 @@ test('H-13: without a domains file a workstream is opened with a label, and no o
   } finally { await r.done(); }
 });
 
+test('A-13 AC-1: Lysica keeps a to-do with one request, the same after a redeploy; the log says whose it is from then on and that it changed hands, never a word of it, and one that is refused is nowhere', async () => {
+  const w = await world(undefined, null, undefined, { domains: lives });
+  let before!: Workstream;
+  try {
+    const lamp = { objective: 'PLANTED lamp', done: 'PLANTED, on the desk', domain: 'home', waits: { kind: 'date', what: '2999-01-15' } };
+    for (const wrong of [{ todo: 'worker' }, { todo: 'owner', waits: { kind: 'date', what: '2026-01-07' } }]) assert.equal((await call(w, 'lysica', '', { ...lamp, ...wrong })).status, 400);
+    const kept = (await call(w, 'lysica', '', { ...lamp, todo: 'owner' })).body;
+    assert.deepEqual([kept.id, kept.todo, kept.domain, kept.waits?.what, kept.waits?.by], [1, 'owner', 'home', '2999-01-15', 'lysica']);
+    assert.equal((await call(w, 'lysica', '/1', { todo: 'lysica' })).body.todo, 'lysica');
+    assert.equal((await call(w, 'owner', '/1', { todo: null, next: 'Measure the desk' })).body.todo, undefined);
+    assert.equal((await call(w, 'owner', '/1', { todo: 'owner', waits: lamp.waits })).status, 200);
+    const at = { workstream: 1, parent: null, domain: 'home' }, update = 'audit.workstream.update';
+    assert.deepEqual(audits(w).map((e) => [e.kind, e.actor, e.data]), [
+      ['audit.workstream.open', 'supervisor', { ...at, todo: 'owner' }],
+      [update, 'supervisor', { ...at, todo: 'lysica', changed: ['todo'] }],
+      [update, 'human', { ...at, changed: ['next', 'todo'] }],
+      [update, 'human', { ...at, todo: 'owner', changed: ['waits', 'todo'] }],
+    ]);
+    before = (await call(w, 'owner', '/1')).body.workstream;
+  } finally { await w.done(true); }
+  const r = await world(w.dir, null, undefined, { domains: lives });
+  try {
+    assert.deepEqual((await call(r, 'lysica', '')).body, { workstreams: [before], total: 1 });
+  } finally { await r.done(); }
+});
+
 test('a ?limit= holds both lists, and what does not exist or is no id says so', async () => {
   const w = await world();
   try {

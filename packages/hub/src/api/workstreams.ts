@@ -1,5 +1,5 @@
 // The workstream routes (A-21): list the owner's objectives, read one with its timeline, open one, add to its timeline,
-// change its next step, what it waits for, its parent or its domain, close it and take it up again. The owner and Lysica both
+// change its next step, what it waits for, its parent, its domain or who does it (a to-do, A-13), close it and take it up again. The owner and Lysica both
 // call them; whose words an entry holds is decided by the credential. A domain is held to the owner's file here, by the rule
 // of their accounts (connections/): it groups and shows, and nothing is ever decided by it. Every write is audited by ids,
 // never with its words, and Lysica's pass the provenance gate.
@@ -22,8 +22,8 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
   const asked = (c: Ctx, was?: string): Ctx['body'] => ({ ...c.body, ...placeAsked({ domain: c.body.domain }, hub.domains.brief(), was) });
   /** Without a file there is no id to give: a workstream is opened with the label it is given, and no other is written over it later. */
   const label = ({ body: { domain } }: Ctx): string | undefined => (typeof domain === 'string' && !hub.domains.brief().length ? domain : undefined);
-  /** What the log says of one. A domain that is no id of the file is a label, so words: null, and its timeline names it once another takes its place. */
-  const ids = (w: Workstream) => ({ workstream: w.id, parent: w.parent ?? null, domain: hub.domains.brief().find((d) => d.id === w.domain)?.id ?? null });
+  /** What the log says of one: who does it, for a to-do. A domain that is no id of the file is a label, so words: null, and its timeline names it once another takes its place. */
+  const ids = (w: Workstream) => ({ workstream: w.id, parent: w.parent ?? null, domain: hub.domains.brief().find((d) => d.id === w.domain)?.id ?? null, ...(w.todo ? { todo: w.todo } : {}) });
   /** A write, then its record. One that is refused leaves none. */
   const write = <T>(c: Ctx, action: string, act: () => T, data: (out: T) => Record<string, unknown>): T => {
     // The hub that has the port writes; this one was replaced by it and shares its database (ADR-006).
@@ -41,7 +41,7 @@ export function workstreamRoutes(r: Router, hub: Hub): void {
   r.route('POST', '/api/workstreams', (c) => write(c, 'open', () => store().open(asked(c, label(c)), c.actor, supervisorsWords(hub, c)), ids));
 
   r.route('POST', '/api/workstreams/:id', (c) => write(c, 'update', () => store().update(id(c), asked(c, store().get(id(c)).domain), c.actor, supervisorsWords(hub, c)),
-    (w) => ({ ...ids(w), changed: ['next', 'waits', 'parent', 'domain'].filter((k) => c.body[k] !== undefined) })));
+    (w) => ({ ...ids(w), changed: ['next', 'waits', 'parent', 'domain', 'todo'].filter((k) => c.body[k] !== undefined) })));
 
   r.route('POST', '/api/workstreams/:id/entries', (c) => write(c, 'entry', () => ({ entry: store().add(id(c), c.body, c.actor, supervisorsWords(hub, c)) }),
     ({ entry }) => ({ workstream: id(c), kind: entry.kind, outside: entry.outside ?? false, task: entry.task ?? null })));

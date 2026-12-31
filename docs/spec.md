@@ -291,9 +291,9 @@ POST   /api/idle/offers/:id {count: boolean, text, instead?} (human only) -> Wor
 GET    /api/rules                       -> Rules {rules: StandingRule[], offers: RuleOffer[]}  (Lysica's `fleet_rules`, without the words)
 POST   /api/rules/:id/take-back {mark?} -> {rule, takenBack: true, underWay}  (mark, the owner's alone: «An answer sent twice»; owner or supervisor; again it changes nothing; 404 no such rule; audited `rule.take-back`)
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
-POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (domain: the id of one of the owner's; null, an empty one or `default` for none; 400 for another; without a domains file any label; 404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
+POST   /api/workstreams {objective, done, domain?, parent?, waits?, todo?} -> Workstream  (todo: `owner` or `lysica`, it is a to-do and who does it; 400 for one with a day that is over; domain: the id of one of the owner's; null, an empty one or `default` for none; 400 for another; without a domains file any label; 404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
-POST   /api/workstreams/:id {next?, waits?, parent?, domain?} -> Workstream  (null clears; a new next replaces waits too; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next, waits and another domain, 1,000 entries already)
+POST   /api/workstreams/:id {next?, waits?, parent?, domain?, todo?} -> Workstream  (null clears; a new next replaces waits too, but of a to-do; todo: as above, null makes it a workstream; 400 for a to-do given, or handed over with, a day that is over; domain: as above, or the one it has, and without a domains file that one alone; 409 closed, the parent would form a loop, or, for next, waits and another domain, 1,000 entries already)
 POST   /api/workstreams/:id/entries {kind, text, task?, outside?} -> {entry}  (409 closed, or 1,000 entries already)
 POST   /api/workstreams/:id/close {lesson} -> Workstream  (400 without what was learned; 409 closed, or naming the open ones under it)
 POST   /api/workstreams/:id/reopen      -> Workstream  (409 open, its parent is closed, 100 are open already, or 1,000 entries already)
@@ -804,7 +804,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   her first prompt. Code: `packages/hub/src/digest/`. No other session gets one.
   - **What is in it,** in this order, each with a limit of its own: what waits for the owner, what the owner last said to her, the
     outside events that wait for her (by id, source and when each arrived, the oldest first: never their kind or summary, which the
-    sender wrote), the open workstreams, the tasks running
+    sender wrote), the open workstreams, the open to-dos (hers first, then the owner's), the tasks running
     or ended in the last day, the last decisions (kept facts, and `decision` entries of open workstreams but never one marked `outside`), how the owner wants things. Never her replies, a worker's words or
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from
@@ -1097,7 +1097,7 @@ Fleet tells Lysica which workers wait for a decision, so that none waits in vain
 A workstream is an objective the owner states once and Fleet holds until it ends. Code: `packages/hub/src/workstreams/`,
 routes in `api/workstreams.ts`, shapes in `packages/protocol/src/workstreams.ts`. It groups tasks and other workstreams and
 replaces neither: a linked task keeps its done-check, its lease and its one writer per folder.
-- **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `next`
+- **What it holds:** `objective` and `done`, when it is finished (≤ 300 characters each), `domain` (≤ 40), `parent`, `todo` (below), `next`
   `{step, by, at, integrity?}` (≤ 300), `waits` `{kind: person|date|document, what, by, at, integrity?}` (≤ 200; a date is a day, `YYYY-MM-DD`),
   `integrity` (how far Lysica could be trusted when she wrote the objective, and the step or the wait; absent for the owner's),
   `tasks` (ids), `last` (the latest thing that happened) and, while closed, `closed {lesson, by, at, integrity?}`. Characters that print as
@@ -1107,9 +1107,21 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   Without a file it is a label in the words of whoever opened it, and no other is written over it later. A label from then, or an id the file has dropped, stays
   until an id or null takes its place, and is not taken again after that. Whichever is replaced stands on the timeline, so an id can be put back. It groups and shows, and **opens and closes nothing:** no permission, secret or folder is ever decided by it, for Lysica
   may change it also after she has read outside text.
+- **A to-do (A-13) is a workstream with one mark, `todo`: who does it.** It is one thing to be done once («remind me», «do this»): `owner` when it takes their hands, voice or
+  presence, `lysica` when she does it. One request keeps it, with its domain and, in `waits`, its day. It has no store, timeline, list, bound or tool of its own: all that holds for a
+  workstream holds for it, the 100 open and the 60 a day are shared, and so a day's hundred can still all come back on one morning («Outside events» keeps as many of one source).
+  The mark gives nobody leave for anything: neither arbitration, the gate nor a standing rule reads it. What it changes:
+  - **Its day is said once, and one of the owner's is never asked after:** `workstream.due` as for any, and no `workstream.quiet` for one of the owner's (below). One of hers comes back for its silence as a workstream does.
+  - **Its day is kept** when only its next step changes, for nothing else would bring it back; `waits: null` clears it.
+  - **A day that is over is refused** (400, which says what day it is), wherever the owner may be: before today on the clock twelve hours behind UTC. So is handing it over (`todo` in an
+    update) with such a day, until it has another or none. A workstream still takes one (V-13).
+  - `todo` in an update hands it over, makes a workstream one, or with null makes it a workstream again. Like a new parent it is in the log and not on the timeline.
+  - One for today comes back within a minute of being kept: a day has no hour, and the owner's page is where it stands. No push reaches a closed page, so Fleet promises a day and never an hour.
+  - **Known limit:** of one Lysica kept in a conversation that held outside text by then, the digest says whose it is and its day and holds back its words, as for any record of hers;
+    `fleet_workstream` shows them. That is most of what she keeps late in a conversation: one that read an outside event, a worker or a workstream counts as holding some until the next `/clear`.
 - **The timeline only grows.** An entry is `{at, kind, source, text, outside?, integrity?, task?}` (text ≤ 1,000; `integrity` on Lysica's, as above), and no route changes or
   deletes one. The owner and Lysica add `note`, `event`, `decision` and `task_started` (which links the task it names); every change
-  of the plan or the domain adds a `plan` (`Next: …`, `Domain: bakery (before: home)`, or both in one), so a step or a domain that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
+  of the plan or the domain adds a `plan` (`Next: …`, `Domain: bakery (before: home)`, or both in one), and so does what it waits for as it is opened, so a step or a domain that was replaced is not lost; a close adds a `closed` with its lesson, and a return a
   `reopened`; `task_finished` is the hub's alone, written when a linked task ends (or at once, if it had ended already), once, from the task's record: its
   status and closed reason. One that ended on a hub already replaced (ADR-006), while its workstream was closed, or while the
   database did not answer is written after the next pass of the task runner (every 5 s).
@@ -1127,7 +1139,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **It comes back to Lysica by itself** (V-13; `packages/hub/src/reminders/`), as an outside event («Outside events») whose words are Fleet's own: the
   workstream's number and a day, in the summary and in the payload `{workstream, day}`, never anything written on it. Nothing is written on the workstream for it.
   - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too, one that is 80 days ago or more does not.
-  - `workstream.quiet`: nothing was written on an open one in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
+  - `workstream.quiet`: nothing was written on an open one, a to-do of the owner's excepted, in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
     3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan, parent or domain and the end of a linked task all count as written.
   - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
     their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said with what it was looked at (`POST /api/measure`; a hub without plugins has it too), else UTC.
@@ -1137,13 +1149,14 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
     again bring nothing twice; an entry or a new plan begins another silence. The door forgets a key with its event, 90 days after it was decided or once 5,000 newer ones were
     («Outside events»). So a day is brought only until it is 80 days ago, and never again after that, whatever is written or set meanwhile; within those days only 5,000 newer decisions
     could bring it twice. A silence nobody ends is brought again each time its key is forgotten, about every 90 days.
-  - **If no hub runs from such a day until 80 days after it,** the day is not brought: the first look of the next hub brings the silence in its place.
+  - **If no hub runs from such a day until 80 days after it,** the day is not brought: the first look of the next hub brings the silence in its place. A to-do of the owner's has none: it is said no more, and stays in the list and the digest.
 - **Audited** by ids, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate. `.open` and `.update` have the
-  `parent` and the `domain` it is in from then on: null for none, and for one that is no id of the file, which is a label and so words. `changed` names what the request gave.
+  `parent` and the `domain` it is in from then on: null for none, and for one that is no id of the file, which is a label and so words. A to-do's have `todo`, who does it from then on. `changed` names what the request gave.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
   `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_open` and `fleet_workstream_next` take the domain by its id, which `fleet_status` lists. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
-  with one that came back. The last five answer with ids and states (whether it is in a domain, never which; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
+  with one that came back. Her charter sends every to-do to `fleet_workstream_open` (`todo`, `waits`), and how she handles one stands in the tools' own words, for the charter has no room: only the owner makes one; she confirms it in one sentence with the
+  day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)

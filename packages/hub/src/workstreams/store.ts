@@ -7,7 +7,7 @@ import { HttpError } from '../errors.ts';
 import { idOf, textOf } from '../given.ts';
 import { FINAL, trustOfWords } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
-import { checkClose, checkParent, domainText, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
+import { checkClose, checkDay, checkParent, doerOf, domainText, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
 /** What a request gave, unchecked. */
 export type Input = Record<string, unknown>;
@@ -79,12 +79,15 @@ export class Workstreams {
       by: sourceOf(actor), ...(integrity ? { integrity } : {}), createdAt: at, updatedAt: at,
     };
     if (given(input.domain)) w.domain = textOf(input.domain, 'domain', MAX.domain);
+    if (given(input.todo)) w.todo = doerOf(input.todo);
+    if (given(input.waits)) w.waits = { ...waitsOf(input.waits), by: w.by, at, ...(integrity ? { integrity } : {}) };
+    if (w.todo && w.waits) checkDay(w.waits, this.now());
     if (given(input.parent)) { w.parent = idOf(input.parent, 'parent'); checkParent(all, null, w.parent); }
     checkRoom(all);
     const dayAgo = new Date(Date.parse(at) - DAY_MS).toISOString();
     if ([...all.values()].filter((x) => x.createdAt > dayAgo).length >= MAX.perDay) throw new HttpError(429, `at most ${MAX.perDay} workstreams a day`);
-    this.save(w);
-    return w;
+    this.save(w); // first: a timeline is only ever one of a workstream there is
+    return w.waits ? this.append(w, this.entry(actor, 'plan', planText(w), integrity)) : w;
   }
 
   add(id: number, input: Input, actor: Actor, integrity?: WrittenWith): WorkstreamEntry {
@@ -104,19 +107,22 @@ export class Workstreams {
   }
 
   /**
-   * Changes the plan, the parent or the domain. A new next step replaces what it waited for too (nothing, unless given with
-   * it); `null` clears. The timeline keeps every plan and every domain. Whether a domain is one of the owner's is the route's to say.
+   * Changes the plan, the parent, the domain or who does a to-do. A new next step replaces what it waited for too (nothing, unless
+   * given with it), but of a to-do, whose day nothing else would bring back; `null` clears, and makes a to-do a workstream. The
+   * timeline keeps every plan and every domain. Whether a domain is one of the owner's is the route's to say.
    */
   update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
     ownWords(input.outside);
     const w = { ...this.mustOpen(id) };
     const was = w.domain;
-    const { next, waits, parent, domain } = input;
-    if ([next, waits, parent, domain].every((v) => v === undefined)) throw new HttpError(400, 'give next, waits, parent or domain');
+    const { next, waits, parent, domain, todo } = input;
+    if ([next, waits, parent, domain, todo].every((v) => v === undefined)) throw new HttpError(400, 'give next, waits, parent, domain or todo');
     const said = { by: sourceOf(actor), at: this.iso(), ...(integrity ? { integrity } : {}) };
     if (domain !== undefined) w.domain = domain === null ? undefined : textOf(domain, 'domain', MAX.domain);
+    if (todo !== undefined) w.todo = todo === null ? undefined : doerOf(todo);
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
-    if (next !== undefined || waits !== undefined) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
+    if (waits !== undefined || (next !== undefined && !w.todo)) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
+    if (w.todo && w.waits && (todo !== undefined || waits !== undefined)) checkDay(w.waits, this.now());
     if (parent !== undefined) {
       w.parent = parent === null ? undefined : idOf(parent, 'parent');
       if (w.parent !== undefined) checkParent(this.all(), id, w.parent);

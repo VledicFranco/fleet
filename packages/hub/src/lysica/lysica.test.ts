@@ -79,3 +79,7 @@ test('MediaStore keeps pictures by id, refuses other types, and never reads a pa
     db.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('A-13: her charter has her keep a to-do at once, by the tool that says how', () => {
+  assert.match(lysicaCharter(), /^- Workstreams: what the owner wants seen through to its end [^\n]*, and to-dos \(«remind me», «do this»\)\. Keep each at once with fleet_workstream_open, which says how; /m);
+});

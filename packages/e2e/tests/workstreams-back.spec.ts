@@ -1,5 +1,6 @@
 // A workstream comes back to Lysica by itself (V-13): she sets one to wait for a day that has come, and within two minutes Fleet's
-// note is in her terminal, once, also over a restart of the hub and with the same day set again; her tool names the workstream.
+// note is in her terminal, once, also over a restart of the hub and with the same day set again; her tool names the workstream. A to-do of the
+// owner's (A-13) comes the same way on its day: she asks on one card, the owner taps «done», and it is closed.
 // It waits out the real times (up to 30 s until the hub looks, 30 s for what else comes, 15 s of her rest), about two minutes in all, so it is a
 // file of its own, which local CI can put beside others.
 import { test, expect } from '@playwright/test';
@@ -8,11 +9,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { EVENTS_NOTE, type FleetEvent } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT } from '../src/harness.ts';
-import { browserScreen, openSession } from '../src/ui.ts';
+import { browserScreen, login, openSession } from '../src/ui.ts';
 
 const DAY = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10); // over in every zone, and not yet the 80 days ago after which none is brought
 
-test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet tell Lysica in her terminal, once, also over a restart of the hub, and her tool names it', async ({ page }) => {
+test('V-13 AC-1 AC-5, A-13 AC-3: a workstream that waits for a day that has come has Fleet tell Lysica in her terminal, once, also over a restart of the hub, and her tool names it; so does a to-do of the owner\'s, which they end with one tap on her card', async ({ page }) => {
   test.setTimeout(330_000);
   const f = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
   const mcp = new Client({ name: 'e2e-workstreams-back', version: '0.0.0' });
@@ -48,13 +49,31 @@ test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet 
     expect(events).toContain(`"summary":"Workstream ${passports} waited for ${DAY}, and that day has come"`);
     expect(events, 'nothing written on it is in the event').not.toMatch(/passports|office|drawer/);
 
-    // The same day again, and another workstream: the next hub looks at both as it starts. Had the first come back a second time, its note would count three.
+    // The same day again, and a to-do of the owner's: the next hub looks at both as it starts. Had the first come back a second time, its note would count three.
     await wait(passports);
-    await wait(await open('Renew the car papers'));
+    // The day it is twelve hours behind UTC: it has begun wherever the owner is, and is over nowhere.
+    const today = new Date(Date.now() - 12 * 3_600_000).toISOString().slice(0, 10);
+    const papers = (JSON.parse(await call('fleet_workstream_open', { objective: 'Renew the car papers', done: 'they are in the car', todo: 'owner', waits: { kind: 'date', what: today } })) as { id: number }).id;
     await f.stopHub();
     await f.startHub();
     await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 60_000, 'her computer back');
     await expect.poll(notes, { timeout: 120_000, message: 'the second note' }).toEqual([first, '2 outside events wait, up to event 2: 2 from workstream.due.']);
+
+    // As her tool tells her (fleet_workstream): one card, the event settled to it, and the to-do closed once the owner answered.
+    expect(await call('fleet_events')).toContain(`"summary":"Workstream ${papers} waited for ${today}, and that day has come"`);
+    const { id: card } = JSON.parse(await call('fleet_card_ask', {
+      what: 'Are the car papers renewed?', why: 'You asked to be reminded of it today.', recommend: 'tomorrow', undo: 'Tell me, and it is open again.',
+      options: [['done', 'They are renewed'], ['tomorrow', 'Remind me tomorrow'], ['drop', 'Drop it']].map(([id, label]) => ({ id, label, cost: 'nothing' })),
+    })) as { id: string };
+    await call('fleet_event_triage', { id: 2, outcome: 'carded', ref: `card:${card}` });
+    expect(await call('fleet_events'), 'it waits no more').not.toContain(`Workstream ${papers} `);
+    await login(page, f);
+    const asked = page.getByTestId('chat-pane').getByTestId('decision-card').filter({ hasText: 'Are the car papers renewed?' });
+    await expect(asked).toHaveCount(1);
+    await asked.getByTestId('card-option-done').click();
+    await expect.poll(() => call('fleet_card', { id: card }), { message: 'the owner\'s answer' }).toMatch(/"option": "done",\s*"by": "the owner"/);
+    await call('fleet_workstream_close', { id: papers, lesson: 'The owner renewed them today.' });
+    expect((JSON.parse(await call('fleet_workstreams')) as { workstreams: Array<{ id: number }> }).workstreams.map((w) => w.id)).toEqual([passports]);
   } finally {
     await mcp.close();
     await f.stop();

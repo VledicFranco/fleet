@@ -119,7 +119,7 @@ test('the record holds nobody else\'s words: the mark is refused there, never dr
 
 test('A-21 AC-3: the next step and what it waits for: a person, a document or a real day; a new step replaces both, and the timeline keeps each', () => on((ws) => {
   ws.open(trip, 'human');
-  refuses(() => ws.update(1, {}, 'human'), 400, /next, waits, parent or domain/);
+  refuses(() => ws.update(1, {}, 'human'), 400, /give next, waits, parent, domain or todo/);
   refuses(() => ws.update(1, { waits: { kind: 'mood', what: 'x' } }, 'human'), 400, /person, date, document/);
   for (const what of ['next week', '2027-02-30', '2027-1-3']) refuses(() => ws.update(1, { waits: { kind: 'date', what } }, 'human'), 400, /YYYY-MM-DD/);
   let w = ws.update(1, { next: 'Choose the dates', waits: { kind: 'person', what: 'the travel agent' } }, 'human');
@@ -139,6 +139,63 @@ test('A-21 AC-3: the next step and what it waits for: a person, a document or a 
     ['plan', 'lysica', 'No next step'],
   ]);
   assert.equal(ws.get(1).last, undefined, 'a plan is not something that happened');
+}));
+
+const lamp = { objective: 'Buy a lamp for the desk', done: 'it stands on the desk' };
+const on7th = { kind: 'date', what: '2027-01-07' };
+
+test('A-13 AC-1: one call keeps a to-do with who does it, its domain and its day, and that day is on its timeline; one that is refused leaves nothing', () => on((ws) => {
+  for (const todo of ['me', 'human', '', true, ['owner']]) refuses(() => ws.open({ ...lamp, todo }, 'supervisor'), 400, /todo is one of owner, lysica/);
+  for (const waits of [{ kind: 'date', what: 'friday' }, { kind: 'mood', what: 'x' }, 'friday']) refuses(() => ws.open({ ...lamp, todo: 'owner', waits }, 'supervisor'), 400, /YYYY-MM-DD|person, date, document/);
+  assert.equal(ws.list().total, 0);
+  const w = ws.open({ ...lamp, domain: 'home', todo: 'owner', waits: on7th }, 'supervisor', 'model');
+  assert.deepEqual([w.id, w.todo, w.domain, w.waits, w.last], [1, 'owner', 'home', { ...on7th, by: 'lysica', at: w.createdAt, integrity: 'model' }, undefined]);
+  assert.deepEqual({ ...ws.get(1), last: undefined }, w, 'what it answers is what it kept');
+  assert.deepEqual(ws.timeline(1).entries.map((e) => [e.kind, e.source, e.integrity, e.text]), [['plan', 'lysica', 'model', 'No next step; waits for 2027-01-07']]);
+  assert.deepEqual([ws.open({ ...lamp, todo: 'lysica', waits: null }, 'human').todo, ws.timeline(2).total], ['lysica', 0], 'one without a day has nothing to tell yet');
+  const trips = ws.open({ ...trip, waits: { kind: 'person', what: 'the travel agent' } }, 'human');
+  assert.deepEqual(['todo' in trips, trips.waits?.what, ws.timeline(3).total], [false, 'the travel agent', 1], 'a workstream may wait from its first moment too');
+}));
+
+test('A-13: a to-do changes hands, and is a workstream again with null; neither writes on its timeline, and a doer nobody knows changes nothing', () => on((ws) => {
+  ws.open({ ...lamp, todo: 'lysica', waits: on7th }, 'supervisor', 'model');
+  assert.deepEqual([ws.update(1, { todo: 'owner' }, 'supervisor').todo, ws.get(1).waits?.what], ['owner', '2027-01-07'], 'its day stays');
+  refuses(() => ws.update(1, { todo: 'worker', next: 'x' }, 'supervisor'), 400, /todo is one of owner, lysica/);
+  assert.deepEqual([ws.get(1).todo, ws.get(1).next, ws.timeline(1).total], ['owner', undefined, 1]);
+  assert.equal(ws.update(1, { todo: null }, 'human').todo, undefined);
+  assert.equal(ws.update(1, { next: 'Measure the desk' }, 'human').waits, undefined, 'and what a new step does to a workstream it does to this one');
+  assert.equal(ws.update(1, { todo: 'lysica' }, 'human').todo, 'lysica', 'also one that was none');
+  ws.close(1, { lesson: 'The lamp stands on the desk.' }, 'supervisor');
+  assert.equal(ws.reopen(1, 'human').todo, 'lysica');
+}));
+
+test('A-13: a to-do keeps its day when only its next step changes, as it was set; null and another day still take its place, and a workstream still loses its own', () => on((ws) => {
+  const { waits } = ws.open({ ...lamp, todo: 'owner', waits: on7th }, 'supervisor', 'model');
+  ws.open({ ...trip, waits: on7th }, 'supervisor');
+  assert.deepEqual([ws.update(1, { next: 'Measure the desk' }, 'human').waits, ws.update(2, { next: 'Choose the dates' }, 'human').waits], [waits, undefined]);
+  assert.deepEqual([ws.update(1, { next: null }, 'human').next, ws.get(1).waits], [undefined, waits]);
+  assert.equal(ws.update(1, { next: 'Go to the shop', waits: { kind: 'date', what: '2027-01-09' } }, 'supervisor').waits?.what, '2027-01-09');
+  assert.equal(ws.update(1, { waits: null }, 'human').waits, undefined);
+  assert.deepEqual(ws.timeline(1).entries.map((e) => e.text), ['No next step; waits for 2027-01-07', 'Next: Measure the desk; waits for 2027-01-07', 'No next step; waits for 2027-01-07', 'Next: Go to the shop; waits for 2027-01-09', 'Next: Go to the shop']);
+}));
+
+test('A-13: a to-do takes no day that is over wherever the owner may be, as it is kept, given another or handed over; a workstream still does', () => on((ws, _db, skip) => {
+  const day = (what: string) => ({ waits: { kind: 'date', what } });
+  // The clock begins with 2027 in UTC: twelve hours behind it, the last of 2026 has as long to go.
+  const over = /^2026-12-30 is over: it is 2026-12-31 or later where the owner is\. Give the day again, with its year$/;
+  refuses(() => ws.open({ ...lamp, todo: 'owner', ...day('2026-12-30') }, 'supervisor'), 400, over);
+  assert.equal(ws.list().total, 0);
+  assert.equal(ws.open({ ...lamp, todo: 'owner', ...day('2026-12-31') }, 'supervisor').waits?.what, '2026-12-31', 'somewhere it is that day still');
+  for (const todo of ['owner', 'lysica']) refuses(() => ws.update(1, { todo, ...day('2026-12-30') }, 'supervisor'), 400, over);
+  skip(DAY);
+  refuses(() => ws.update(1, day('2026-12-31'), 'supervisor'), 400, /^2026-12-31 is over: it is 2027-01-01 or later/);
+  refuses(() => ws.update(1, { todo: 'lysica' }, 'supervisor'), 400, /^2026-12-31 is over/);
+  assert.equal(ws.update(1, { next: 'Go to the shop' }, 'supervisor').waits?.what, '2026-12-31', 'a day that came is no reason to refuse a step');
+  assert.deepEqual([ws.update(1, { todo: 'lysica', waits: null }, 'supervisor').todo, ws.update(1, { todo: 'owner', ...day('2027-01-02') }, 'supervisor').waits?.what], ['lysica', '2027-01-02']);
+  assert.equal(ws.open({ ...trip, ...day('2026-10-01') }, 'supervisor').waits?.what, '2026-10-01');
+  refuses(() => ws.update(2, { todo: 'owner' }, 'supervisor'), 400, /^2026-10-01 is over/);
+  assert.equal(ws.get(2).todo, undefined);
+  assert.equal(ws.update(1, { todo: null, ...day('2026-10-01') }, 'supervisor').waits?.what, '2026-10-01', 'nor is it one any more');
 }));
 
 test('H-13: a new domain is written on the record, and the timeline keeps the one it was in, the one it was opened with too; with a new step both are one entry; null clears it', () => on((ws) => {

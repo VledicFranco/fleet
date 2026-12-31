@@ -1,6 +1,6 @@
 // When an open workstream comes back to Lysica (V-13), pure: the day it waits for has come, or nothing was written on it for
 // three whole days. Both go by the days on the owner's clock, so all that comes back on one day comes as that day begins, in
-// one go. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
+// one go. A to-do of the owner's (A-13) comes for its day alone. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
 import { EVENT_LIMITS, type NewOutsideEvent, type Workstream } from '@fleet/protocol';
 import { dayIn } from '../days.ts';
 
@@ -31,8 +31,8 @@ export function cameBack(w: Workstream, now: number, zone: string): Back[] {
   const out: Back[] = [];
   const over = waited === null ? -1 : daysTo(waited, today);
   if (waited !== null && over >= 0 && over < DUE_DAYS) out.push(back('due', waited, waited, `Workstream ${w.id} waited for ${waited}, and that day has come`));
-  // The days before the one it waited for were no silence: they count from that day.
-  if (Math.min(daysTo(written, today), daysTo(waited ?? written, today)) > QUIET_DAYS) {
+  // The days before the one it waited for were no silence: they count from that day. A to-do of the owner's is theirs to do, and never asked after.
+  if (w.todo !== 'owner' && Math.min(daysTo(written, today), daysTo(waited ?? written, today)) > QUIET_DAYS) {
     out.push(back('quiet', w.updatedAt, written, `Workstream ${w.id} went quiet: nothing was written on it since ${written}`));
   }
   return out;

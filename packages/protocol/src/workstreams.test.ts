@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Workstream, WorkstreamEntry } from './index.ts';
+import { TODO_DOERS, Workstream, WorkstreamEntry } from './index.ts';
 
 const at = '2027-01-01T00:00:00.000Z';
 
@@ -18,4 +18,11 @@ test('outside words are marked true or not at all, and a source is one of three'
   assert.equal(WorkstreamEntry.safeParse({ ...e, outside: true }).success, true);
   assert.equal(WorkstreamEntry.safeParse({ ...e, outside: false }).success, false);
   assert.equal(WorkstreamEntry.safeParse({ ...e, source: 'a web page' }).success, false);
+});
+
+test('A-13: a to-do says who does it, the owner or Lysica and nobody else; a workstream says nothing of it', () => {
+  const w = { id: 1, objective: 'Buy a lamp', done: 'it stands on the desk', by: 'lysica', createdAt: at, updatedAt: at };
+  assert.deepEqual(TODO_DOERS.map((todo) => Workstream.parse({ ...w, todo }).todo), ['owner', 'lysica']);
+  assert.equal('todo' in Workstream.parse(w), false);
+  for (const todo of ['worker', '', null, true]) assert.equal(Workstream.safeParse({ ...w, todo }).success, false, String(todo));
 });

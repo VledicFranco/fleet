@@ -59,6 +59,7 @@ function words(text: string, max: number, trust: Integrity): { text: string; int
 export function digestSections(r: Records): Section[] {
   const suspended = r.tasks.filter((t) => t.status === 'suspended');
   const others = r.tasks.filter((t) => t.status !== 'suspended');
+  const todos = r.workstreams.workstreams.filter((w) => w.todo);
   const facts = (title: string, kinds: readonly Fact['kind'][], most: number, max: number, rest: string, also: readonly Item[] = []): Section => {
     const all = r.memory?.facts.filter((f) => kinds.includes(f.kind) && !(f.kind === 'preference' && f.subject === WORKERS_SUBJECT)) ?? [];
     const items = all.filter((f) => atLeast(f.integrity, 'model')).map((f) => fact(f, max));
@@ -75,7 +76,9 @@ export function digestSections(r: Records): Section[] {
     ] },
     { title: 'What the owner last said to you, newest first', most: 6, rest: 'memory_search with only "owner"', items: r.memory?.said.latest.map(said) ?? [], total: r.memory?.said.total, away: r.memory ? NOBODY_VOUCHED : NO_MEMORY },
     { title: 'Outside events waiting for you, oldest first', most: 5, rest: 'fleet_events lists them, fleet_event_triage settles each', items: r.events.waiting.map(outside), total: r.events.total },
-    { title: 'Open workstreams', most: 8, rest: 'fleet_workstreams', items: r.workstreams.workstreams.map(workstream), total: r.workstreams.total },
+    { title: 'Open workstreams', most: 8, rest: 'fleet_workstreams', items: r.workstreams.workstreams.filter((w) => !w.todo).map(workstream), total: r.workstreams.total - todos.length },
+    // Apart, or ten errands would push the trip out of the eight above (A-13).
+    { title: 'Open to-dos, yours first', most: 6, rest: 'fleet_workstreams', items: [...todos.filter((w) => w.todo === 'lysica'), ...todos.filter((w) => w.todo !== 'lysica')].map(workstream) },
     { title: 'Tasks running, or ended in the last day', most: 8, rest: 'fleet_tasks shows them, fleet_task_brief the words of one', items: others.map((t) => task(t, r.nodeName)) },
     facts('Last decisions', ['decision'], 6, 200, 'memory_facts with kind "decision", fleet_workstream for a workstream\'s', r.decisions.map(decision)),
     // Only what the owner's credential kept: one of hers is a proposal until they tap it (ADR-038).
@@ -133,7 +136,7 @@ function workstream(w: Workstream): Item {
   // A day is checked when it is set (workstreams/rules.ts): no words in it.
   const waits = w.waits && (w.waits.kind === 'date' ? { text: w.waits.what, integrity: 'principal' as const } : words(w.waits.what, 80, trustOfWords(w.waits.by === 'owner', w.waits.integrity)));
   return {
-    text: `workstream ${w.id}: ${about.text}; next: ${next?.text ?? 'not set'}${waits ? `; waits for ${WAITS[w.waits!.kind]}: ${waits.text}` : ''}; last change ${when(w.updatedAt)}`,
+    text: `workstream ${w.id}${w.todo ? `, a to-do of ${w.todo === 'lysica' ? 'yours' : 'the owner\'s'}` : ''}: ${about.text}${next || !w.todo ? `; next: ${next?.text ?? 'not set'}` : ''}${waits ? `; waits for ${WAITS[w.waits!.kind]}: ${waits.text}` : ''}; last change ${when(w.updatedAt)}`,
     at: w.updatedAt, integrity: lowest([about, next, waits].flatMap((x) => (x ? [x.integrity] : []))),
   };
 }

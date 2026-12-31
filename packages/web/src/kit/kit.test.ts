@@ -147,6 +147,10 @@ test('V-13: a workstream that comes back is a matter of the owner\'s, and nothin
   for (const source of ['workstreams.due', 'webhook.workstream.due', 'workstream']) assert.equal(eventText(event('event.kept', { event: 1, source })), 'Something from outside waits for Lysica', source);
 });
 
+test('A-13: a to-do that was kept is said as one, and a workstream as before', () => {
+  assert.deepEqual(['owner', 'lysica', undefined].map((todo) => eventText(event('audit.workstream.open', { workstream: 1, ...(todo ? { todo } : {}) }))), ['Kept a to-do', 'Kept a to-do', 'Opened a workstream']);
+});
+
 test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {
   const sha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(eventText(event('release.switched', { release: sha })), 'Switched to the new hub; watching it');

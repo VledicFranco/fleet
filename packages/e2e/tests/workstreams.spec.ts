@@ -1,7 +1,7 @@
 // Workstreams (A-21): an objective Lysica opens through her tools, its timeline and its plan, the same after the hub
 // restarts; Fleet writes the end of a linked task on it; it is closed with what was learned, stays readable
 // and can be taken up again. Somebody else's words are refused anywhere but on the timeline. Once the owner has domains, she
-// puts it in one by its id (H-13).
+// puts it in one by its id (H-13). A to-do is one she keeps with a single call, with who does it and its day (A-13).
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ let fleet: Fleet;
 let mcp: Client;
 
 interface Entry { kind: string; source: string; text: string; at: string; outside?: boolean; task?: number }
-interface Shown { id: number; status: string; objective: string; domain?: string; next?: { step: string }; waits?: { kind: string; what: string }; last?: Entry; closed?: { lesson: string }; entries: Entry[]; total: number }
+interface Shown { id: number; status: string; objective: string; domain?: string; todo?: string; day?: string; next?: { step: string }; waits?: { kind: string; what: string }; last?: Entry; closed?: { lesson: string }; entries: Entry[]; total: number }
 
 async function call<T = Shown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = (await mcp.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
@@ -97,4 +97,16 @@ test('H-13: once the owner has domains, Lysica puts a workstream in one by the i
   await call('fleet_workstream_next', { id, domain: null });
   expect(await domain()).toBeUndefined();
   expect((await call('fleet_workstream', { id })).entries.map((e) => e.text)).toEqual(['Domain: bakery (before: The shop)', 'No domain (before: bakery)']);
+});
+
+test('A-13 AC-1: a to-do Lysica keeps with one call of her tool, in a domain and with its day, is answered with that day\'s weekday and is the same after a hub restart', async () => {
+  const lamp = { objective: 'Buy a lamp for the desk', done: 'it stands on the desk', domain: 'home', todo: 'owner' };
+  await expect(call('fleet_workstream_open', { ...lamp, waits: { kind: 'date', what: '2026-01-07' } }), 'a year written wrong').rejects.toThrow(/400.*2026-01-07 is over/);
+  const kept = await call('fleet_workstream_open', { ...lamp, waits: { kind: 'date', what: '2999-01-15' } });
+  expect(kept).toEqual({ id: kept.id, status: 'open', parent: null, domain: 'set', next: 'none', waits: 'date', todo: 'owner', day: 'Tuesday 2999-01-15' });
+  const before = await call('fleet_workstream', { id: kept.id });
+  expect([before.objective, before.domain, before.todo, before.waits?.what, before.entries.map((e) => [e.kind, e.source, e.text])]).toEqual([lamp.objective, 'home', 'owner', '2999-01-15', [['plan', 'lysica', 'No next step; waits for 2999-01-15']]]);
+  await fleet.stopHub();
+  await fleet.startHub();
+  expect(await call('fleet_workstream', { id: kept.id })).toEqual(before);
 });

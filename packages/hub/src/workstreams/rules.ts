@@ -2,8 +2,8 @@
 // workstream may hold another, when one may end, and how long and how many everything may be. Each refusal is an
 // HttpError the routes pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that
 // count as acting only (supervisor-gate.ts).
-import { ADDED_KINDS, WAIT_KINDS, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
-import { isDay } from '../days.ts';
+import { ADDED_KINDS, TODO_DOERS, WAIT_KINDS, type Actor, type TodoDoer, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
+import { dayIn, isDay } from '../days.ts';
 import { HttpError } from '../errors.ts';
 import { textOf } from '../given.ts';
 
@@ -49,6 +49,25 @@ export function waitsOf(v: unknown): WaitsFor {
   const what = textOf(w.what, 'waits.what', WORKSTREAM_LIMITS.waits);
   if (kind === 'date' && !isDay(what)) throw new HttpError(400, 'a date to wait for is a day, as YYYY-MM-DD');
   return { kind, what };
+}
+
+/** Who does a to-do (A-13). */
+export function doerOf(v: unknown): TodoDoer {
+  const doer = TODO_DOERS.find((d) => d === v);
+  if (!doer) throw new HttpError(400, `todo is one of ${TODO_DOERS.join(', ')}`);
+  return doer;
+}
+
+/** The clock furthest behind, twelve hours behind UTC: a day that is over there is over wherever the owner is. */
+const lastPlace = dayIn('Etc/GMT+12');
+
+/**
+ * Refuses a day that is over for a to-do: it is said on its day, once, and nothing would bring back one of the owner's whose
+ * year was written wrong (reminders/rules.ts).
+ */
+export function checkDay(waits: WaitsFor, now: number): void {
+  const today = lastPlace(now);
+  if (waits.kind === 'date' && waits.what < today) throw new HttpError(400, `${waits.what} is over: it is ${today} or later where the owner is. Give the day again, with its year`);
 }
 
 export function lessonOf(v: unknown): string {

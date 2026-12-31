@@ -211,6 +211,7 @@ test('the thread: prompts, her acts and replies, and a message of the owner\'s r
   assert.equal(lastReplyId(t), 5);
   assert.deepEqual(['mcp__fleet__fleet_spawn', 'mcp__claude_ai_Docs__batch', 'mcp__fleet__Read'].map(bareTool), ['fleet_spawn', 'mcp__claude_ai_Docs__batch', 'mcp__fleet__Read'], 'only what is Fleet\'s own');
   assert.equal(actOf('mcp__fleet__gemini_design_image').label, 'Painted a picture');
+  assert.equal(actOf('mcp__fleet__fleet_workstream_open').label, 'Took it on', 'a workstream or a to-do (A-13)');
   assert.equal(actOf('mcp__fleet__fleet_workstream_next').label, 'Changed a workstream', 'it may be its parent or its domain alone (H-13)');
   assert.equal(actOf('mcp__fleet__fleet_task_cancel').label, 'Canceled a task'); // its worker is stopped too (A-24)
   assert.deepEqual(['mcp__other__do_thing', 'mcp__other__vault_read', 'mcp__claude_ai_Docs__batch'].map((t) => actOf(t).label), ['other: do thing', 'other: vault read', 'claude ai Docs: batch'], 'another server\'s tool never has the words of Fleet\'s');

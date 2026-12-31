@@ -1,12 +1,12 @@
 # What Fleet is for, as use cases Lysica can be measured against
 
-**Of 30 use cases, two work end to end in the tests, 15 exist in part and 13 have nothing yet.** Of these, 23 wait for one
+**Of 30 use cases, two work end to end in the tests, 16 exist in part and 12 have nothing yet.** Of these, 23 wait for one
 of three foundations: domains (A-14), the decision card (H-9) and the event door (E-1). Four gaps have no roadmap issue; the
 worst is that **no card can reach a phone whose page is closed**.
 
 Checked on 2026-12-20 at commit `e8b0e98c`: line numbers are that commit's, and unmerged branches do not count. The free
 tests cited passed there in GitHub's CI (run 50560703395: 759 unit, 83 e2e), so «today» means proven with fakes.
-**Landed since and counted:** O-10 (UC-25), A-21 and the hub's half of V-10 (UC-5 and UC-26, still in part), H-10 (UC-9, in part). The spikes S-15, S-16 and S-18 are in [`spikes/`](spikes/).
+**Landed since and counted:** O-10 (UC-25), A-21 and the hub's half of V-10 (UC-5 and UC-26, still in part), H-10 (UC-9, in part), A-13 (UC-6, in part since). The spikes S-15, S-16 and S-18 are in [`spikes/`](spikes/).
 
 **How to read one.** IDs never change; a new use case takes the next number, 32 (the owner dropped UC-31 on 2026-12-20).
 The heading ends with the state: **works**, **part** or **nothing yet**. Codes such as E-7 are issues labelled `roadmap`. **Owner** is what only the owner can unblock
@@ -54,11 +54,11 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
-### UC-6 · Routines and reminders · nothing yet
+### UC-6 · Routines and reminders · part
 - «Check this every Monday, and tell me only if it is off.» → silence, or one card.
-- **Today:** a schedule can tell Lysica that its time has come (E-3), and a matter that waits for a day comes back to her as
-  that day begins (V-13); no work starts by itself and a task does not repeat.
-  How it will: ADR-033. **Missing:** A-12, A-13.
+- **Today:** «remind me» and «do this» are kept with one call, with who does it and its day, and one of the owner's is said once on
+  that day, on a card (A-13, `workstreams-back.spec.ts`); a schedule can tell Lysica that its time has come (E-3). No work starts by
+  itself and a task does not repeat; how it will: ADR-033. **Missing:** A-12.
 - **Passes when** `[free]` with the clock moved four weeks the routine ran four times, one of them due while the hub was
   down, and a run that fails its check raises one card.
 
