@@ -1,8 +1,8 @@
 // Which keys write something: the others stay shortcuts, or the browser's. Where the letters go is a browser's to show (e2e, keys.spec.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { put } from '../page.testkit.ts';
-import { awaitLine, composes, giveBack, herLineOpen, herLineUnder, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
+import { happens, put } from '../page.testkit.ts';
+import { awaitLine, composes, followWriting, giveBack, herLineOpen, herLineUnder, leftIn, lineIsThere, onlyBrought, writeOn, writes } from './keys.ts';
 
 test('a letter, a sign, an accent that waits for its letter and what Option gives on a Mac write; Space, «/», the browser\'s own and what only moves do not', () => {
   const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => writes({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...held });
@@ -75,4 +75,42 @@ test('a line the page gives the keys to by itself scrolls nothing for it, and is
   assert.deepEqual([did, onlyBrought(her)], [['the keys, in sight'], false], 'gone to by the owner');
   writeOn(her);
   assert.deepEqual(did, ['the keys, in sight', 'the keys, in sight'], 'a letter on its way there');
+});
+
+test('a press anywhere in a box that says it is there for its field leads the words to it, written in before or not, also where the browser puts the focus on what the box stands in; a press or a focus elsewhere does not', async () => {
+  /** The least of an element the rule looks at: its name, what it stands in, and the mark. */
+  class El {
+    hidden = false; isConnected = true; isContentEditable = false; in: El[] = [];
+    constructor(readonly tagName: string, readonly parentElement: El | null = null, private readonly mark = '') { parentElement?.in.push(this); }
+    matches(what: string) { return what === `[${this.mark}]` || what.toUpperCase().split(', ').includes(this.tagName); }
+    closest(what: string): El | null { return this.matches(what) ? this : this.parentElement?.closest(what) ?? null; }
+    contains(e: El | null): boolean { return e !== null && (e === this || this.contains(e.parentElement)); }
+    querySelector(what: string): El | null { for (const e of this.in) { const is = e.matches(what) ? e : e.querySelector(what); if (is) return is; } return null; }
+  }
+  const body = new El('BODY'), panel = new El('DIV', body), chat = new El('DIV', panel), foot = new El('DIV', panel, 'data-writes'), key = new El('BUTTON', foot), box = new El('DIV', foot);
+  const words = new El('TEXTAREA', box), send = new El('BUTTON', box), terminal = new El('DIV', panel), typed = new El('TEXTAREA', new El('DIV', terminal));
+  const page = { body, activeElement: body };
+  put('document', page);
+  const ends = followWriting();
+  /** Where the focus is after a press on `on`: a browser tells of it only where it is not on nothing. */
+  const press = async (on: El, focus: El = body) => { page.activeElement = focus; await happens('pointerdown', { target: on }); if (focus !== body) await happens('focusin', { target: focus }); await happens('click', { target: on }); };
+  for (const [name, on] of Object.entries({ send, 'a key of the terminal': key, 'the box itself': box })) for (const focus of [body, panel, on]) {
+    await press(chat);
+    assert.equal(leftIn(), undefined, 'pressed elsewhere: a letter is a shortcut');
+    await press(on, focus);
+    assert.equal(leftIn(), words, `${name}, the focus on ${focus.tagName}`);
+  }
+  await press(chat, panel);
+  assert.equal(leftIn(), undefined, 'the same focus, after a press elsewhere');
+  // By keyboard there is no press, only its click.
+  page.activeElement = send;
+  await happens('click', { target: send });
+  assert.equal(leftIn(), words);
+  // Out of the terminal by F6: what it stands in has the focus then too, and nothing of it was pressed.
+  page.activeElement = typed;
+  await happens('focusin', { target: typed });
+  page.activeElement = terminal;
+  await happens('focusin', { target: terminal });
+  assert.equal(leftIn(), undefined);
+  ends();
 });

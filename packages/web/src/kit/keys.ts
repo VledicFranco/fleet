@@ -41,9 +41,20 @@ export const lineIsThere = (): void => { const then = awaited; if (then && herLi
 /** So long after it went, or after the last word or press, what is written is still meant for a line that has gone. */
 const GONE_MS = 10_000;
 
-/** The field words were written in last, until something else was gone to, with when that was, and what stands beside it. */
+/** The field words were written in last, until something else was gone to, with when that was. */
 let last: HTMLElement | null = null, at = 0;
-const row = () => last?.parentElement ?? null;
+/** What says that all in it is there for the one field in it (a session's prompt box and its terminal's keys): a press on any of it leads the words to that field, written in before or not. */
+const WRITES = '[data-writes]';
+const fieldBeside = (pressed: EventTarget | null): HTMLElement | null => (pressed as HTMLElement | null)?.closest?.(WRITES)?.querySelector('textarea') ?? null;
+/** What the field stands in, with what is beside it. */
+const row = () => last?.closest<HTMLElement>(WRITES) ?? last?.parentElement ?? null;
+/** The row that was pressed last, until another place was. */
+let pressedIn: HTMLElement | null = null;
+/**
+ * Whether the focus there is still in that row: on something in it, or on what the row itself stands in, after a press in the row. There Safari puts it, which gives no button
+ * the keys, and every browser does for a button that is off.
+ */
+const isBeside = (on: Element): boolean => { const r = row(); return r !== null && (r.contains(on) || (r === pressedIn && on.contains(r))); };
 /** The field the page itself brought the owner to, until they sent something from it or went there themselves. */
 let brought: HTMLElement | null = null;
 
@@ -54,7 +65,7 @@ let brought: HTMLElement | null = null;
  */
 export const leftIn = (): HTMLElement | null | undefined => {
   const on = document.activeElement;
-  if (!last || (on !== document.body && !row()?.contains(on))) return undefined;
+  if (!last || (on !== null && on !== document.body && !isBeside(on))) return undefined;
   if (last.isConnected && !last.hidden) return last;
   return last.matches(HERS) ? herLine() ?? (Date.now() - at < GONE_MS ? null : undefined) : undefined;
 };
@@ -82,19 +93,25 @@ export const giveBack = (field: HTMLElement | null): boolean => {
   return true;
 };
 
-/** Follows which field is written in. A press or a focus outside its row ends it, and so does Esc outside a field, or another page gone to. What it returns ends that. */
+/** Follows which field is written in, or pressed beside. A press or a focus outside its row ends it, and so does Esc outside a field, or another page gone to. What it returns ends that. */
 export function followWriting(): () => void {
   /** Whether it is a field words are written in: a list to choose from is none. */
   const wrote = (e: Event) => { const t = e.target as HTMLElement, is = takesLetters(t) && t.tagName !== 'SELECT'; if (is) { last = t; at = Date.now(); } return is; };
-  const went = (e: Event) => { if (!wrote(e) && !row()?.contains(e.target as Node)) last = null; };
-  const pressed = (e: Event) => { brought = null; at = Date.now(); if (!row()?.contains(e.target as Node)) last = null; };
+  const went = (e: Event) => { if (!wrote(e) && !isBeside(e.target as Element)) last = null; };
+  const beside = (e: Event) => { last = fieldBeside(e.target) ?? last; };
+  const pressed = (e: Event) => {
+    brought = null; at = Date.now();
+    beside(e);
+    if (!row()?.contains(e.target as Node)) last = null;
+    pressedIn = row();
+  };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !composes(e) && e.target === brought)) brought = null;
     if (e.key === 'Escape' && !takesLetters(e.target)) last = null;
     if (writes(e) && !wrote(e)) { if (leftIn() === undefined) last = null; else at = Date.now(); } // a letter that comes too late is a shortcut, and so is every one after it
   };
   const gone = () => { last = null; };
-  const on: [string, (e: never) => void][] = [['hashchange', gone], ['focusin', went], ['pointerdown', pressed], ['keydown', key]];
+  const on: [string, (e: never) => void][] = [['hashchange', gone], ['focusin', went], ['pointerdown', pressed], ['click', beside], ['keydown', key]]; // (a click without a press is the keyboard's)
   for (const [what, fn] of on) window.addEventListener(what, fn as EventListener, true);
   return () => { for (const [what, fn] of on) window.removeEventListener(what, fn as EventListener, true); };
 }

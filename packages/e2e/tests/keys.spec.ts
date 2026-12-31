@@ -336,6 +336,33 @@ test('while she sleeps a word on her page is no shortcut, and goes into her line
   await expect(line(page)).toHaveValue(words);
 });
 
+test('at a session a press in or beside the prompt box, on a button that is off or a key of its terminal too, leads the words into it; a press elsewhere, and a letter is a shortcut', async ({ page }) => {
+  const s = await fleet.readyWorker('alpha', 'beside'), box = page.getByTestId('composer'), posts: string[] = [];
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/prompt')) posts.push(q.url()); });
+  await login(page, fleet);
+  for (const view of ['view-chat', 'view-terminal']) for (const on of ['composer-send', 'picture-add', ...(view === 'view-terminal' ? ['key-right'] : [])]) {
+    await page.goto(`${fleet.url}/#/`);
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await page.getByTestId(view).click();
+    await expect(box).toBeVisible();
+    await page.waitForTimeout(600); // the box was laid elsewhere: nothing in it takes a press for a moment
+    const at = (await page.getByTestId(on).boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    // As Safari does, which gives no button the keys, and every browser for one that is off.
+    await page.getByTestId('panel').focus();
+    await page.keyboard.type(`${words}yes`);
+    await page.keyboard.press('Enter');
+    await expect(box, `${on} in ${view}`).toHaveValue(`${words}yes\n`);
+    await stays(page, `#/session/${s.id}`);
+    expect(posts).toEqual([]);
+    await box.fill('');
+  }
+  await page.getByTestId('composer-send').click({ force: true });
+  await page.getByTestId('panel').locator('header').first().click();
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+});
+
 test('who taps into the prompt box of a session right as the page moved it writes there, and who taps its «Send» then, which counts for nothing, writes on: nothing of it is a shortcut or goes to Lysica', async ({ page }) => {
   const s = await fleet.readyWorker('alpha', 'desk'), box = page.getByTestId('composer'), posts: string[] = [], is = (state: string) => fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === state), 60_000, `it is ${state}`);
   page.on('request', (q) => { if (/then stop/.test(q.postData() ?? '')) posts.push(q.url()); });
