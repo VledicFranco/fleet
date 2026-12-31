@@ -118,10 +118,14 @@ deploy what the owner let in, not what a session just wrote» does not hold agai
 - Test: `packages/hub/src/fleet/fleet.test.ts` — the supervisor releases only once the owner switched it on; the owner always
 - Test: `packages/e2e/tests/platform.spec.ts` — policy: bypassPermissions refused, cwd outside the node roots refused, supervisor cannot do owner-only actions
 - Test: `tools/docker/compose.test.mjs` — the hub's page is published on 127.0.0.1 by default
+- Test: `packages/hub/src/main.test.ts` — O-15 AC-1: a hub told no address listens on 127.0.0.1 alone
+- Test: `packages/hub/src/main.test.ts` — O-15 AC-2: the hub that fleet-keeper runs listens on 127.0.0.1 alone, whatever FLEET_HUB_HOST says: that is the keeper's port
+- Test: `packages/keeper/src/main.test.ts` — O-15 AC-2: fleet-keeper told no address holds the hub's port on 127.0.0.1 alone
+- Test: `tools/k8s/k8s.test.mjs` — O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub's, the test environments', the cluster's API and its registry's
 - Accepted by: [ADR-013 Consequences](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md) (the owner)
 - Accepted by: [ADR-006 §5](../decisions/ADR-006-canary-releases-through-fleet-keeper.md) (the owner)
 - Accepted by: [ADR-005 §3](../decisions/ADR-005-lysica-the-commander.md) (the owner)
-- Gap: O-15, N-9, O-2
+- Gap: N-9, O-2
 
 ### T-2 A compromised node
 A node holds the shared node token, every session it runs with their vault tokens (`state.json`), every account login
@@ -320,13 +324,15 @@ to a child is skipped there, and the guard itself assumes the hub runs on Linux
 Every device and process on the tailnet, and every local user of the hub's computer, reaches the port, and
 `POST /api/login` gives any JSON request the cookie (ADR-013). Nothing stops that today: the hub answers every address
 and every Tailscale name (`packages/hub/src/auth/browser.ts#hostAllowed`), a guard against DNS rebinding (T-6), not
-against a caller inside the tailnet. The loopback default keeps out only what is outside the tailnet and this computer,
-and has no test of its own on the bare hub, the keeper or k3d (O-15). For the owner's devices and every process on
+against a caller inside the tailnet. The loopback default keeps out only what is outside the tailnet and this computer.
+Tests hold it on the bare hub, the keeper, Docker and k3d (T-1), where nobody wrote an address. A `FLEET_HUB_HOST=` with
+nothing after it counts as written, and the hub or the keeper then listens on every interface
+(`packages/hub/src/config.ts#FLEET_HUB_HOST`, `packages/keeper/src/main.ts#FLEET_HUB_HOST`). For the owner's devices and every process on
 them, case (a) stands on ADR-013's acceptance until O-2 closes it (TM-2); another user of the hub's computer is T-4 (c).
 
 **(a) What the cookie does by itself:** every act of the owner's on the hub.
 - Accepted by: [ADR-013 decision 1 and Consequences](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md) (the owner)
-- Gap: O-15, O-2, H-11
+- Gap: O-2, H-11
 
 **(b) A forged answer to a decision card.** The cookie answers a card as the owner (`packages/hub/src/api/cards.ts#desk().answer`),
 the first answer counts, and nothing checks who tapped. Lysica's charter takes a card's yes for the one act that card asked,
@@ -873,6 +879,10 @@ its number («needs TM-3»).
 
 What already holds part of a condition:
 - Test: `tools/docker/compose.test.mjs` — the hub's page is published on 127.0.0.1 by default
+- Test: `packages/hub/src/main.test.ts` — O-15 AC-1: a hub told no address listens on 127.0.0.1 alone
+- Test: `packages/hub/src/main.test.ts` — O-15 AC-2: the hub that fleet-keeper runs listens on 127.0.0.1 alone, whatever FLEET_HUB_HOST says: that is the keeper's port
+- Test: `packages/keeper/src/main.test.ts` — O-15 AC-2: fleet-keeper told no address holds the hub's port on 127.0.0.1 alone
+- Test: `tools/k8s/k8s.test.mjs` — O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub's, the test environments', the cluster's API and its registry's
 - Test: `packages/hub/src/api/prompt-senders.test.ts` — A-17 AC-2: a login code sent from the page while her session is at a login screen is in no event, no audit, no file and not in the hub's memory; the act is audited (P-3)
 
 **Wrong if:** a task that holds an outside login, grants one to an agent or moves money is closed while a TM it needs has
@@ -881,9 +891,8 @@ no passing test.
 ## Gaps
 What Fleet lacks, by the task that builds it, filed on the owner's yes of 2026-12-22. Each line names every threat whose
 «Gap:» line cites the task and every condition it delivers, and the test holds the two together. The tasks' own criteria
-are on the roadmap (`node tools/roadmap/roadmap.mjs show O-15`). The order is there too, as «blocked by» links: A-15 waits
-for N-10, H-11 for N-11, and W-7 for A-22, O-17 and O-15.
-- **O-15** Tests pin the loopback default wherever the hub runs: the bare hub (`packages/hub/src/config.ts#FLEET_HUB_HOST`), the keeper-run hub (`packages/keeper/src/main.ts#FLEET_HUB_HOST`) and k3d's published ports (`tools/k8s/cluster.mjs#prodPort`). Only the Compose file is pinned today. Threats: T-1, T-5. Condition: TM-3.
+are on the roadmap (`node tools/roadmap/roadmap.mjs show N-10`). The order is there too, as «blocked by» links: A-15 waits
+for N-10, H-11 for N-11, and W-7 for A-22 and O-17.
 - **N-9** A node refuses a permission mode or an adopted config dir its own configuration does not allow, whatever its hub asks. The one list is the node's, and the hub learns it from there; today the list is the hub's alone (`packages/hub/src/config.ts#FLEET_ALLOWED_PERMISSION_MODES`). Threats: T-1.
 - **A-22** A credential per supervisor session, as ADR-007's known gaps name it, so the hub knows which session writes and can revoke one. Threats: T-2, T-3. Condition: TM-7.
 - **N-10** Sessions run under their own OS identity (ADR-012 «Debt»): no session reads Fleet's tokens, another account, another session's secrets, a variable of the node's environment it was not given, or the owner's other credentials, its git credentials included, and none writes Fleet's data. Threats: T-4, T-21, T-25, T-29, T-32. Condition: TM-4, which TM-2, TM-5, TM-6, TM-10 and TM-13 need.

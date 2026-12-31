@@ -241,7 +241,7 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 - **Production accepts no pod of another namespace,** and its databases only the hub. Its image is built from a commit on
   `origin/main` and deployed by digest: an environment's image holds an agent's unreviewed files and is never used.
 - **A command by hand asks a person before it changes production** («By hand»). That is a lock against accidents only.
-- **Every address is on `127.0.0.1`.** Never publish an environment through Tailscale: its page has no password.
+- **Every address is on `127.0.0.1`,** which `tools/k8s/k8s.test.mjs` holds on what k3d is told to publish. Never publish an environment through Tailscale: its page has no password.
 - Fleet's containers run as uid 1000 with no way to gain a privilege; the node keeps `SYS_CHROOT` for Chrome's sandbox
   (`deploy/docker/README.md`, «Security»). `tools/k8s/chart.test.mjs` checks these on the rendered chart.
 

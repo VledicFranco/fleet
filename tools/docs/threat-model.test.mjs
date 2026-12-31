@@ -290,8 +290,8 @@ test('O-1 AC-4: each condition before an outside login or money has a unique TM 
   has(ac4Faults(doc.replace(/^(\| TM-5 \|[^|]*\|)[^|]*\|/m, '$1 — |')), /TM-5 says nothing of what proves it/);
   has(ac4Faults(doc.replace(/^(\| TM-3 \|(?:[^|]*\|){2})[^|]*\|/m, '$1 GAP-99 |')), /TM-3 is delivered by GAP-99, which is no task/, /TM-3 names no task/);
   // A task under «## Gaps» delivers a condition only where its own line names it, and every condition it names says so.
-  has(ac4Faults(doc.replace(/^(\| TM-3 \|(?:[^|]*\|){2})[^|]*\|/m, '$1 N-11 |')), /TM-3 is delivered by N-11, whose line under «## Gaps» names no TM-3/,
-    /O-15 names TM-3, whose «Delivered by» does not name it/);
+  has(ac4Faults(doc.replace(/^(\| TM-4 \|(?:[^|]*\|){2})[^|]*\|/m, '$1 N-11 |')), /TM-4 is delivered by N-11, whose line under «## Gaps» names no TM-4/,
+    /N-10 names TM-4, whose «Delivered by» does not name it/);
 });
 
 test('O-1 AC-5: ADR-005, ADR-006, ADR-007 and ADR-010 each link to the threat model', () => {
