@@ -1487,7 +1487,8 @@ shapes `packages/protocol/src/presence.ts` (`PresenceFile`, `PresenceMessage`).
 - **Each once.** The node says how the computer stands, whole, after each welcome and when it changes («Node <-> hub»); the hub keeps what it told of each computer
   (`presence.computers` in `fleet.db`) and brings the difference. So a link that breaks, a hub or a node that starts again and a release repeat nothing, and what changed
   while the hub was away is brought once, as it stands by then. A node that has just started does not know yet how its memory stands: what was told stands until it does.
-  What the event queue has no room for is tried again every minute, from how the computer stands then.
+  What the event queue has no room for, or the database does not take, is tried again every minute, from how the computer stands then. A hub killed in the instant between an event
+  and its record can leave a start whose stop is not told, where the program ended before that hub was back.
 - **A mistake in the file** ends nothing that was told. The source's `problem` in `GET /api/events` says the line (`presence.json on that computer has a
   mistake on line 3: its node's log says what`), in the hub's words; the node's log says what is wrong there. Neither quotes the file. A computer that is offline says so there too.
 - **A file that is taken away** ends what it had told, at the next reading, and the source with it.

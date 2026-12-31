@@ -1,6 +1,6 @@
 // What a computer is used for (E-11) on a real hub, over a real link of a stand-in node: each change is one event of that
 // computer's origin, whatever restarts, is missed or has no room; and what a node writes besides that shows nowhere.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { EVENT_LIMITS, PresenceMessage } from '@fleet/protocol';
@@ -114,15 +114,37 @@ test('E-11: a hub that ended after an event was kept and before it wrote down th
   } finally { await w.end(true); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('E-11: what the door has no room for is told once it has, from how the computer stands then', async (t) => {
+/** A hub that serves, with the source's own minute by hand. */
+async function byHand(t: TestContext) {
   const w = await hub(undefined, false);
-  // The source's own minute, by hand.
   const real = setInterval, retries: Array<() => void> = [];
   const { mock } = t.mock.method(globalThis, 'setInterval', (run: () => void, ms?: number) => { if (ms === 60_000) retries.push(run); return real(run, ms); });
   w.desk.serve();
   mock.restore();
   assert.equal(retries.length, 1);
-  const [retry] = retries;
+  return { w, retry: retries[0] };
+}
+
+test('E-11: a database that takes no event stops neither the hub nor its computers, and what it did not take is told once with the next minute', { timeout: 60_000 }, async (t) => {
+  const { w, retry } = await byHand(t);
+  try {
+    const n = await w.node(), log = t.mock.method(console, 'error', () => {});
+    const { mock: full } = t.mock.method(w.hub.db.outside, 'add', () => { throw new Error('database or disk is full'); });
+    n.send(says({ programs: runs(['game.exe', 40]) }));
+    await n.heard();
+    retry(); // on the hub's own clock, where an error would end the hub
+    assert.deepEqual([w.kept(), w.hub.nodes.get('n1')!.online], [[], true]);
+    assert.equal(log.mock.calls.filter((c) => /could not be told: database or disk is full/.test(String(c.arguments[0]))).length, 2);
+    full.restore();
+    retry();
+    retry();
+    assert.deepEqual(w.kept(), ['game.exe started on desk']);
+    n.close();
+  } finally { await w.end(); }
+});
+
+test('E-11: what the door has no room for is told once it has, from how the computer stands then', async (t) => {
+  const { w, retry } = await byHand(t);
   try {
     const n = await w.node();
     const store = w.hub.db.outside;
