@@ -1185,6 +1185,11 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   day as the tool answered it; hers she does and says how it ended; what is unclear she looks into before she asks; the owner's whose day has come she says once, on one decision card for all that came together where it holds them, to which she settles their events and which ends with them. The last five answer with ids and states (whether it is in a domain, never which; of a to-do who does it; the day one waits for with its weekday, `Thursday 2027-01-07`; `fleet_workstream_next` says when a hub from before took none), and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
+- **The owner reads one on its page** (H-13), `#/workstream/<id>`, where it is called an objective (`packages/web/src/workstreams/`): what it is for and when it is finished, its domain once there are any, what it
+  is part of, its next step and what it waits for with who said so and when, the sessions on it, its parts, and its timeline, the newest first, 50 entries and then all. Open or closed, with what was learned. **The page only reads:** the owner changes one by telling Lysica, or over the
+  API. Whoever holds the pen of an entry is said by its `source`, and one marked `outside` stands apart under «Somebody else's words»; nothing written in one is ever a link or a button. It asks again at every
+  `audit.workstream.*` and at every `task.*`, for the end of a linked task is written by the hub, which tells of it only as the task's own event.
+
 ## Tasks (RFC 002 §4, A-4)
 A task is a brief the hub hands a new worker, with an outcome only its done-check can make `solved` (Mili's mailbox
 and claims backstop, CreditComex's outcomes). Code: `packages/hub/src/tasks/`, rules in `rules/tasks.ts`, records
@@ -1679,7 +1684,7 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
 How long the owner looked at Fleet, what was asked of them and what the supervisor did. Code: `packages/hub/src/measure/` and
 `packages/web/src/measure/`, shapes in `packages/protocol/src/measure.ts`. Only the owner reads it, and nothing of it leaves the hub.
 - **Looked at:** a page of Fleet's that is visible and that the owner touched (pointer, wheel or key) in the last three minutes. Each
-  page reports its stretches by the name of the route on show (`fleet`, `session`, …; a name the hub does not know counts as `other`), every 15 s and as it is hidden; what the hub
+  page reports its stretches by the name of the route on show (`fleet`, `session`, `workstream`, …; a name the hub does not know counts as `other`), every 15 s and as it is hidden; what the hub
   did not take stays in that browser and is sent when it answers, or by the next page that opens. A moment two pages were
   looked at counts once in `seconds`, and in each page's own number. Times more than 60 days ago or 5 minutes ahead are dropped.
   It is the page's word: whatever runs on a computer that can reach the hub gets the owner's cookie (ADR-013), and could report minutes nobody looked; a node's token can forge the acts too ([threat model](standards/threat-model.md) T-2, accepted in ADR-026).

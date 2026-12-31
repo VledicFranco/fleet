@@ -6,7 +6,7 @@ import { z } from 'zod';
 const LONGEST_MS = 3_600_000;
 
 /** Fleet's pages, by their routes' names: the only ones a week tells apart. */
-export const LOOKED_PAGES = ['fleet', 'list', 'lysica', 'audit', 'vault', 'accounts', 'computers', 'session', 'card', 'plugins'] as const;
+export const LOOKED_PAGES = ['fleet', 'list', 'lysica', 'audit', 'vault', 'accounts', 'computers', 'session', 'workstream', 'card', 'plugins'] as const;
 export type LookedPage = (typeof LOOKED_PAGES)[number];
 
 /** One stretch the owner looked at one of Fleet's pages (`fleet`, `session`, …: a route's name), on the page's clock, in ms since 1970. */

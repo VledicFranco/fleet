@@ -7,7 +7,7 @@ import { named, PAGE_BUILD, reloadIntoHub, staleBuild, ui } from '../data/index.
 import { closePanel, Icon, lens, Logo, PageLink, timeOfDay, useFleet, useLost, useMedia, type IconName, type Route } from '../kit/index.ts';
 import { DriveWarning } from '../lysica/index.ts';
 
-type Page = Exclude<Route['name'], 'fleet' | 'session' | 'card'>;
+type Page = Exclude<Route['name'], 'fleet' | 'session' | 'workstream' | 'card'>;
 const PAGES: ReadonlyArray<{ name: Page; icon: IconName; label: string; key: string }> = [
   { name: 'lysica', icon: 'moon', label: 'Lysica', key: 'Y' },
   { name: 'list', icon: 'list', label: 'Everything', key: 'E' },

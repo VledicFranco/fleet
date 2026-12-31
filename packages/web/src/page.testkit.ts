@@ -263,6 +263,7 @@ export function newPage(): void {
   // As a hub from before it: a test of that list says what it holds.
   hub.set('/api/idle/page', () => { throw refusal('no such endpoint', 404); });
   hub.set('/api/state', () => ({ values: {} }));
+  hub.set('/api/workstreams', () => ({ workstreams: [], total: 0 }));
   drawing.clear();
   calls.length = 0;
   scrolls.length = 0;

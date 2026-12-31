@@ -1,7 +1,7 @@
 // A session's domain as the page shows it (A-14, ADR-021): which of the owner's lives a worker works for, by the name the
 // owner gave it in their file, where the owner reads who a session is (its card, its row, its panel). The hub decides it
 // (`SessionInfo.domain`); the page only says it. A fleet without domains shows nothing of them, as before there were any.
-// Also what the pointer shows over a session's card or row, which may cut its names.
+// A task and an objective say theirs in the same words (H-13). Also what the pointer shows over a session's card or row, which may cut its names.
 import type { DEFAULT_DOMAIN, DomainBrief, SessionInfo } from '@fleet/protocol';
 import { Icon } from './icons.tsx';
 import { TAKES_ABOUT } from './takes.tsx';
@@ -19,11 +19,11 @@ export interface DomainShown {
 }
 
 /**
- * A session's domain in words, or null: the fleet has no domains (no file, so every worker is in the built-in one), or the
- * session has none (Lysica works for all of them, a login or a probe for none). An id the hub no longer lists (a session
+ * The domain of a session, a task or an objective in words, or null: the fleet has no domains (no file, so every worker is in
+ * the built-in one), or it has none (Lysica works for all of them, a login or a probe for none, an objective may be in none). An id the hub no longer lists (a session
  * keeps its domain when the file drops it) is shown as it is, never left out.
  */
-export function domainShown(s: Pick<SessionInfo, 'domain' | 'role'>, domains: readonly DomainBrief[] | undefined): DomainShown | null {
+export function domainShown(s: Pick<SessionInfo, 'domain'> & Partial<Pick<SessionInfo, 'role'>>, domains: readonly DomainBrief[] | undefined): DomainShown | null {
   if (!domains?.length) return null;
   // A worker without one counts as in the built-in domain (SessionInfo.domain).
   const id = s.domain ?? (s.role === 'worker' ? BUILT_IN : undefined);

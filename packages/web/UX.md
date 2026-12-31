@@ -264,6 +264,11 @@ Single letters are off as rule 7 says, and while a dialog is open. On Lysica's p
 - What Claude said is set in the page's own letters; the terminal's are the terminal's.
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
+- **An objective's page** (H-13) answers «how does this stand?» from the top down: what it is for and when it is finished, the next step, what it waits for, who works on it, its parts, and then all that happened, the newest
+  first: its first fifty lines, and the rest for a tap. It only reads, so it has no button that changes anything: that is said to Lysica, who may ask what a form could not. Each line says whose hand it is in; what somebody else wrote stands
+  apart under «Somebody else's words», as plain text, and no address in it is a link. A day it waits for is a day where the owner is («Waits until Jan 9», «Its day is today», «Its day was yesterday»). The page calls it an objective, for the owner states
+  objectives; «workstream» is Fleet's own word for the record, which her tools and the activity log use.
+
 ## What asks, and what Lysica says
 
 - **The question is the loudest line of a card.** Who asks stands over it, small, with «Answer by 17:40» where it ends within

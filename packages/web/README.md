@@ -83,7 +83,7 @@ mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), a tool in words, hers an
 
 ## Inside
 Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← `browser` ← `lysica`, `decisions`,
-`plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session` and `measure` ← `session`, `list` (which session is hers is `data`'s
+`plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session`, `measure` and `workstreams` ← `session`, `list` (which session is hers is `data`'s
 `isHerSession`, that `lysica` calls `isLysica`) ← `mission` ← `app` ← `main.tsx`.
 - `kit`: the shared pieces (every measure and control of the look, `tokens.css` and `controls.css`; format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
@@ -99,6 +99,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   camera) ← `Mission.tsx`, which draws of the tasks what `ended.ts` leaves (those that go on, and those whose end the owner has yet to see), lays the tray, the counts with what stands where no decision is counted (one line on a phone: the words, their outline with 0, or the computer that is offline or full as a button that goes to it) and the camera's buttons (`Status.tsx`) and the first steps
   (`Setup.tsx`) over it, keeps the canvas clear of a phone's sheet and tells the shell what the question in that sheet lacks for its answers, so that the conversation under it gives way to that one (`sheet.ts`; `app/split.ts`, `capped`), after her words over her line did where it is a decision card (`app/Chat.tsx`, `fitted`), and takes a task's card to its question in the
   tray (`ask.ts`). On small screens: `packages/e2e/tests/mission-room.spec.ts`.
+- `workstreams`: the owner's objectives (H-13). `words.ts` (what is next, what it waits for, a line of its timeline: whose hand it is in, and whether the words are somebody else's), pure ← `useWorkstreams.ts` (all the open ones, or one with
+  its timeline, asked again at the events that write on one, through `useAnswer` of `kit`, which the tasks use too) ← `ObjectivePanel.tsx` (its page, which only reads).
 - `measure`: when a page is looked at, told to the hub, and the week's line at the canvas's foot (H-12; [README](src/measure/README.md)).
 - `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas
   can no longer show: a new build, Lysica's switch, the hub out of reach), `TopBar.tsx`. The canvas stays mounted under
@@ -142,6 +144,7 @@ form, an opened card whose list moves or changes, and what an answer to a card t
 `session/terminal.test.ts`: what a terminal says while it is not there, and of keys that did not arrive; `session/turns.test.ts` and `session/chat.test.ts`: a worker's conversation from its events, in any order and twice, with nothing made up, which view its page opens on, and which one it goes back to from its browser; `session/covered.test.ts`: where a conversation stands once its browser no longer covers it;
 `kit/asked.test.ts`: a command too long for its place never looks whole, at any height;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them; `mission/sheet.test.ts`: the room kept for a phone's sheet, and a page that stands while the window's height changes;
+`workstreams/words.test.ts` and `workstreams/panel.test.ts`: an objective's day where the owner is, each line of its timeline and whose words it is, its page, and that both are asked for again at each event that writes on one, the end of a linked task too;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie, which failures leave unknown whether it was done,
 whose saved value wins; `data/sent.test.ts`: whether a prompt holds a message, and the order of words that come back; `data/ws.test.ts`: a socket that died or never opens, a network on which one takes up to 15 s to, keys that went nowhere, a suggestion's place, the domains, that the hub's log went back, when a new page, a restarted one or one seen again has been told all that waits); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser

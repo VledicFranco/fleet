@@ -9,7 +9,7 @@ paths:
   in one tap, forms are dialogs with working defaults, nothing is said twice. A UI change that breaks one says why in the
   commit and updates UX.md.
 - Components: `data` ← `kit` ← views (`mission`, `decisions`, `plugins`, `lysica`, `list`, `session`,
-  `new-session`, `browser`, `accounts`, `computers`, `audit`, `vault`) ← `app`; a view imports another only through its `index.ts`.
+  `new-session`, `browser`, `accounts`, `computers`, `audit`, `vault`, `workstreams`) ← `app`; a view imports another only through its `index.ts`.
   `mission` is the canvas with what is fixed over it; a plugin's own card comes in through `plugins/registry.ts`.
   Views never call `fetch` or open a socket: `data/` does.
 - The browser bundle imports runtime helpers from `@fleet/protocol/browser` and types with `import type`.

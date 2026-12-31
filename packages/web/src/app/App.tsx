@@ -17,6 +17,7 @@ import { NewSessionDialog } from '../new-session/index.ts';
 import { CardPanel, Connections, finishLogin } from '../plugins/index.ts';
 import { SessionView } from '../session/index.ts';
 import { VaultView } from '../vault/index.ts';
+import { ObjectivePanel } from '../workstreams/index.ts';
 import { ChatPane, useChatSplit } from './Chat.tsx';
 import { Panel } from './Panel.tsx';
 import { LostNote, Notes, pageKeys, pageOfKey, TopBar } from './TopBar.tsx';
@@ -137,6 +138,7 @@ function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
       const s = fleet.sessions.find((x) => x.id === route.id);
       return { title: s ? sessionName(s) : 'Session', titleId: 'session-name', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
     }
+    case 'workstream': return { title: 'Objective', icon: 'target', size: 'side', key: `workstream/${route.id}`, body: <ObjectivePanel id={route.id} /> };
     case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView task={route.task} /> };
     case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
     case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };

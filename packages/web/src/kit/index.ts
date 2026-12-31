@@ -1,6 +1,6 @@
 // The UI kit every view shares: pure formatting, events in plain words and which of them a session's timeline says, the attention rule, routing and store hooks,
 // the six states everything is in, what of the plugins waits or is wrong, the host a link goes to, a model's bold, code and links as parts and never markup, what to show when something cannot be drawn,
-// the one rule for what asks (a tap answers only what stood still), the question a panel asks and what a yes to it allows, icons, small widgets, the particle field, the vault's rules, the browsers that keep logins and their switch, how much of an account is used and which one can take a session on, a session's domain in words and a session's own worktree (its Remove). Views import it from here, never a file behind it.
+// the one rule for what asks (a tap answers only what stood still), the question a panel asks and what a yes to it allows, icons, small widgets, the particle field, the vault's rules, the browsers that keep logins and their switch, what the hub answers and asks again for, how much of an account is used and which one can take a session on, a session's domain in words and a session's own worktree (its Remove). Views import it from here, never a file behind it.
 export * from './format.ts';
 export * from './events.ts';
 export { timelineOf } from './timeline.ts';
@@ -8,7 +8,7 @@ export * from './attention.ts';
 export * from './host.tsx';
 export { Inl, inline, type Inline } from './inline.tsx';
 // Not freshPage: it is for the tests of route.ts alone.
-export { useFleet, parseRoute, sessionPath, taskPath, connectPath, connectionPath, cardPath, useRoute, useBackCloses, navigate, closePanel, cameAnew, loadedThere, useTick, useLost, useMedia, type Route } from './route.ts';
+export { useFleet, parseRoute, sessionPath, taskPath, workstreamPath, connectPath, connectionPath, cardPath, useRoute, useBackCloses, navigate, closePanel, cameAnew, loadedThere, useTick, useLost, useMedia, type Route } from './route.ts';
 export * from './tone.tsx';
 export * from './plugins.ts';
 export { Safe } from './safe.tsx';
@@ -28,5 +28,6 @@ export { accountRefused, payAt, PLAN_ENDED, planRefused, planTrouble } from './p
 export { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLevel, usageLine, usageNow, usageOld, usageRead, usageSaid, type Stuck } from './usage.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
+export { useAnswer } from './useAnswer.ts';
 export { useActiveTasks, useTask, useTasksToSee } from './useTasks.ts';
 export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull, useNotRead, useRead } from './takes.tsx';
