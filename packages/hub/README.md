@@ -55,7 +55,7 @@ implements it and one element of the list in `parts.ts`, never a change in `even
 ## Domain
 Who may do what (`rules/arbitration.ts`: the owner always; the supervisor never on login or probe sessions, never while
 the owner types, only with the drive grant or, for workers, the owner's "Lysica drives every worker" switch), which
-account takes over a depleted session (`rules/rotation.ts`: the most headroom, one that may still be empty last, also where it is Lysica's or a task's own), which accounts are at the owner's per-account session cap
+account takes over a depleted session (`rules/rotation.ts`: the most headroom, one that may still be empty last, also where it is Lysica's or a task's own; never one refused for its plan, `api/plan-ended.test.ts`), which accounts are at the owner's per-account session cap
 (`rules/caps.ts`: running workers and supervisors plus starts not answered yet; `Hub.rpc` refuses a spawn, revive or
 handoff onto a full account with a 409, every pick skips it, and a rotation it blocked runs once a place frees up),
 what the supervisor may still spend (`rules/budget.ts`, V-4: its workers at once, its starts an hour and its studio

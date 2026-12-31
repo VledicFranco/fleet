@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, recentCwds, rememberCwd, ui, useDraft, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, usageOld, usageRead, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { accountRefused, baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, PLAN_ENDED, relTime, shortPath, burstFrom, usageNow, usageOld, usageRead, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { another, begun, inBox, keepUnsent, LOST, NoAnswer, opens, putInBox, started, taken, WORDS, type Doubt, type Unsent } from './start.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
@@ -160,7 +160,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
   const ready = accounts.filter((a) => a.nodeId === nodeId && a.status === 'ready');
   /** Logged in and used up: another login is not what it lacks. */
-  const spent = accounts.filter((a) => a.nodeId === nodeId && a.status === 'depleted').map((a) => `${a.name} is ${outOfUsage(a)}`).join(', ');
+  const spent = accounts.filter((a) => a.nodeId === nodeId && a.status === 'depleted').map((a) => (accountRefused(a) ? `${a.name} cannot be used (${PLAN_ENDED})` : `${a.name} is ${outOfUsage(a)}`)).join(', ');
   const derivedName = useMemo(() => {
     const base = baseName(cwd.trim()) || 'session';
     const taken = new Set(sessions.filter((s) => s.state !== 'exited').map((s) => s.name));

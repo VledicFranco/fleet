@@ -6,6 +6,7 @@ export * from './context.ts';
 export * from './classify.ts';
 export * from './asks-for.ts';
 export * from './limit.ts';
+export { planRefusal } from './refusal.ts';
 export * from './box.ts';
 export * from './cli.ts';
 export * from './transcript.ts';

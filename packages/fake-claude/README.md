@@ -12,7 +12,7 @@ dependencies at run time.
   `--append-system-prompt`, `--tools`; one it does not know is ignored), and `--version` and `auth status`.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_ANSWERS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
-  `FAKE_CLAUDE_READ_MS`, `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage, an `email` in
+  `FAKE_CLAUDE_READ_MS`, `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage (`"refused": true`: its plan has ended or is unpaid, so each turn is refused and `/usage` has no figures), an `email` in
   `<configDir>/.fake-credentials.json` whom it is logged in as (beside it `"asks": true`: it asks whose a conversation is although that is turned off; `"statusMs"`: how long `auth status` takes to answer).
 
 ## Boundary
@@ -43,7 +43,7 @@ conversation, `/clear`, `/compact` and a copy), `flows.mjs`
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
-`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, `src/context.test.ts` for what a hook tells it, `src/another-account.test.ts` for a conversation begun under another login, `src/words.test.ts` for what it tells of its words, `src/tools.test.ts` for a tool's hooks and `src/browse.test.ts` for a page opened through an MCP server (a stand-in one), all on
+`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, `src/context.test.ts` for what a hook tells it, `src/another-account.test.ts` for a conversation begun under another login, `src/words.test.ts` for what it tells of its words, `src/tools.test.ts` for a tool's hooks, `src/refused.test.ts` for a plan that has ended and `src/browse.test.ts` for a page opened through an MCP server (a stand-in one), all on
 `src/pty.testkit.ts`): drives it through a real PTY and a headless xterm
 exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume, hooks and what they tell it. The
 whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two

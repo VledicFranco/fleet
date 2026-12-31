@@ -97,8 +97,10 @@ function mainLines(W, rule) {
     const bar = (pct) => '█'.repeat(Math.max(0, Math.min(50, Math.round(pct / 2)))).padEnd(50);
     bottom = [
       rule('▔'), L('  Settings  Status   Config   Usage   Stats', COLOR.bold), L(),
+      ...(u.refused ? [L('  No usage to show', COLOR.gray), L()] : [
       L('  Current session', COLOR.bold), L(`  ${bar(u.sessionPct)} ${u.sessionPct}% used`), L('  Resets 3pm (Etc/UTC)', COLOR.gray), L(),
       L('  Current week (all models)', COLOR.bold), L(`  ${bar(u.weekPct)} ${u.weekPct}% used`), L('  Resets Dec 16 at 10pm (Etc/UTC)', COLOR.gray), L(),
+      ]),
       L('  ←/→ to switch · esc to close', COLOR.gray),
     ];
   } else if (S.moveTo) {

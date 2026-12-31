@@ -7,11 +7,12 @@
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { usageNow } from '@fleet/protocol/browser';
 import { relTime, whenText } from './format.ts';
+import { accountRefused, payAt, PLAN_ENDED, planRefused } from './plan.ts';
 
 export { usageNow } from '@fleet/protocol/browser';
 
 /** What is said in the place of its figures, or of when they were read: what keeps it from being used, or that nobody read them yet. */
-export const usageLine = (a: AccountInfo): string => (a.status === 'needs-login' ? 'needs a login' : a.status === 'depleted' ? 'out of usage' : 'not measured');
+export const usageLine = (a: AccountInfo): string => (a.status === 'needs-login' ? 'needs a login' : accountRefused(a) ? PLAN_ENDED : a.status === 'depleted' ? 'out of usage' : 'not measured');
 
 export type UsageLevel = 'none' | 'low' | 'mid' | 'high';
 /** How near its limit a figure is: calm, from 70% a warning, from 90% near the limit; an `old` one says nothing of now, so it has none. The colours are app.css's. */
@@ -27,9 +28,9 @@ const OLD_MS = 75 * 60_000;
 /** When its usage was last read, by Fleet's own check or a session's statusline: «read 4m ago»; '' where it never was. */
 export const usageRead = (a: AccountInfo): string => (a.usage && !Number.isNaN(Date.parse(a.usage.observedAt)) ? `read ${relTime(a.usage.observedAt)}` : '');
 
-/** Both of its figures in words, for who hears the page: «Week 38% used, 5 h 12% used, read 4m ago»; that it is out of usage goes first. */
+/** Both of its figures in words, for who hears the page: «Week 38% used, 5 h 12% used, read 4m ago»; that it is out of usage goes first. Of one that is refused they say nothing. */
 export function usageSaid(a: AccountInfo, now: number): string {
-  if (a.status === 'needs-login') return usageLine(a);
+  if (a.status === 'needs-login' || accountRefused(a)) return usageLine(a);
   const { week, fiveHours } = usageNow(a, now), out = a.status === 'depleted', old = usageOld(a, now);
   const figure = (of: string, pct: number | null) => pct !== null && `${of} ${Math.round(pct)}% used${!out && usageLevel(pct, old) === 'high' ? ', near its limit' : ''}`;
   const figures = [figure('Week', week), figure('5 h', fiveHours)].filter(Boolean);
@@ -94,8 +95,9 @@ function limits(s: Pick<SessionInfo, 'accountId' | 'limitHit'>, sessions: readon
 /** What Claude Code said last of the limit that holds a session up, to it or to another session of its account: the hour in its own words may be over by now. */
 export const saidLast = (s: Pick<SessionInfo, 'accountId' | 'limitHit'>, sessions: readonly SessionInfo[]): string => limits(s, sessions).at(-1)?.message ?? '';
 
-/** Whether a limit is known to be over: nothing is used up as last read, and what it named has ended, or a look at /usage since found some left. */
+/** Whether a limit is known to be over: nothing is used up as last read, and what it named has ended, or a look at /usage since found some left. (Asked of a ready account alone: a refused plan is over with that.) */
 function over(hit: Limit, a: AccountInfo, now: number): boolean {
+  if (planRefused(hit.message)) return !last(a, now);
   const since = Date.parse(hit.at), of = limitOf(hit.message), all = windows(a), u = a.usage;
   if (!of || last(a, now)) return false;
   // A window that began since is told only with an answer to somebody who went on. One that was running then may have ended: its end was told, and is past.
@@ -118,8 +120,9 @@ export function usageAgain(s: Pick<SessionInfo, 'accountId' | 'limitHit'>, a: Ac
   return last(a, now)?.text || hits.some((h) => resets(h.message)) ? null : 'maybe';
 }
 
-/** «out of usage until 17:40»; in Claude Code's words where Fleet has no hour. `said`: what it said as the limit was hit. */
+/** «out of usage until 17:40»; in Claude Code's words where Fleet has no hour. `said`: what it said as the limit was hit. Of a refused plan that, and no hour. */
 export function outOfUsage(a: AccountInfo | undefined, said: string | null = a?.depletedReason ?? null, now = Date.now()): string {
+  if (a ? accountRefused(a) : planRefused(said)) return PLAN_ENDED;
   const back = usageBack(a, now), text = last(a, now)?.text;
   return back ? `out of usage until ${back}` : ['out of usage', text ? `resets ${text}` : resets(said ?? '')].filter(Boolean).join(' · ');
 }
@@ -140,7 +143,7 @@ export function stuckOnUsage(s: Pick<SessionInfo, 'nodeId' | 'accountId' | 'limi
   if (again === 'known') return { says: 'Its account has usage again: tell it to go on.', goOn: true };
   // When is said only where its own words, which stand beside this, do not say it.
   const text = last(own, now)?.text, said = text ? `resets ${text}` : resets(saidLast(s, sessions)), end = usageBack(own, now) || (s.limitHit?.message.includes(said) ? '' : said);
-  const go = again === 'maybe' ? 'tell it to go on: its own may have some again' : `tell it to go on once its own has some again${end ? ` (${end})` : ''}`;
+  const go = own && accountRefused(own) ? `pay for its own (${payAt(own)}) and tell it to go on once that is ready` : again === 'maybe' ? 'tell it to go on: its own may have some again' : `tell it to go on once its own has some again${end ? ` (${end})` : ''}`;
   if (own?.status === 'needs-login') return { says: `${own.name} is not logged in to Claude. Log it in, then ${go}.`, logIn: own };
   const rest = others(s, accounts), logIn = rest.find((a) => a.status === 'needs-login'), checked = rest.find((a) => a.status === 'unknown');
   if (logIn) return { says: `${logIn.name} is not logged in to Claude. Logged in, it can take this on if it has usage left. Or ${go}.`, logIn };

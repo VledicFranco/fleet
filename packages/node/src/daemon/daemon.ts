@@ -326,7 +326,7 @@ export class Daemon implements RpcTarget {
       chainStatuslineFor: (id) => this.accounts.statuslineFor(id),
       loginFor: (id) => { const { name, email } = this.accounts.must(id); return { account: name, email: email ?? null }; },
       changed: (s) => this.sessionChanged(s),
-      event: (s, kind, data) => this.emit(s, kind, data),
+      event: (s, kind, data) => { this.emit(s, kind, data); this.accounts.turned(s, kind); },
       hubReadsWhole: () => this.digests.answers,
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),

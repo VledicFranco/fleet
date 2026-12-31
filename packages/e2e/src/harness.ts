@@ -322,8 +322,8 @@ export class Fleet {
     return this.account(name);
   }
 
-  /** fake-claude reads usage from <configDir>/.fake-usage.json (tests set depletion this way). */
-  setFakeUsage(a: AccountInfo, usage: { weekPct: number; sessionPct: number }): void {
+  /** fake-claude reads usage from <configDir>/.fake-usage.json (tests set depletion this way, and a plan that has ended or is unpaid: `refused`). */
+  setFakeUsage(a: AccountInfo, usage: { weekPct: number; sessionPct: number; refused?: true }): void {
     fs.writeFileSync(path.join(a.configDir, '.fake-usage.json'), JSON.stringify(usage));
   }
 

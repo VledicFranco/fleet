@@ -2,7 +2,7 @@
 // one note (notes/, the queue and the limit she has for every such note), and asks the owner where telling her brought nothing. What it
 // keeps is on the hub's file (ADR-016): how often she was told of each, what was left, which question waits. So a restart or a release
 // begins no count anew. It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
-import { asksToChoose, LEAVE_HOURS, LEAVE_REASONS, STANDING_STATES, type Actor, type DecisionCard, type FleetEvent, type IdleBrief, type IdleHeld, type NewDecisionCard, type SessionInfo, type StandingState, type StandingWorker } from '@fleet/protocol';
+import { asksToChoose, LEAVE_HOURS, LEAVE_REASONS, planRefused, STANDING_STATES, type Actor, type DecisionCard, type FleetEvent, type IdleBrief, type IdleHeld, type NewDecisionCard, type SessionInfo, type StandingState, type StandingWorker } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { AGAIN_MS, TYPINGS, type HerNotes } from '../notes/index.ts';
@@ -199,7 +199,7 @@ export class IdleDesk {
     if (!this.notes.past(n.at, Math.max(asks.length ? IDLE.permissionSpacingMs : IDLE.spacingMs, n.fails ? AGAIN_MS(n.fails) : 0))) return;
     if (!this.notes.free(her, 'workers')) return;
     const at = this.now(), no = n.no + 1, was = this.workers.all();
-    const note = standingNote(of.map((x) => ({ id: x.s.id, state: x.s.state, ownerEnds: endsThere(x.kept), chooses: asksToChoose(x.s.pendingPermission) })), no);
+    const note = standingNote(of.map((x) => ({ id: x.s.id, state: x.s.state, refused: x.s.state === 'limited' && planRefused(x.s.limitHit?.message), ownerEnds: endsThere(x.kept), chooses: asksToChoose(x.s.pendingPermission) })), no);
     this.hub.db.atomic(() => {
       this.last.set('lysica', { no, at, fails: n.fails, typing: { her: her.id, note, of: of.map((x) => ({ id: x.s.id, was: was.has(x.s.id) ? x.kept : null })) } });
       for (const { s, standing: { stop }, kept } of of) {

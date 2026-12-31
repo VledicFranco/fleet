@@ -4,7 +4,7 @@
 // so the provenance gate knows what is in it.
 import type { Integrity } from '@fleet/harness';
 import type { MemoryStore } from '@fleet/memory';
-import { WORKERS_SUBJECT, type DigestAsk, type PluginState, type SessionInfo } from '@fleet/protocol';
+import { accountRefused, WORKERS_SUBJECT, type DigestAsk, type PluginState, type SessionInfo } from '@fleet/protocol';
 import { LYSICA_RETIRED, type Hub } from '../fleet/index.ts';
 import { isLysica, readList } from '../lysica/index.ts';
 import { lowest, MEMORY_READ } from '../rules/index.ts';
@@ -98,7 +98,7 @@ export class Digest {
     return {
       cards: [...this.cards.unanswered(), ...tray.asked],
       // As the tray has it (web kit/tone.tsx `accountTone`): one on a computer that does not answer is not known to be logged out.
-      accounts: [...accounts.values()].filter((a) => a.status === 'needs-login' && nodes.get(a.nodeId)?.online === true),
+      accounts: [...accounts.values()].filter((a) => (a.status === 'needs-login' || accountRefused(a)) && nodes.get(a.nodeId)?.online === true),
       connections: tray.connections,
       found: tray.found,
       // All of them, though few are shown: the newest one that arrived is a change.

@@ -5,6 +5,7 @@ import type { AccountInfo, FleetEvent, NodeInfo, Report, Reported, RuleWhy, Sess
 import { picturesText, reportOf, withoutPictures } from '@fleet/protocol/browser';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
+import { PLAN_ENDED, planRefused } from './plan.ts';
 import { copyLine } from './worktree.ts';
 
 const EVENT_TEXT: Record<string, string> = {
@@ -241,7 +242,7 @@ export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], acc
   const session = () => { const s = sessions.find((x) => x.id === e.sessionId); return s ? sessionName(s) : 'A session'; };
   const account = (id: unknown) => accounts.find((a) => a.id === id)?.name ?? 'An account';
   if (e.kind === 'rotation.complete') return { tone: 'ok', title: `${session()} switched accounts${e.data.resumed === false ? '' : ' and kept going'}`, body: typeof e.data.to === 'string' ? `Now on ${account(e.data.to)}` : undefined };
-  if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') return { tone: 'warn', title: `${session()} is out of usage`, body: rotationToastDetail(e) };
+  if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') return { tone: 'warn', title: `${session()} ${planRefused(sessions.find((x) => x.id === e.sessionId)?.limitHit?.message) ? `stopped: ${PLAN_ENDED}` : 'is out of usage'}`, body: rotationToastDetail(e) };
   const cut = cutText(e) ?? 'Its computer restarted', why = String(e.data.why ?? '');
   if (e.kind === 'cut.resumed') {
     const many = wentOn(e, page.events), computer = page.nodes.find((n) => n.id === e.nodeId)?.name ?? 'a computer', key = e.nodeId ? { key: `cut.resumed ${e.nodeId}` } : {};
@@ -249,7 +250,7 @@ export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], acc
     return { tone: 'ok', title: `${session()} goes on by itself`, body: `${cut}.${e.data.cut === 'question' ? ' It asks again if it still needs one.' : ''}`, ...key };
   }
   if (staysCut(e)) return { tone: 'warn', title: `${session()} does not go on by itself`, body: `${cut}: ${why}` };
-  if (e.kind === 'account.depleted') return { tone: 'warn', title: `${account(e.accountId)} ran out of usage` };
+  if (e.kind === 'account.depleted') return { tone: 'warn', title: refused(e) ? `${account(e.accountId)} cannot be used: ${PLAN_ENDED}` : `${account(e.accountId)} ran out of usage` };
   if (e.kind === 'node.disconnected' && e.data.update !== true) return { tone: 'warn', title: `${String(e.data.name ?? 'A computer')} went offline` };
   return null;
 }
@@ -272,7 +273,11 @@ const cameBack = (e: FleetEvent): boolean => String(e.data.source).startsWith('w
 /** The owner's own schedule by its id in their file (hub time-place/), when that is where an event came from. */
 const scheduleOf = (e: FleetEvent): string | undefined => /^clock\.(.+)$/.exec(String(e.data.source))?.[1];
 
+/** An account's plan was refused: the event is that of one that ran out, and its reason is the refusal's words. */
+const refused = (e: FleetEvent): boolean => e.kind === 'account.depleted' && typeof e.data.reason === 'string' && planRefused(e.data.reason);
+
 export function eventText(e: FleetEvent): string {
+  if (refused(e)) return 'Account cannot be used: its plan ended or is unpaid';
   if (e.kind === 'rule.failed' && e.data.unsure) return 'What a rule of yours allowed may not have gone through';
   if (e.kind === 'rule.used' && e.data.failed) return e.data.unsure ? 'May not have ended a worker under a rule of yours' : 'Could not end a worker under a rule of yours';
   if (e.kind === 'event.kept' && scheduleOf(e)) return 'A schedule of yours came due and waits for Lysica';

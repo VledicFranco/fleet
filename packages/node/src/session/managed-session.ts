@@ -16,7 +16,7 @@ import { Marks } from './marks.ts';
 import { holdsWords, type NoteGuard } from './note.ts';
 import { Pictures, picturesDir } from './pictures.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
-import { NO_WORDS, exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
+import { exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
 import { writeSettings } from './settings.ts';
 import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
@@ -352,7 +352,7 @@ export class ManagedSession {
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
-    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited, new Date(Date.now() - HOOK_COMES_MS).toISOString());
+    if (o.limited !== null) this.markLimited(o.limited, new Date(Date.now() - HOOK_COMES_MS).toISOString());
     // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
     if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
     this.host.event(this, `hook.${String(p.hook_event_name)}`, { ...o.data, ...this.words?.before(p) });

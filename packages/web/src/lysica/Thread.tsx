@@ -7,7 +7,7 @@
 import { memo, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, CHOOSE_THERE, DISMISS, Icon, Inl, navigate, PageLink, useLost, useQuestion, whenText, type Question } from '../kit/index.ts';
+import { AnswerButton, CHOOSE_THERE, DISMISS, Icon, Inl, navigate, PageLink, planRefused, useLost, useQuestion, whenText, type Question } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import type { ActIcon } from './asked.ts';
 import { answerable, blocks, isPrompt, offers, type Pending, type ThreadItem } from './chat.ts';
@@ -203,7 +203,7 @@ export function Thread({ items, pending, session, history, whole = history === '
   const lost = useLost() !== null; // nothing turns while the hub is out of reach
   const busy = !lost && (session.state === 'busy' || session.state === 'spawning');
   const isEmpty = list.length + pending.length === 0;
-  const note = threadNote(history, isEmpty, session.state, lost);
+  const note = threadNote(history, isEmpty, session.state, lost, planRefused(session.limitHit?.message));
   const own = useQuestion(question === undefined && session.state === 'awaiting-permission' ? session : null), q = question === undefined ? own : question;
   const today = new Date().toDateString();
   const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;

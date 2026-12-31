@@ -39,4 +39,5 @@ export * from './persona.ts';
 export * from './idle.ts'; // workers that stand still, what she may decide of one, and how the owner wants it (ADR-038)
 export * from './told.ts'; // what the owner has yet to hear of ended work (A-25)
 export { USAGE_LASTS, usageNow, usageSpent } from './usage.ts';
+export { accountRefused, planRefused } from './plan.ts';
 export * from './supervisor.ts'; // the tools that answer states only, the guard on the names and folders they show, the header her MCP says so by (A-3)

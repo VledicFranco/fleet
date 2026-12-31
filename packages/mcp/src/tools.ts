@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
-  RELEASE_ANSWER_MS, VAULT_NAME, WORKTREE_SPAWN_MS, FOLDER_SHOWN_MAX, NAME_BY_SUPERVISOR, NAME_SHOWN_MAX, WORKTREE_BRANCH, asIdentifier, askedTool, byHand, usageNow,
+  RELEASE_ANSWER_MS, VAULT_NAME, WORKTREE_SPAWN_MS, FOLDER_SHOWN_MAX, NAME_BY_SUPERVISOR, NAME_SHOWN_MAX, WORKTREE_BRANCH, accountRefused, asIdentifier, askedTool, byHand, usageNow,
   type AccountInfo, type Asked, type NodeResources, type SessionInfo, type FleetState, type Rollout,
   type IdleBrief,
 } from '@fleet/protocol';
@@ -104,7 +104,7 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet, in states, counts and ids: nodes (online), accounts (status; how much of the week and of the five hours is used, in %, null where nobody knows, and when that was read: usageReadAt), the owner\'s domains (their jobs, businesses, home), sessions (state, the tool a question asks for, domain; `gate`: a question no tool asks, `other` for one in its terminal, `otherFolder` for one about another folder than its own: both the owner answers there), your prompts that wait for the owner\'s yes (pendingSuggestions, by id), how many outside events wait for you (eventsWaiting: fleet_events), how many workers stand still (workersIdle: fleet_idle; `held`: why no note about them comes now: off, hour or day for so many notes, account for yours running low; `notes`: how many came in the last hour and day) and how many commits the live release brought (release.changes). A session\'s name or folder shown as null is withheld: fleet_last_message has it. A worker\'s words (its prompt, its reply, its question, its screen) and your suggestions\' are fleet_last_message\'s and fleet_read_screen\'s. With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now. A node with byHand runs Fleet from a folder of its code: its release is null and a rollout has it as skipped, which is meant so.', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet, in states, counts and ids: nodes (online), accounts (status; how much of the week and of the five hours is used, in %, null where nobody knows, and when that was read: usageReadAt; planEnded: refused, for its plan ended or is unpaid, which only the owner mends), the owner\'s domains (their jobs, businesses, home), sessions (state, the tool a question asks for, domain; `gate`: a question no tool asks, `other` for one in its terminal, `otherFolder` for one about another folder than its own: both the owner answers there), your prompts that wait for the owner\'s yes (pendingSuggestions, by id), how many outside events wait for you (eventsWaiting: fleet_events), how many workers stand still (workersIdle: fleet_idle; `held`: why no note about them comes now: off, hour or day for so many notes, account for yours running low; `notes`: how many came in the last hour and day) and how many commits the live release brought (release.changes). A session\'s name or folder shown as null is withheld: fleet_last_message has it. A worker\'s words (its prompt, its reply, its question, its screen) and your suggestions\' are fleet_last_message\'s and fleet_read_screen\'s. With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now. A node with byHand runs Fleet from a folder of its code: its release is null and a rollout has it as skipped, which is meant so.', {}, async () => {
     // The rest stands without the count. A hub from before outside events has no such route (404): left out. Any other
     // failure is said, or events could wait with nobody knowing: in Fleet's fixed words (the status code, or that the hub
     // did not answer), never the failure's text, since this answer counts as states only.
@@ -134,7 +134,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return {
       release: st.hub ? { hub: st.hub.release, releasing: st.hub.releasing, branch: st.hub.branch, rollout: rolloutState(st.hub.rollout, new Set(st.nodes.filter(byHand).map((n) => n.id))), changes } : undefined,
       nodes: st.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, claude: n.claudeVersion, roots: n.roots, release: n.release ?? null, byHand: byHand(n) ? BY_HAND : undefined, takes: nodeTakes(n.id) })),
-      accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, ...figures(a), depletedUntil: a.depletedUntil ?? null })),
+      accounts: st.accounts.map((a) => ({ id: a.id, name: a.name, node: st.nodes.find((n) => n.id === a.nodeId)?.name, status: a.status, ...figures(a), depletedUntil: a.depletedUntil ?? null, planEnded: accountRefused(a) || undefined })),
       sessions: st.sessions.filter((s) => s.role !== 'probe').map((s) => ({ ...sessionState(s, st), takes: sessionTakes(s) })),
       // Each field picked, as everywhere in this answer: one the hub adds later stays out until it is named here.
       domains: st.domains?.length ? st.domains.map(({ id, name }) => ({ id, name })) : undefined,
@@ -256,10 +256,10 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
 
   tool('fleet_probe_usage', "Refresh an account's usage via Claude Code's /usage panel (no tokens spent).", { account: z.string() }, async (a) => {
     const acc = await c.resolveAccount(a.account);
-    const { id, name, status, usage, depletedUntil } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
-    // Figures and times only: never depletedReason, nor the reset times as the panel words them, which are lines of a screen.
+    const { id, name, status, usage, depletedUntil, depletedReason } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
+    // Figures and times only, and whether its plan is refused: never depletedReason, nor the reset times as the panel words them, which are lines of a screen.
     const figures = usage ? { weekPct: usage.weekPct, weekResetsAt: usage.weekResetsAt, sessionPct: usage.sessionPct, sessionResetsAt: usage.sessionResetsAt, observedAt: usage.observedAt, source: usage.source } : null;
-    return { id, name, status, usage: figures, depletedUntil };
+    return { id, name, status, usage: figures, depletedUntil, planEnded: accountRefused({ status, depletedReason }) || undefined };
   });
 
   tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main). You may release only when the owner has switched it on (403 otherwise), and only the branch's current tip. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. One that runs Fleet from a folder of its code is left out on purpose: its owner updates it by hand. Returns at once: follow it in fleet_status (release) and the events.", {

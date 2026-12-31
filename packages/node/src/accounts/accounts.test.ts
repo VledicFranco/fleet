@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AccountInfo, Usage } from '@fleet/protocol';
-import { afterLimit, afterUsage, loginAfterAuth, nextCheck, dueForCheck, USAGE_CHECK_MS, type Checked, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
+import { afterLimit, afterTurn, afterUsage, loginAfterAuth, underNewLogin, nextCheck, dueForCheck, USAGE_CHECK_MS, type Checked, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
 
 const acc = (over: Partial<AccountInfo> = {}) => ({ id: 'a', nodeId: 'n', name: 'main', configDir: '/c', status: 'ready', usage: null, ...over }) as AccountInfo;
 const usage = (weekPct: number, source: Usage['source'] = 'statusline'): Usage => ({ weekPct, sessionPct: 1, observedAt: '2026-01-01T00:00:00Z', source, weekResetsAt: '2026-01-05T00:00:00Z' });
@@ -54,6 +54,41 @@ test('AUTO-USAGE: an old full figure drawn again calls no account out of usage t
   for (const a of [acc({ usage: { ...old, observedAt: '2026-01-01T04:00:00.000Z' } }), acc({ usage: usage(41, 'probe') }), acc({ status: 'depleted', depletedReason: 'usage at 100%', depletedUntil: '2026-01-01T09:30:00.000Z', usage: usage(100, 'probe') })]) {
     assert.deepEqual(afterUsage(a, old, now), { account: a, event: null });
   }
+});
+
+const ENDED = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+/** An account Claude Code refuses, whose last figures had its week used up, as on the computer where it was first seen. */
+const refused = (over: Partial<AccountInfo> = {}) => afterLimit(acc({ usage: usage(100, 'probe'), ...over }), ENDED);
+
+test('PLAN-ENDED: a refused plan names no time at which it ends, and none is made up: no hour brings the account back', () => {
+  const a = refused();
+  assert.deepEqual([a.status, a.depletedUntil, a.depletedReason], ['depleted', null, ENDED]);
+  assert.equal(resetPassed(a, Date.parse('2999-01-01T00:00:00Z')), false);
+  assert.deepEqual([afterLimit(a, 'weekly limit').depletedReason, typeof afterLimit(a, 'weekly limit').depletedUntil], ['weekly limit', 'string'], 'one at a limit since is paid for, and comes back by its hour');
+});
+
+test('PLAN-ENDED: a check that reads figures ends it, also one nobody asked for; read as used up the account is out of usage until its reset; what a session draws ends nothing', () => {
+  for (const routine of [true, false]) {
+    const { account, event } = afterUsage(refused(), usage(12, 'probe'), new Date(), routine);
+    assert.deepEqual([account.status, account.depletedReason, event?.kind], ['ready', null, 'account.recovered']);
+  }
+  const { account, event } = afterUsage(refused({ usage: null }), usage(100, 'probe'), new Date('2026-01-01T00:00:00Z'), true);
+  assert.deepEqual([account.status, account.depletedReason, account.depletedUntil, event?.kind], ['depleted', 'usage at 100%', '2026-01-05T00:00:00Z', 'account.depleted']);
+  for (const pct of [12, 100]) { const drawn = afterUsage(refused({ usage: usage(100) }), { ...usage(pct), observedAt: '2026-01-02T00:00:00Z' }); assert.deepEqual([drawn.account.status, drawn.account.depletedReason, drawn.event], ['depleted', ENDED, null], String(pct)); }
+});
+
+test('PLAN-ENDED: a turn that goes through ends it, and is nothing to any other account', () => {
+  const { account, event } = afterTurn(refused());
+  assert.deepEqual([account.status, account.depletedUntil, account.depletedReason, event], ['ready', null, null, { kind: 'account.recovered', data: { reason: 'a turn went through' } }]);
+  for (const a of [acc(), acc({ status: 'needs-login' }), afterLimit(acc(), 'weekly limit')]) assert.deepEqual(afterTurn(a), { account: a, event: null });
+});
+
+test('PLAN-ENDED: the same login again says nothing of what was paid; another login is another plan, and ready', () => {
+  assert.equal(statusAfterAuth(refused(), true), 'depleted');
+  const out = { ...refused({ usage: null }), status: 'needs-login' as const };
+  assert.equal(statusAfterAuth(out, true), 'depleted', 'also with a time without a login in between');
+  for (const a of [refused(), out]) { const next = underNewLogin(a); assert.deepEqual([statusAfterAuth(next, true), next.depletedReason, next.usage], ['ready', null, null]); }
+  assert.deepEqual([underNewLogin(afterLimit(acc(), 'weekly limit')).status, underNewLogin(afterLimit(acc(), 'weekly limit')).depletedReason], ['depleted', 'usage at 100%'], 'one at a limit is read first, as before');
 });
 
 test('a limit notice depletes until the reset; the reset passing recovers it', () => {

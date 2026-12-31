@@ -130,6 +130,21 @@ test('an account without a login asks for it, and goes on with the one that is o
   assert.deepEqual(open.options.map((o) => [o.answer, o.to]), [['go', '/session/id-login']]);
 });
 
+test('PLAN-ENDED: an account that is refused for its plan waits for the owner once, with where that is mended, however many of its sessions stopped there; one that another account can take on asks for itself', () => {
+  const ENDED = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  const limitHit = { at: '2026-01-01T11:00:00Z', message: ENDED }, sessions = ['one', 'two', 'three'].map((name) => session(name, 'limited', { limitHit }));
+  const refused = account('a', 'depleted', { depletedUntil: null, depletedReason: ENDED });
+  const all = decide({ ...none, sessions, accounts: [refused] }), [only] = all;
+  assert.deepEqual([all.map((d) => d.kind), waitingCount(all, []), holdsUp(only)], [['account'], 1, true]);
+  assert.deepEqual([only.who, only.what, only.accountId], ['a', 'cannot be used: its plan has ended, or a payment is past due', 'a']);
+  assert.deepEqual(only.options.map((o) => [o.answer, o.label, o.href ?? o.to]), [['link', 'Open billing', 'https://claude.ai/settings/billing'], ['go', 'Claude accounts', '/accounts']], 'a page to look at: nothing is paid from here');
+  assert.deepEqual(decide({ ...none, sessions: [], accounts: [refused] }).map((d) => d.key), decide({ ...none, sessions, accounts: [{ ...refused, email: 'x' }] }).map((d) => d.key), 'and it is the same one, whatever else changes');
+  assert.deepEqual(decide({ ...none, sessions, accounts: [refused, account('b', 'ready')] }).map((d) => d.kind), ['limited', 'limited', 'limited', 'account'], 'each can be moved');
+  assert.deepEqual(decide({ ...none, sessions: [session('moved', 'idle', { accountId: 'b' })], accounts: [refused, account('b', 'ready')] }).map((d) => d.kind), ['account'], 'one that was moved asks for nothing');
+  assert.deepEqual(decide({ ...none, online: new Set<string>(), accounts: [refused] }), [], 'nor does an account whose computer is away');
+  assert.deepEqual(decide({ ...none, accounts: [account('a', 'depleted', { depletedReason: 'usage at 100%' })] }), [], 'one out of usage comes back by itself');
+});
+
 test('what waits in a plugin: each item with its own buttons and whose account it is, and what a model wrote apart', () => {
   const p = plugin({ cards: [card([
     waiting('ana', '2026-01-01T09:00:00Z', { who: 'Ana', detail: 'Shall we?', gist: 'asks to meet', href: 'https://slack.com/x', actions: [{ id: 'seen', label: 'Seen' }] }),

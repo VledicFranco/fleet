@@ -7,7 +7,7 @@
 // that timed out but happened, or a superseded one the owner is typing into when its computer comes back), the one the owner used last stays and
 // the other is retired. The keeper never gives up her conversation on its own; the owner may ("start her afresh"). The hub's keeper
 // (fleet/keeper.ts) carries the plan out. Pure.
-import { folderKey, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { accountRefused, folderKey, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import { ignoresCase, leavesFor, pickAccount } from '../rules/index.ts';
 import { LYSICA_NAME } from './persona.ts';
 
@@ -146,6 +146,7 @@ export function planKeep(i: KeepInput): KeepPlan {
     // The cap, not usage, when an account would take her but for its session cap (H-3).
     const capped = ownOkButFull(own, i) || pickAccount(i.accounts, exited.nodeId, [exited.accountId], i.now) !== null;
     if (capped) return { do: 'wait', reason: `every account on ${where} with headroom is at its session cap; she resumes when a place frees up, or start her afresh` };
+    if (own && accountRefused(own)) return { do: 'wait', reason: `her account's plan has ended or is unpaid, and no other on ${where} has headroom for her; she resumes when one does, or start her afresh` };
     return { do: 'wait', reason: `no account on ${where} has headroom for her; she resumes when one does, or start her afresh` };
   }
 

@@ -53,7 +53,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   lines where it is alone. What it needs is said beside its name in any case («out of usage»), and whole in the tray.
 - **Which account it spends** (H-14). At rest it is said in words, and no line is drawn: with twenty sessions a line each is a
   tangle nobody reads. A session's card names its account, from mid-way too, and so do the words under Lysica's face. An
-  account's card says both its limits («Week 38%», «5 h 95%») and when they were read («read 4m ago», ADR-047), or «out of usage», «needs a login» or
+  account's card says both its limits («Week 38%», «5 h 95%») and when they were read («read 4m ago», ADR-047), or «out of usage», «plan ended or unpaid» in the place of figures (ADR-NNN), «needs a login» or
   «not measured». From mid-way, which is how a phone opens, the two figures are the largest thing on it. Each stands on a ground of its level's colour, on the card and on the
   accounts page: green, amber from 70%, light red from 90%, its letters at 7:1 or more. The number says the level too, so the colour is never alone, and who hears the page hears «near its limit». Read more than 75 minutes ago, a figure keeps its number and has no level: it stands on grey, and New session says when it was read. The page has one palette, dark, whatever the phone is set to. A figure that is over is not said, nor on the accounts page or in New session: its window has started again, or
   the account was out of usage and is back. A check of `/usage` reads the reset only as words, not as
@@ -129,7 +129,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 
 | State | Shape | Means |
 |---|---|---|
-| needs you | filled amber diamond, `!` | a permission, a folder's trust, a setup screen, a question in its terminal, a suggestion or a task waits; a session is out of usage; an account or a connection has to log in; a connection lacks a setting; a computer starts no new worker until there is room or its limit is mended |
+| needs you | filled amber diamond, `!` | a permission, a folder's trust, a setup screen, a question in its terminal, a suggestion or a task waits; a session is out of usage; an account's plan ended or is unpaid (once, however many of its sessions stopped, with a link to Claude's own billing page); an account or a connection has to log in; a connection lacks a setting; a computer starts no new worker until there is room or its limit is mended |
 | broken | filled red octagon, × | a connection cannot be read; a release stopped on a computer |
 | working | violet ring with a turning arc | a session starts or works; a task runs; a release rolls out; a connection reads for the first time |
 | done | green ring, check; a grey ring with a cross for a task that ended unsolved, which is Lysica's to act on, so it is neither filled nor counted | finished: a session that ended, a task that is done, a plugin's card that says so |
@@ -309,7 +309,7 @@ Single letters are off as rule 7 says, and while a dialog is open. On Lysica's p
   to the first line of the first answer that was finished in that time, if they stood at its end; with none, to its end, or, where nothing came at all, to where they were. Who read further up is where they read, with «New». One limit, for her conversation too: as the page gets another width (a phone that is turned, a browser opened beside it), who reads further up can come to its end, and who stands at its end can lose it.
 - **Her state is said as it is known.** Out of usage: until when, in the owner's own time where Fleet
   has the hour, else in Claude Code's words with the zone it says it in, for that is her computer's; that no other account is
-  free, where none is, or which one only has to log in, and no other account is ever promised. New session says the same of each used-up account, not that one has to log in.
+  free, where none is, or which one only has to log in, and no other account is ever promised. «Plan ended or unpaid» in the same way, also while she rests: never «Ready for orders» where her account is refused and none there can take her on. New session says the same of each used-up account, not that one has to log in.
   The hub out of reach: «Out of reach» in her conversation, and what needs the hub is off. She cannot wake: her conversation says
   why in full, once, and «Try now» is there only while an account with usage left is on a computer that is online.
 - Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a

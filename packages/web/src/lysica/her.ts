@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, wentBack, type KeeperStatus, type LogBack, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy, asksItsFolder, choosing, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
+import { accountRefused, answerWaits, askedBy, asksItsFolder, canTake, choosing, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
 import { newestId } from './chat.ts';
 import { isNight } from './mood.ts';
 
@@ -33,7 +33,8 @@ type Known = { readonly accounts: readonly AccountInfo[]; readonly sessions: rea
 function usedUp(s: SessionInfo, { accounts, sessions }: Known = { accounts: [], sessions: [] }): string {
   const own = accounts.find((a) => a.id === s.accountId), again = usageAgain(s, own, sessions), stuck = accounts.length ? stuckOnUsage(s, accounts, sessions) : null;
   if (again) return `${again === 'known' ? 'Has' : 'May have'} usage again: tell her to go on in her terminal`;
-  return `O${outOfUsage(own, saidLast(s, sessions)).slice(1)}${!stuck ? '' : stuck.logIn ? `, ${stuck.logIn.name} is not logged in` : ', no other account is free'}`;
+  const why = outOfUsage(own, saidLast(s, sessions));
+  return `${why[0].toUpperCase()}${why.slice(1)}${!stuck ? '' : stuck.logIn ? `, ${stuck.logIn.name} is not logged in` : ', no other account is free'}`;
 }
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
@@ -85,6 +86,9 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (s.state === 'busy') return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
   const waits = answerWaits(o.cards).get(s.id);
   if (waits !== undefined) return { text: `Your answer waits: ${named(waits)}`, tone: 'ok' };
+  // At rest on an account that is refused, as another session of it was told, with none that would take her on: an order would come back. (Her line stays open: a turn that goes through is what says that it is paid.)
+  const own = o.fleet?.accounts.find((a) => a.id === s.accountId);
+  if (own && accountRefused(own) && !canTake(s, o.fleet!.accounts).length) return { text: usedUp(s, o.fleet), tone: 'warn' };
   return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
 }
 /** What she asks that her terminal alone answers. */
@@ -103,12 +107,12 @@ export function lineOff(s: SessionInfo | null, lost: boolean, fleet: Known): { w
 const ASK = 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.';
 
 /** The first line of an empty conversation, true to her running session's state: "listening" only when she is. (Her
- *  page shows the conversation only with her session there; asleep or not started, it shows the waking panel.) */
-export function emptyLead(state: SessionState): { lead: string; rest: string } {
+ *  page shows the conversation only with her session there; asleep or not started, it shows the waking panel.) `refused`: what she is at is no limit, but her account's plan. */
+export function emptyLead(state: SessionState, refused = false): { lead: string; rest: string } {
   switch (state) {
     case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
     case 'awaiting-permission': return { lead: 'She is waiting for your answer.', rest: 'Once you answer what she asks, she carries on.' };
-    case 'limited': return { lead: 'Her account ran out of usage.', rest: 'Tell her to go on in her terminal once it has some again: nothing starts her by itself.' };
+    case 'limited': return refused ? { lead: 'Her account\'s plan has ended or is unpaid.', rest: 'Tell her to go on in her terminal once it is paid for: nothing starts her by itself.' } : { lead: 'Her account ran out of usage.', rest: 'Tell her to go on in her terminal once it has some again: nothing starts her by itself.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };
     case 'idle': return { lead: 'She is listening.', rest: ASK };
@@ -217,9 +221,9 @@ export function settleHistory(h: History | null, sid: string, gen: number, resul
  *  "empty"); a failed load is said even above words that came since (earlier ones are missing), with a retry; once
  *  loaded and still empty, her state's line (emptyLead) with a tip only when she is idle. `lost`: the hub is out of reach, so nothing
  *  sent now would reach her. */
-export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState, lost = false): { lead: string; rest: string; tip: boolean; retry: boolean } | null {
+export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState, lost = false, refused = false): { lead: string; rest: string; tip: boolean; retry: boolean } | null {
   if (history === 'failed') return { lead: 'Her earlier conversation did not load.', rest: lost ? '' : 'She still hears you.', tip: false, retry: true };
   if (!empty) return null;
   if (history === 'loading') return { lead: 'Loading her conversation…', rest: '', tip: false, retry: false };
-  return { ...emptyLead(state), tip: state === 'idle', retry: false };
+  return { ...emptyLead(state, refused), tip: state === 'idle', retry: false };
 }

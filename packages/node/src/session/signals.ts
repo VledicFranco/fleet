@@ -2,8 +2,8 @@
 // means for the session, what the screen classifier's reading means, and whether the node may restart under the
 // session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
 // applies the results; these files decide them, so every transition is tested without a PTY.
-import { CHOOSES, reportIn, spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
-import { isNotice, limitNotice, oneNotice, type Given, type ScreenClass } from '@fleet/claude';
+import { CHOOSES, planRefused, reportIn, spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
+import { isNotice, limitNotice, oneNotice, planRefusal, type Given, type ScreenClass } from '@fleet/claude';
 
 /** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
 const inputOf = (input: unknown, otherwise: (o: object) => string): string => {
@@ -64,7 +64,7 @@ export interface HookOutcome {
   promptTaken: boolean;
   /** A limit notice the prompt moved past; the classifier must not fire on it again. */
   clearedLimit: string | null;
-  /** The account ran out: the session becomes limited with this message. */
+  /** The account ran out, or Claude Code refuses its plan: the session becomes limited with this message. */
   limited: string | null;
   /** The turn ended, well or not. */
   turnEnded: boolean;
@@ -128,7 +128,7 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
       // The error as the conversation shows it: of a limit the words that the screen's notice is known by, or that one would be told again as another.
       const said = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : '';
       data.error = p.error; data.message = said ? said.slice(0, 4000) : undefined;
-      o.limited = limitNotice(said) ?? (/limit/i.test(String(p.error ?? '')) ? NO_WORDS : null);
+      o.limited = planRefusal(said) ?? limitNotice(said) ?? (/limit/i.test(String(p.error ?? '')) ? NO_WORDS : null);
       if (o.limited === null) o.patch = { state: 'idle' };
       o.turnEnded = true;
       break;
@@ -153,13 +153,15 @@ export function sealOutcome(o: HookOutcome): string | null {
   const answer = typeof o.patch?.lastMessage === 'string' ? o.patch.lastMessage : null;
   for (const k of ['prompt', 'reported', 'whole', 'lastMessage', 'message', 'input']) delete o.data[k];
   if (o.patch) { delete o.patch.lastPrompt; delete o.patch.lastMessage; }
+  // A refused plan is another trouble than a limit, so that much is said: the words up to the first comma, which are always the same.
+  if (o.limited !== null) o.limited = planRefused(o.limited) ? o.limited.split(',')[0] : NO_WORDS;
   return answer;
 }
 
 /** What a limit is told as whose own words Fleet does not know, or may not tell (a sealed session's). */
 export const NO_WORDS = 'Usage limit reached';
-/** The limit it knows, in the better words of the two, or null where the message is of another one. */
-const sameLimit = (known: string, message: string): string | null => (message === NO_WORDS ? known : known === NO_WORDS ? message : oneNotice(known, message));
+/** The limit it knows, in the better words of the two, or null where the message is of another one: a refused plan is no limit, whatever words are missing. */
+const sameLimit = (known: string, message: string): string | null => (planRefused(known) !== planRefused(message) ? null : message === NO_WORDS ? known : known === NO_WORDS ? message : oneNotice(known, message));
 /**
  * What a session is limited by now that `message` says so. It is the limit it was told to have (`told`, gone once a prompt was taken) wherever the words can be of that one: that keeps its
  * time, also as a claude that started again draws its conversation, and is no news to its account. `since`, of a hook alone, a moment ago: a limit from before that is another one, as a hook tells
@@ -174,7 +176,8 @@ export function limitedBy(told: SessionInfo['limitHit'], message: string, at: st
  * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
  * prompt box ends a gate or a start, unless the notice of the limit it is at stands above it; a limit notice is new only if it is none of those the session already went on
  * after (`past`), which stay on the screen or are scrolled to. Where only a hook without words told of the limit it is at, the notice under the last prompt is its own, though an
- * older one had the same words. A permission dialog is for questions.ts.
+ * older one had the same words. A refused plan the screen never tells (claude refusal.ts): a session with one still told took no prompt since, so once it is started again, or a late hook
+ * called it at work and it is not, it is at it still. A permission dialog is for questions.ts.
  */
 export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<string>): { patch: Partial<SessionInfo>; limited: string | null } {
   const st = info.state;
@@ -187,6 +190,7 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<
     const { limit } = c, shows = (notice: string) => limit !== null && isNotice(limit, notice), now = info.limitHit?.message;
     if (now !== undefined && shows(now)) limited = st !== 'limited' ? now : limit === now ? null : limit; // (its words can be better read now: sameLimit)
     else if ((now === NO_WORDS && c.limitUnderPrompt) || ![...past].some(shows)) limited = limit;
+    if (limited === null && planRefused(now) && (patch.state === 'idle' || (st === 'busy' && c.box && !c.busy))) patch.state = 'limited';
     if (limited !== null && patch.state !== 'gate') delete patch.state; // it is limited, and at no moment at rest, where a prompt would go in, nor starting
   }
   return { patch, limited };

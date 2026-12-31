@@ -81,6 +81,29 @@ test('SessionStart ends a start or a gate; a rate limit stops the session as lim
   assert.equal(hookOutcome(info(), { hook_event_name: 'SubagentStop' }), null, 'unknown hooks are ignored');
 });
 
+const ENDED = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due", BILL = `${ENDED} · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)`;
+
+test('PLAN-ENDED: a turn that Claude Code refuses for its plan stops the session as limited, in the refusal\'s words, whatever kind of error it is; the same words inside a sentence do not', () => {
+  const fails = (last_assistant_message: string, error = 'unknown') => { const o = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error, last_assistant_message })!; return [o.limited, o.patch]; };
+  for (const error of ['unknown', 'billing_error', 'rate_limit', 'authentication_failed']) assert.deepEqual(fails(BILL, error), [ENDED, null], error);
+  assert.deepEqual(fails(`The log says: ${BILL}`), [null, { state: 'idle' }]);
+  const answers = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'Stop', last_assistant_message: BILL })!;
+  assert.deepEqual([answers.limited, answers.patch?.state], [null, 'idle'], 'nor does an answer that is those words: that turn went through');
+  const sealed = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'unknown', last_assistant_message: `${ENDED.replace('a payment is past due', 'what they wrote')} · x` })!;
+  sealOutcome(sealed);
+  assert.deepEqual([sealed.limited, sealed.data.message], ["Claude Code can't use your Claude subscription", undefined], 'of a sealed one no more than that');
+});
+
+test('PLAN-ENDED: a refused plan and a limit are never one another, and a session that took no prompt since the refusal is at it still, however its screen looks', () => {
+  const at = '2026-01-01T12:00:00.000Z', told = (message: string) => ({ at: '2026-01-01T11:59:59.000Z', message });
+  for (const [known, message] of [[NO_WORDS, ENDED], [ENDED, NO_WORDS], [ENDED, 'weekly limit']]) assert.equal(limitedBy(told(known), message, at, null).news, true, `${known}, then ${message}`);
+  assert.equal(limitedBy(told(ENDED), ENDED, at, null).news, false);
+  const of = (state: SessionInfo['state'], c: Partial<ScreenClass>, message = ENDED) => screenOutcome(info({ state, limitHit: told(message), ...(state === 'gate' ? { gate: 'trust' } : {}) }), screen(c), []).patch.state;
+  assert.deepEqual([of('spawning', { box: true }), of('gate', { box: true }), of('busy', { box: true })], ['limited', 'limited', 'limited'], 'started again, past the question of that start, called at work by a late hook');
+  assert.deepEqual([of('spawning', {}), of('busy', { box: true, busy: true }), of('busy', {}), of('spawning', { gate: 'trust' })], [undefined, undefined, undefined, 'gate']);
+  assert.equal(of('spawning', { box: true }, 'weekly limit'), 'idle', 'a limit is told by its notice, and none stands there');
+});
+
 test('the screen: gates before hooks, the prompt box after, a new limit notice only', () => {
   assert.deepEqual(screenOutcome(info({ state: 'spawning' }), screen({ gate: 'trust' }), []).patch, { state: 'gate', gate: 'trust' });
   assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ box: true }), []).patch, { state: 'idle', gate: null });

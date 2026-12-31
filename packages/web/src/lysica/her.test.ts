@@ -79,6 +79,21 @@ test('her status line: what she does, or what the keeper does while she is not r
   for (const her of [s, null, { state: 'gate', gate: 'trust' } as SessionInfo]) assert.deepEqual(herStatus(her, { ...noon, keeper: waiting, lost: true }), { text: 'Out of reach', tone: 'rest' }, 'what was last known of her is old');
 });
 
+test('PLAN-ENDED: while her account is refused for its plan and no other can take her on, her line says why in place of «Ready for orders», at rest too; where another can, or did, it says nothing of it', () => {
+  const message = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  const refused = { id: 'a', nodeId: 'n', status: 'depleted', depletedUntil: null, depletedReason: message } as AccountInfo, other = (more: Partial<AccountInfo>) => ({ id: 'b', name: 'second', nodeId: 'n', status: 'ready', ...more }) as AccountInfo;
+  const her = (state: SessionInfo['state'], accountId = 'a') => ({ id: 'her', state, nodeId: 'n', accountId, limitHit: state === 'limited' ? { at: '2026-01-01T00:00:00Z', message } : null }) as SessionInfo;
+  const says = (s: SessionInfo, ...accounts: AccountInfo[]) => { const { text, tone } = herStatus(s, { hour: 12, cards: [], fleet: { sessions: [], accounts } }); return [text, tone]; };
+  for (const state of ['limited', 'idle'] as const) {
+    assert.deepEqual(says(her(state), refused), ['Plan ended or unpaid, no other account is free', 'warn'], state);
+    assert.deepEqual(says(her(state), refused, other({ status: 'depleted' })), ['Plan ended or unpaid, no other account is free', 'warn'], state);
+    assert.deepEqual(says(her(state), refused, other({ status: 'needs-login' })), ['Plan ended or unpaid, second is not logged in', 'warn'], state);
+  }
+  assert.deepEqual([says(her('idle'), refused, other({})), says(her('idle', 'b'), refused, other({})), says(her('busy'), refused)], [['Ready for orders', 'ok'], ['Ready for orders', 'ok'], ['Thinking', 'busy']]);
+  assert.deepEqual([takesOrders(her('idle')), lineOff(her('limited'), false, { sessions: [], accounts: [refused] })], [true, { why: 'Plan ended or unpaid, no other account is free', terminal: false }], 'at rest she can be tried: a turn that goes through says that it is paid');
+  assert.deepEqual([threadNote('loaded', true, 'limited', false, true)?.lead, threadNote('loaded', true, 'limited')?.lead], ['Her account\'s plan has ended or is unpaid.', 'Her account ran out of usage.']);
+});
+
 test('a try to wake her can help only with an account ready on a computer that is online', () => {
   const at = (nodeId: string, over: Partial<AccountInfo> = {}) => ({ id: `a-${nodeId}`, nodeId, status: 'ready', ...over }) as AccountInfo;
   const now = Date.parse('2026-01-01T00:00:00Z');

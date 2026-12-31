@@ -127,6 +127,17 @@ test('her account is out of usage: her session moves to one with headroom; with 
   assert.equal(none.do, 'wait');
 });
 
+test('PLAN-ENDED: her account is refused for its plan: she goes on on another of that computer, never on the refused one; with none she waits, and it is said why', () => {
+  const depletedReason = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  const asleep = lys('a', 'n1', { state: 'exited' }), refused = (id: string) => acc(id, 'n1', { status: 'depleted', depletedUntil: null, depletedReason });
+  const plan = (...accounts: AccountInfo[]) => planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [asleep], accounts: [...accounts, acc('n2-a', 'n2')] }));
+  assert.deepEqual(plan(refused('n1-a'), acc('n1-b', 'n1')), { do: 'move', session: asleep, accountId: 'n1-b' });
+  assert.deepEqual(plan(acc('n1-a', 'n1'), refused('n1-b')), { do: 'revive', session: asleep });
+  for (const others of [[], [refused('n1-b')]]) assert.deepEqual(plan(refused('n1-a'), ...others), { do: 'wait', reason: 'her account\'s plan has ended or is unpaid, and no other on n1 has headroom for her; she resumes when one does, or start her afresh' });
+  const first = planKeep(input({ nodes: [node('n1')], accounts: [refused('n1-a'), acc('n1-b', 'n1')] }));
+  assert.ok(first.do === 'spawn' && first.accountId === 'n1-b', 'nor is she started there');
+});
+
 test('AUTO-USAGE: her account was read as used up and is ready by a guessed hour alone: she moves to one with some left, and goes on there where none has', () => {
   const asleep = lys('a', 'n1', { state: 'exited' });
   const read = (figures: object, minutes: number) => ({ usage: { ...figures, observedAt: new Date(NOW - minutes * 60_000).toISOString(), source: 'probe' } }) as Partial<AccountInfo>;

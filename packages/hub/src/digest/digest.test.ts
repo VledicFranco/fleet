@@ -12,6 +12,7 @@ import { conversationTaint } from '../rules/index.ts';
 import { Db } from '../store/index.ts';
 import { Workstreams } from '../workstreams/index.ts';
 import { Digest, DIGEST_MAX, type CardSource } from './index.ts';
+import { waitsForOwner } from './records.ts';
 
 const NOW = Date.parse('2027-01-10T12:00:00.000Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -325,8 +326,17 @@ const tray = {
   ],
 };
 
+test('PLAN-ENDED: an account that is refused for its plan waits for the owner in her digest too, and a session that stopped there is not said to be out of usage', () => on(({ hub, ask }) => {
+  const reason = `${"Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due"}, ${BAD}`, limitHit = { at: ago(5), message: reason };
+  for (const [id, nodeId, depletedReason] of [['a1', 'n1', reason], ['a2', 'n2', reason], ['a3', 'n1', 'usage at 100%']]) hub.accounts.set(id, { id, nodeId, name: BAD, configDir: '/x', status: 'depleted', depletedUntil: null, depletedReason });
+  const waits = under(ask()!, 'Waiting for the owner');
+  assert.deepEqual(waits, ['- account a1 on «laptop»: Claude Code refuses it, for its plan has ended or is unpaid: only the owner can mend that']);
+  const says = (more: Partial<SessionInfo>) => waitsForOwner({ role: 'worker', state: 'limited', ...more } as SessionInfo);
+  assert.deepEqual([says({ limitHit }), says({ limitHit: { at: '', message: 'usage at 100%' } }), says({})], ['limited: Claude Code refuses its account, for the plan has ended or is unpaid', ...Array(2).fill('limited: its account ran out of usage')]);
+}));
+
 test('A-17: what the owner\'s tray shows of the plugins and the accounts is what waits for them, her board\'s questions first, without a word of a card', () => on(({ hub, ask }) => {
-  const account = (id: string, nodeId: string, status: AccountInfo['status']) => hub.accounts.set(id, { id, nodeId, name: BAD, configDir: '/x', status });
+  const account = (id: string, nodeId: string, status: AccountInfo['status'], depletedReason: string | null = null) => hub.accounts.set(id, { id, nodeId, name: BAD, configDir: '/x', status, depletedReason });
   account('a1', 'n1', 'needs-login');
   account('a2', 'n2', 'needs-login'); // its computer does not answer: not known to be logged out
   account('a3', 'n1', 'ready');

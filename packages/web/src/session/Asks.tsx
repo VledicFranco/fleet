@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, give, MOVES_MS, named, notCounted, post, stillAsked, ui, type StillAsked } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, asksItsFolder, CHOOSE_THERE, DISMISS, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, CHOOSE_THERE, DISMISS, gateIcon, Icon, navigate, planRefused, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null, terminal = true, onTerminal }: {
@@ -44,7 +44,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
       )}
       {online && (s.state === 'limited' || s.limitHit) && (
         <div className="banner banner-needs" data-testid="limit-banner">
-          <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
+          <div><Icon name="gauge" /> <b>{planRefused(s.limitHit?.message) ? 'Plan ended or unpaid' : 'Usage limit reached'}</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
           {stuck && <span className="small" data-testid="limit-stuck">{stuck.says}</span>}
           {(!stuck || stuck.logIn) && <div className="row gap wrap">
             {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => give(`${base}/handoff`), stillAsked.account(s), MOVES_MS)} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}

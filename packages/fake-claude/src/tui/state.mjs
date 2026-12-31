@@ -41,4 +41,5 @@ export const isTrusted = () => {
   let real = cwd; try { real = fs.realpathSync(cwd); } catch {}
   return Array.isArray(list) && list.some((t) => { if (t === cwd || t === real) return true; try { return fs.realpathSync(t) === real; } catch { return false; } });
 };
-export const readUsage = () => ({ weekPct: 10, sessionPct: 5, ...readJson(FILES.usage, {}) });
+/** `refused`: its plan has ended or is unpaid, so every turn is refused and `/usage` has no figures. */
+export const readUsage = () => ({ weekPct: 10, sessionPct: 5, refused: false, ...readJson(FILES.usage, {}) });

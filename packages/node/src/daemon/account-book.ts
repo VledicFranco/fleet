@@ -5,9 +5,9 @@
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AccountInfo, NodeToHub, SessionInfo, Usage } from '@fleet/protocol';
+import { accountRefused, planRefused, type AccountInfo, type NodeToHub, type SessionInfo, type Usage } from '@fleet/protocol';
 import { authStatus, usageFromProbe } from '@fleet/claude';
-import { afterLimit, afterUsage, guessedEnd, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf, underNewLogin } from '../accounts/index.ts';
+import { afterLimit, afterTurn, afterUsage, guessedEnd, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf, underNewLogin } from '../accounts/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
 import type { OwnSpawn } from './launch.ts';
@@ -322,9 +322,25 @@ export class AccountBook {
     return account === this.get(id) ? account : this.publish(account);
   }
 
+  /** The sessions whose turn began on an account while its plan was refused, and which one: what ends well of those, and no turn from before, says that it is paid for. */
+  private readonly tries = new Map<string, string>();
+
+  /** What a hook of a session's says of the plan its account is on. */
+  turned(s: ManagedSession, kind: string): void {
+    const id = s.info.accountId, a = this.accounts.get(id);
+    if (kind === 'hook.UserPromptSubmit' && a && accountRefused(a)) this.tries.set(s.id, id);
+    if (kind === 'hook.StopFailure') this.tries.delete(s.id);
+    if (kind !== 'hook.Stop' || this.tries.get(s.id) !== id || !this.tries.delete(s.id) || !a) return;
+    const { account, event } = afterTurn(a);
+    if (event) { this.publish(account); this.host.emit(null, event.kind, event.data, id); }
+  }
+
+  /** Used up, or its plan refused: that is told once, however many turns are refused there after. */
   markDepleted(id: string, message: string): void {
     const a = this.accounts.get(id);
     if (!a) return;
+    for (const [session, on] of this.tries) if (on === id) this.tries.delete(session);
+    if (accountRefused(a) && planRefused(message)) return;
     const next = afterLimit(a, message);
     this.publish(next);
     this.host.emit(null, 'account.depleted', { reason: message, until: next.depletedUntil }, id);

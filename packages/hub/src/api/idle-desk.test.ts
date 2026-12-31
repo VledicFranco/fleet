@@ -98,6 +98,14 @@ test('each state has its time: a permission half a minute, a limit a minute and 
   assert.ok(!w.notes.some((n) => n.text.includes('PLANTED')));
 }));
 
+test('PLAN-ENDED: one whose account is refused for its plan is not told of as out of usage, and none of the refusal\'s words come with it', on(async (w) => {
+  limit(w, 'depleted');
+  w.stops('unpaid', { state: 'limited', limitHit: { at: 'l1', message: "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due" } });
+  await w.pass(2 * MIN);
+  assert.deepEqual(named(w), [["unpaid its account's plan ended or is unpaid"]]);
+  assert.doesNotMatch(w.notes[0].text, /subscription|past due/);
+}));
+
 test('nobody is told of one that never had a turn, whose first prompt has yet to go in, or whose task goes on; a task\'s worker that asks is told of', on(async (w) => {
   w.session({ id: 'new', role: 'worker' });
   w.stops('waits', { firstPrompt: { text: 'x', why: null } });

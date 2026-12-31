@@ -7,11 +7,12 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { asksToChoose, NETWORK } from '@fleet/protocol/browser';
 import { named } from '../data/index.ts';
 import { shortPath } from './format.ts';
+import { PLAN_ENDED, planRefused } from './plan.ts';
 
 const WORDS: Record<SessionInfo['state'], string> = {
   spawning: 'starting', gate: 'at a setup screen', idle: 'idle', busy: 'working', 'awaiting-permission': 'needs approval', limited: 'out of usage', exited: 'exited',
 };
-type AtGate = Pick<SessionInfo, 'state' | 'gate' | 'otherFolder' | 'pendingPermission'>;
+type AtGate = Pick<SessionInfo, 'state' | 'gate' | 'otherFolder' | 'pendingPermission' | 'limitHit'>;
 /** It asks the owner to choose among answers of Claude's own. It comes as a permission, but no answer there is a yes or a no: it is answered in its terminal, or dismissed (Esc), and nothing here offers more. */
 export const choosing = (s: AtGate): boolean => s.state === 'awaiting-permission' && asksToChoose(s.pendingPermission);
 /** The button that sends that Esc, and what is said of the two: Claude Code's own line under such a question calls it «Esc to cancel». */
@@ -21,6 +22,7 @@ export const CHOOSE_THERE = 'Its answers are in its terminal. Dismiss sends Esc:
 export const asksItsFolder = (s: AtGate): boolean => s.state === 'gate' && s.gate === 'trust' && !s.otherFolder;
 /** A few words, which stand beside its name on the map and in the list: longer than these they would take the name's room (phone.spec.ts). What it asks is said whole under them (`attention`). */
 export const stateWords = (s: AtGate): string => {
+  if (s.state === 'limited' && planRefused(s.limitHit?.message)) return PLAN_ENDED;
   if (s.state !== 'gate') return choosing(s) ? 'asks you to choose' : WORDS[s.state];
   if (asksItsFolder(s)) return 'asks about its folder';
   return s.gate === 'login' ? 'asks to log in' : s.gate === 'trust' || s.gate === 'other' ? 'asks in its terminal' : WORDS.gate;

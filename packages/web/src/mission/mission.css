@@ -170,6 +170,11 @@
 .mc-s .mc-mid small { -webkit-line-clamp: 2; }
 /* The account a session runs on, what an account has used: a line each, and the name in the room they leave. */
 :is(.mc-session, .mc-account) .mc-mid small { display: block; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+/* That its plan is refused stands in the place of its figures: whole, on two lines if it takes them, also under the computer it is on. */
+.mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)) > small:last-of-type { display: -webkit-box; line-height: 1.2; white-space: normal; padding-bottom: 2px; }
+.mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)):has(small + small) { gap: 0; }
+.mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)) > small:not(:last-of-type) { line-height: 1.2; }
+.mc-account[data-status='depleted'] .mc-mid-text:not(:has(.mc-uses)) > small + small:last-of-type { font-size: 17px; line-height: 1.1; }
 .mc-mid-text:has(small + small) b { -webkit-line-clamp: 1; }
 /* An account: its two figures first of all, large and on their level's colour, under its name; its state stands beside that. */
 .mc-account .mc-mid:has(.mc-uses) { padding: 0 12px; }

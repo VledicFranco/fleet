@@ -4,7 +4,7 @@
 // nothing yet to make it doubt them. Of such a record she gets its id and state, and reads the words with the tool named.
 import { atLeast, type Integrity } from '@fleet/harness';
 import type { Episode, Fact } from '@fleet/memory';
-import { askedTool, asksToChoose, EventSourceId, WORKER_PREFERENCES, WORKERS_SUBJECT, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
+import { accountRefused, askedTool, asksToChoose, EventSourceId, planRefused, WORKER_PREFERENCES, WORKERS_SUBJECT, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import { CHOOSING, lowest, trustOfWords } from '../rules/index.ts';
 import { quote, type Item, type Section } from './text.ts';
 
@@ -92,9 +92,9 @@ function card(c: WaitingCard): Item {
   return { text: `card ${c.id}${(c.lines ?? 1) > 1 ? `, ${c.lines} lines` : ''}${c.at ? `, asked ${when(c.at)}` : ''}: ${w.text}`, ...(c.at ? { at: c.at } : {}), integrity: w.integrity };
 }
 
-/** No time: the hub keeps none of when it was logged out, nor of when a connection began to need the owner. */
+/** No time: the hub keeps none of when it was logged out or refused, nor of when a connection began to need the owner. */
 const account = (a: AccountInfo, nodeName: (id: string) => string): Item =>
-  ({ text: `account ${a.id} on ${quote(nodeName(a.nodeId), 60)}: not logged in to Claude, which only the owner can do`, integrity: 'principal' });
+  ({ text: `account ${a.id} on ${quote(nodeName(a.nodeId), 60)}: ${accountRefused(a) ? 'Claude Code refuses it, for its plan has ended or is unpaid: only the owner can mend that' : 'not logged in to Claude, which only the owner can do'}`, integrity: 'principal' });
 
 const connection = (c: TroubledConnection): Item =>
   ({ text: `connection ${c.id} of the plugin ${c.plugin}: ${c.health === 'auth' ? 'the owner has to log it in again' : 'its settings are not complete'}`, integrity: 'principal' });
@@ -117,7 +117,7 @@ export function waitsForOwner(s: SessionInfo): string | null {
   if (s.role !== 'worker' && s.role !== 'supervisor') return null;
   switch (s.state) {
     case 'awaiting-permission': return asksToChoose(s.pendingPermission) ? CHOOSING : `waits for a permission answer (${askedTool(s.pendingPermission?.tool ?? '')})`;
-    case 'limited': return 'limited: its account ran out of usage';
+    case 'limited': return planRefused(s.limitHit?.message) ? 'limited: Claude Code refuses its account, for the plan has ended or is unpaid' : 'limited: its account ran out of usage';
     case 'gate':
       if (s.gate === 'trust') return s.otherFolder ? 'asks whether to trust another folder, in its terminal' : 'at a gate: whether to trust its folder';
       return s.gate === 'login' ? 'at a gate: the owner must log in' : s.gate === 'other' ? 'asks something in its terminal' : 'at a gate: a setup screen';

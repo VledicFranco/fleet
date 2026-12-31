@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ANSWERS, FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, email, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
+import { ANSWERS, FILES, LIMIT_MSG, REFUSED_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, email, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
 import { S, isTrusted, readUsage } from './state.mjs';
 import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
@@ -170,6 +170,14 @@ async function doBrowse(url) {
 
 async function runTurn(text) {
   const u = readUsage();
+  if (u.refused) {
+    S.conv.push(L(`❯ ${text}`, COLOR.gray), { ...L(`  ⎿ \u00a0${REFUSED_MSG}`, COLOR.red), edge: 5 });
+    render();
+    await fireHook('UserPromptSubmit', { prompt: text });
+    await fireHook('StopFailure', { error: 'unknown', last_assistant_message: REFUSED_MSG });
+    processQueue();
+    return;
+  }
   if (u.weekPct >= 100 || u.sessionPct >= 100) {
     S.conv.push(L(`❯ ${text}`, COLOR.gray), { ...L(`  ⎿ \u00a0${LIMIT_MSG}`, COLOR.red), edge: 5 });
     render();

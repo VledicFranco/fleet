@@ -1,5 +1,5 @@
 // What waits for the owner, as decision cards (docs/vision.md, the «Decide» test; UX.md rule 2): one shape for the hub's
-// own decision cards (H-9: whoever asked, with each option's cost, the recommendation and the undo line), a permission, a folder's trust, an account out of usage or logged out, a setup screen, Lysica's suggestions, a task whose
+// own decision cards (H-9: whoever asked, with each option's cost, the recommendation and the undo line), a permission, a folder's trust, an account out of usage, logged out or refused for its plan, a setup screen, Lysica's suggestions, a task whose
 // check is the owner, and what the plugins found in the owner's calendars and chats. Last, behind all that waits and counted by nothing,
 // a rule the owner may make of an answer they gave (H-10). Each card says who asks, what, what
 // each answer does, and carries its answers. Everything that waits is here and nowhere else counted: the canvas can be
@@ -7,7 +7,7 @@
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
 import { isHerSession, named, sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, instanceOf, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, wrote, type Fix, type Waits } from '../kit/index.ts';
+import { accountRefused, accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, instanceOf, planTrouble, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, wrote, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
@@ -129,7 +129,9 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
     const why = attention(s, suggestions.get(s.id) ?? 0, online.has(s.nodeId));
     if (!why) continue;
-    const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts, everyone) : null;
+    const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts, everyone) : null, own = accounts.find((a) => a.id === s.accountId);
+    // What it waits for is what its account waits for, which is asked once (below), however many of its sessions stopped.
+    if (stuck && own && accountRefused(own)) continue;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || (why.kind === 'limited' && stuck === null) ? why.kind : null;
     const chooses = why.kind === 'permission' && choosing(s);
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
@@ -149,6 +151,15 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
   }
   for (const a of accounts) {
     if (accountTone(a, online.has(a.nodeId)) !== 'needs-you') continue;
+    if (accountRefused(a)) {
+      const { says, pay } = planTrouble(a);
+      out.push({
+        key: `a-${a.id}:plan`, kind: 'account', who: a.name, what: `cannot be used: ${says}`, accountId: a.id, testId: `need-account-${a.name}`,
+        effect: 'Only you can mend that, on Claude\'s own page. Fleet takes the account back once a check reads its usage: within about an hour, or at once with «Check usage».',
+        options: [{ answer: 'link', label: 'Open billing', href: pay, icon: 'open', primary: true, testId: 'need-billing' }, { ...open('/accounts', 'Claude accounts'), testId: 'need-accounts' }],
+      });
+      continue;
+    }
     const login = logins.find((s) => s.accountId === a.id);
     out.push({
       key: `a-${a.id}`, kind: 'account', who: a.name, what: 'is not logged in to Claude', effect: null, accountId: a.id, testId: `need-account-${a.name}`,

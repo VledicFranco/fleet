@@ -4,7 +4,7 @@
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
-import { accountTone, Icon, Meter, navigate, outOfUsage, shortPath, ToneBadge, usageNow, usageOld, usageRead, useTick } from '../kit/index.ts';
+import { accountRefused, accountTone, Icon, Meter, navigate, outOfUsage, payAt, PLAN_ENDED, shortPath, ToneBadge, usageNow, usageOld, usageRead, useTick } from '../kit/index.ts';
 
 const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'out of usage' };
 
@@ -54,11 +54,13 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
     });
   };
   const needsLogin = a.status === 'needs-login' || a.status === 'unknown';
+  /** Only the owner can mend that, on Claude's own page: said with its address, in the place of figures from before it. */
+  const refused = accountRefused(a);
   const used = usageNow(a, Date.now()), old = usageOld(a, Date.now());
   const foot = [
     // The badge says that it is out of usage: here, until when, or in Claude Code's words where Fleet only guesses the hour.
-    a.status === 'depleted' ? outOfUsage(a).replace(/^out of usage(?: · )?/, '').trim() : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
-    !needsLogin && usageRead(a),
+    refused ? `pay or renew at ${payAt(a)}, then «Check usage» here` : a.status === 'depleted' ? outOfUsage(a).replace(/^out of usage(?: · )?/, '').trim() : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
+    !needsLogin && !refused && usageRead(a),
     running > 0 ? `${running} session${running === 1 ? '' : 's'}` : null,
   ].filter(Boolean).join(' · ');
   return (
@@ -68,7 +70,7 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
           <div className="row between gap">
             <b className="name">{a.name}</b>
             <span className="row gap">
-              <ToneBadge tone={busy === 'probe' || busy === 'refresh' ? 'working' : accountTone(a, online)} data-testid="account-status" data-status={a.status}>{busy === 'probe' || busy === 'refresh' ? 'checking…' : LABEL[a.status]}</ToneBadge>
+              <ToneBadge tone={busy === 'probe' || busy === 'refresh' ? 'working' : accountTone(a, online)} data-testid="account-status" data-status={a.status}>{busy === 'probe' || busy === 'refresh' ? 'checking…' : refused ? PLAN_ENDED : LABEL[a.status]}</ToneBadge>
               <details className="menu" ref={menu}
                 onKeyDown={(e) => { if (e.key === 'Escape' && menu.current?.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); } }}
                 onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) closeMenu(false); }}>
@@ -92,7 +94,7 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
           <div className="muted small name">{[a.email, a.plan, node].filter(Boolean).join(' · ') || (needsLogin ? 'Not logged in yet' : '')}</div>
         </div>
       </div>
-      {!needsLogin && (
+      {!needsLogin && !refused && (
         <div className="meters">
           <Meter label="Week" pct={used.week} old={old} testId="account-week" />
           <Meter label="5 hours" pct={used.fiveHours} old={old} testId="account-session" />

@@ -28,6 +28,16 @@ test('H-14 AC-1: the accounts page says what the account\'s card on the map does
   await p.close();
 });
 
+test('PLAN-ENDED: the accounts page says that a plan has ended or is unpaid, where that is mended and what to press after, and no figure from before it', async () => {
+  newPage();
+  const depletedReason = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  const accounts = [{ id: 'a', nodeId: 'n1', name: 'spare', status: 'depleted', depletedUntil: null, depletedReason, usage: { source: 'probe', observedAt: new Date(-120_000).toISOString(), weekPct: 100 } }] as unknown as AccountInfo[];
+  const p = await draw(createElement(AccountsPanel, { nodes: [{ id: 'n1', name: 'mini', online: true }] as unknown as NodeInfo[], accounts, sessions: [] }));
+  assert.deepEqual([p.text('account-status'), p.text('account-foot'), p.text('account-week'), /out of usage/.test(p.text('account-row-spare')!)], ['plan ended or unpaid', 'pay or renew at claude.ai/settings/billing, then «Check usage» here', null, false]);
+  assert.ok(p.node('account-probe-spare'), 'and that button is there');
+  await p.close();
+});
+
 test('the accounts page says when each account\'s usage was read, and of one out of usage until when only where that is known', async () => {
   newPage();
   const at = (ms: number) => new Date(ms).toISOString();

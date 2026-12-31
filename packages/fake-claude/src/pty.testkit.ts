@@ -43,7 +43,7 @@ export function settingsFor(tag: string, extra: Record<string, unknown> = {}) {
 }
 export const hooksFor = (tag: string, ev?: string) => hooks.filter((h) => h.url === `/hook/${tag}` && (!ev || h.body.hook_event_name === ev));
 
-export function seed(configDir: string, cwd: string, usage?: { weekPct: number; sessionPct: number }) {
+export function seed(configDir: string, cwd: string, usage?: { weekPct: number; sessionPct: number; refused?: true }) {
   fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(path.join(configDir, '.fake-onboarded'), 'x');
   fs.writeFileSync(path.join(configDir, '.fake-credentials.json'), '{"fake":true}');

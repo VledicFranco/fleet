@@ -4,6 +4,7 @@
 import type { AccountInfo, SessionInfo, TaskInfo, Tone } from '@fleet/protocol';
 import type { ReactNode } from 'react';
 import { attention, stateWords } from './attention.ts';
+import { accountRefused } from './plan.ts';
 
 export type { Tone };
 
@@ -34,8 +35,8 @@ export function sessionTone(s: SessionInfo, suggestions: number, online: boolean
 export const sessionWords = (s: SessionInfo, tone: Tone, why: ReturnType<typeof attention> = null): string =>
   (tone === 'unknown' ? TONE_WORDS.unknown : why?.kind === 'card' ? 'asks you' : why?.kind === 'suggestion' ? 'has a suggestion' : stateWords(s));
 
-/** An account out of usage comes back on its own: only a login is the owner's, on a computer that is there for it. */
-export const accountTone = (a: AccountInfo, online: boolean): Tone => (!online || a.status === 'unknown' ? 'unknown' : a.status === 'needs-login' ? 'needs-you' : 'quiet');
+/** An account out of usage comes back on its own: only a login is the owner's, and a plan that ended or is unpaid, on a computer that is there for it. */
+export const accountTone = (a: AccountInfo, online: boolean): Tone => (!online || a.status === 'unknown' ? 'unknown' : a.status === 'needs-login' || accountRefused(a) ? 'needs-you' : 'quiet');
 
 /** A task that waits for the owner's word is answered on the hub: its computer need not be there. */
 export function taskTone(t: TaskInfo, online: boolean): Tone {

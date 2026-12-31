@@ -61,6 +61,17 @@ test('Fleet\'s card claims no more than is known: a computer that its owner upda
   assert.match((await says(2, 1))!, /2 behind$/);
 });
 
+test('PLAN-ENDED: the card of an account that is refused for its plan says so, with no figure from before it, and never that it is out of usage', async () => {
+  const depletedReason = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due", usage = { source: 'probe', observedAt: new Date(Date.now() - 7 * 86_400_000).toISOString(), weekPct: 100, sessionPct: 40 };
+  const account = { id: 'a', nodeId: 'n1', name: 'main', status: 'depleted', depletedUntil: null, depletedReason, usage } as unknown as AccountInfo;
+  for (const namesake of [false, true]) {
+    const p = await draw(createElement(CardView, { card: { id: 'a:a', kind: 'account', rows: 1, tone: 'needs-you', account, computer: 'mini', running: 2, login: null, namesake } }));
+    const said = p.text('account-card-main')!;
+    assert.deepEqual([p.text('account-refused'), /out of usage|%|not measured/i.test(said), (p.node('card-open') as { attributes: Record<string, string> }).attributes['aria-label']], ['plan ended or unpaid', false, `main: ${namesake ? 'on mini, ' : ''}plan ended or unpaid. Open`]);
+    await p.close();
+  }
+});
+
 test('AUTO-USAGE: the figures of an account\'s card that were read hours ago, for its computer is off, keep their number and lose their level', async () => {
   for (const [hours, levels] of [[0.5, ['high', 'low']], [3, ['none', 'none']]] as const) {
     const account = { id: 'a', nodeId: 'n1', name: 'main', status: 'ready', usage: { source: 'probe', observedAt: new Date(Date.now() - hours * 3_600_000).toISOString(), weekPct: 95, sessionPct: 40 } } as unknown as AccountInfo;

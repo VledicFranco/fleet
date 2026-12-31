@@ -24,6 +24,7 @@ export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { accountsIn, addToOpen, closedText, closeToHer, holderOf, inBrowser, listed, openToHer, type BrowserAccount, type BrowserAt } from './browsers.ts';
+export { accountRefused, payAt, PLAN_ENDED, planRefused, planTrouble } from './plan.ts';
 export { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLevel, usageLine, usageNow, usageOld, usageRead, usageSaid, type Stuck } from './usage.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
