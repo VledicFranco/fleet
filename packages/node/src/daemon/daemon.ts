@@ -455,9 +455,9 @@ export class Daemon implements RpcTarget {
   private sessionExited(s: ManagedSession): void {
     this.browsers.ended(s.id);
     if (s.info.role === 'login') void this.accounts.refresh(s.info.accountId).catch(() => undefined);
-    if ((s.info.role === 'login' || s.info.role === 'probe') && !this.shuttingDown) {
-      setTimeout(() => { if (this.sessions.get(s.id) === s && !s.pty) { try { this.forget(s.id); } catch { /* its files are held: it stays */ } } }, 4000);
-    }
+    if (s.info.role !== 'login' && s.info.role !== 'probe') return;
+    const go = () => { if (!this.shuttingDown && this.sessions.get(s.id) === s && !s.pty) try { this.forget(s.id); } catch { setTimeout(go, 60000).unref(); } };
+    setTimeout(go, 4000).unref(); // again every minute while its files are held: nobody else can remove a reader's (rpc.ts)
   }
 
   private emit(s: ManagedSession | null, kind: string, data: Record<string, unknown>, accountId?: string): void {

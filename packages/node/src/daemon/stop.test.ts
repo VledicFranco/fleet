@@ -56,8 +56,8 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   return { d, work, answer, said, exits, removed, of: (id: string) => events.filter((e) => e.session === id), kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
 }
 
-/** The files of every folder that is to go are held by another program, until it is restored: the system says so with a file's path. */
-const holdAll = (t: TestContext) => t.mock.method(fs, 'rmSync', (dir: string) => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path.join(dir, 'pictures', 'x.png')}'`), { code: 'EBUSY' }); });
+/** A file in every folder that is to go is held by another program, until it is restored: said as Windows does, of the folder alone. */
+const holdAll = (t: TestContext) => t.mock.method(fs, 'rmSync', (dir: string) => { throw Object.assign(new Error(`EPERM, Permission denied: '${dir}'`), { code: 'EPERM' }); });
 /** What the node's own log is told from here on. */
 const logOf = (t: TestContext) => { const log: string[] = []; t.mock.method(console, 'error', (...line: unknown[]) => { log.push(format(...line)); }); return log; };
 
@@ -97,17 +97,17 @@ test('N-14 AC-3: a stop that left the process running is answered as failed, and
   } finally { f.cleanup(); }
 });
 
-test('an ended session whose files the system does not let go is answered as not removed, by the code alone: the hub writes that answer down, and the system\'s own words hold the path, an image\'s too, and go in the node\'s log. It stays, and asked again it goes with its files', async (t) => {
+test('an ended session whose files the system does not let go is answered as not removed, by the code alone: the hub writes that answer down, and the system\'s own words hold the path, and go in the node\'s log. It stays, and asked again it goes with its files', async (t) => {
   const { all, spawner } = stubs(), f = fixture(spawner);
   try {
     const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w' }), s = f.d.session(id), { dir } = s;
     all[0].end();
     const held = holdAll(t), log = logOf(t), forget = () => f.answer('session.forget', { sessionId: id }), said = await forget();
     held.mock.restore();
-    assert.deepEqual(said, { t: 'rpc.result', id: 1, ok: false, error: 'could not remove its files from its computer (EBUSY)' });
+    assert.deepEqual(said, { t: 'rpc.result', id: 1, ok: false, error: 'could not remove its files from its computer (EPERM)' });
     assert.ok(fs.existsSync(dir));
     assert.deepEqual([f.d.sessions.get(id) === s, f.removed], [true, []], 'what is not removed is not said to be');
-    assert.ok(log.some((line) => line.includes(path.join(dir, 'pictures', 'x.png'))), log.join('\n'));
+    assert.ok(log.some((line) => line.includes(`'${dir}'`)), log.join('\n'));
     // Two at once: the first removes it, and the other finds none.
     assert.deepEqual(await Promise.all([forget(), forget()]), [{ t: 'rpc.result', id: 1, ok: true, result: { ok: true } }, { t: 'rpc.result', id: 1, ok: false, error: `no session ${id}` }]);
     assert.deepEqual([fs.existsSync(dir), f.removed], [false, [id]]);
@@ -122,9 +122,38 @@ test('a session that cannot start is answered with why, also where its files are
     held.mock.restore();
     assert.equal(why, `could not start ${process.execPath}: no such program`);
     const dir = String(held.mock.calls.at(-1)!.arguments[0]); // (the first was its browser's folder in there)
-    assert.ok(log.some((line) => line.includes(path.join(dir, 'pictures', 'x.png'))), log.join('\n'));
+    assert.ok(log.some((line) => line.includes(`'${dir}'`)), log.join('\n'));
     assert.deepEqual([path.basename(path.dirname(dir)), f.d.sessions.size], ['sessions', 0]);
   } finally { f.cleanup(); }
+});
+
+test('the session of a login or of a check of Fleet\'s own goes 4 seconds after its end; where its files are held it is tried again every minute, for nobody else can remove a reader\'s; not once the node goes down, and the wait keeps no process alive', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = globalThis.setTimeout, unheld: number[] = [];
+  t.mock.method(globalThis, 'setTimeout', (go: () => void, ms: number) => { const timer = clock(go, ms), unref = timer.unref.bind(timer); timer.unref = () => { unheld.push(ms); return unref(); }; return timer; });
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  try {
+    logOf(t);
+    const ended = async (role: 'login' | 'probe', sealed = false) => { const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role, name: 'w', sealed }), { dir } = f.d.session(id); all.at(-1)!.end(); return { id, dir }; };
+    for (const reader of [false, true]) {
+      const { id, dir } = await ended(reader ? 'probe' : 'login', reader), held = holdAll(t), gone = () => [f.d.sessions.has(id), fs.existsSync(dir), f.removed.includes(id)];
+      if (reader) assert.match((await f.answer('session.forget', { sessionId: id }) as { error: string }).error, /Fleet's own reader/);
+      const tries = () => held.mock.calls.filter((c) => c.arguments[0] === dir).length;
+      for (const [ms, tried] of [[3999, 0], [1, 1], [59_999, 1], [1, 2]]) { t.mock.timers.tick(ms); assert.equal(tries(), tried); }
+      assert.deepEqual(gone(), [true, true, false]);
+      held.mock.restore();
+      t.mock.timers.tick(60_000);
+      assert.deepEqual(gone(), [false, false, true]);
+      assert.deepEqual(unheld.splice(0), [4000, 60_000, 60_000]);
+    }
+    const before = await ended('probe'), held = holdAll(t);
+    t.mock.timers.tick(4000);
+    const after = await ended('probe'), tried = held.mock.callCount();
+    await f.d.shutdown();
+    t.mock.timers.tick(600_000);
+    assert.deepEqual([held.mock.callCount(), f.d.sessions.has(before.id), f.d.sessions.has(after.id)], [tried, true, true]);
+    held.mock.restore();
+  } finally { t.mock.restoreAll(); f.cleanup(); }
 });
 
 test('N-14 AC-4: a session whose stop failed is not started on the account it was to move to: it stays on its own, and can move once it has ended', async () => {

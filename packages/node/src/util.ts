@@ -11,7 +11,8 @@ export const secret = () => crypto.randomBytes(24).toString('base64url');
 
 /**
  * What the system refused, for whoever is not at this computer: its code alone, for its own words hold the file's path, home folder and all, and
- * what the node answers is shown on the page and kept in the hub's log. Those words go in this node's own log, after `what`: they say which file it was.
+ * what the node answers is shown on the page and kept in the hub's log. Those words go in this node's own log, after `what`: they say which file it
+ * was, or, as a folder was to go with all in it, which folder.
  */
 export function loggedCode(what: string, e: unknown): string {
   console.error(`[fleet-node] ${what}: ${e instanceof Error ? e.message : String(e)}`);

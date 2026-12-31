@@ -383,10 +383,10 @@ test('what the system refuses of an image\'s file is said by what failed and its
   assert.deepEqual(await send(w, 'm', 'look', PNG, JPG), { accepted: true, pictures: [PNG.length, JPG.length] });
 });
 
-/** Does something while another program holds the files of these images, or every one: they cannot be removed, and the system says so with their paths. */
+/** Does something while another program holds the files of these images, or every one: they cannot be removed, and the system says so with their paths, as Windows does. */
 function whileHeld(t: TestContext, held: readonly Buffer[] | 'all', act: () => void): void {
   const real = fs.rmSync, mocked = t.mock.method(fs, 'rmSync', (file: string, o?: fs.RmOptions) => {
-    if (held === 'all' || held.some((b) => file.includes(idOf(b)))) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' });
+    if (held === 'all' || held.some((b) => file.includes(idOf(b)))) throw Object.assign(new Error(`EPERM, Permission denied: '${file}'`), { code: 'EPERM' });
     real(file, o);
   });
   try { act(); } finally { mocked.mock.restore(); }
@@ -406,7 +406,7 @@ test('an old image that another program holds keeps no new one out: the next old
     fs.rmSync(path.join(dirOf(w), gif));
   }
   of(GIF);
-  whileHeld(t, 'all', () => assert.throws(() => of(JPG), { message: 'its computer could not keep the image (EBUSY)' }));
+  whileHeld(t, 'all', () => assert.throws(() => of(JPG), { message: 'its computer could not keep the image (EPERM)' }));
   assert.deepEqual(files(w), [png, gif, `part-${idOf(JPG)}`].sort());
   assert.ok(log.some((line) => line.includes(path.join(dirOf(w), png))));
   assert.deepEqual(of(JPG, JPG.length), { got: JPG.length, done: true }, 'sent again once they are free, it goes on from where it was');
