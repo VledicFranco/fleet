@@ -23,7 +23,7 @@ function firstBound(more: NodeJS.ProcessEnv): string {
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(FLEET|GEMINI)_/i.test(name))), NODE_OPTIONS: '',
         // The hub's too: were it to start one after all, nothing of it leaves this folder.
-        FLEET_HUB_PORT: '0', FLEET_KEEPER_DATA: path.join(dir, 'keeper'), FLEET_HUB_DATA: path.join(dir, 'hub'), ...more,
+        FLEET_HUB_PORT: '0', FLEET_KEEPER_DATA: path.join(dir, 'keeper'), FLEET_HUB_DATA: path.join(dir, 'hub'), FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', FLEET_VAULT_KEY: 'file', FLEET_PLUGINS: 'off', ...more,
       },
     });
     const said = `${keeper.stdout}${keeper.stderr}`;
