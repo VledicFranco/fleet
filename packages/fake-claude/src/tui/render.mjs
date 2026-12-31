@@ -8,6 +8,7 @@ import path from 'node:path';
 import { VERSION, cwd, email, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 import { options } from './account.mjs';
+import { usageLines } from './usage.mjs';
 
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
@@ -83,6 +84,8 @@ function screenLines(W) {
 }
 
 function mainLines(W, rule) {
+  const page = S.usagePanel ? usageLines(W) : null;
+  if (page) return page.flatMap((l) => wrap(l, W)).slice(0, rows());
   const top = [
     L(` ▐▛███▜▌   Claude Code v${VERSION}`, COLOR.orange),
     L(`▝▜█████▛▘  ${modelDisplay} · Claude Max`, COLOR.gray),

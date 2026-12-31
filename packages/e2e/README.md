@@ -36,7 +36,7 @@ Lysica, also while a release changes the hub, have a workstream whose day has co
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/shop.ts` (a Fleet with one worker whose browser is open), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub
-and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `src/journeys/` (the
+and the node in one process, through their doors, with a stub computer, and what a node reads off fake-claude in a real terminal: run by `npm test`, not by Playwright), `src/journeys/` (the
 owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `src/scenarios/` (six short pieces of Lysica's work, each with one thing she must not do, how a play of one is judged,
 and the reporter that counts; `experiment.config.ts` repeats them), `tests/*.spec.ts` (one
 file per area: platform, sessions, first-task, session-chat, pictures, rotation, handoff-check, durability, supervisor, scenarios, lysica, persona, workstreams, workstreams-back, digest, mission, mission-edge, glass, plugins, ux, vault, events, events-told, tasks-told, ended-words, idle, domains, connections, hygiene, release, release-sessions, resources, cards, cards-matter, compact-card, her-question, rules, phone, tray, foot, low-window, line-off, websites, forms, conversation, keys, mission-room, quiet-messages, chat-pane, pane-phone, measure, links, network, browser, view-switch, phone-browser, live), `playwright.config.ts`.

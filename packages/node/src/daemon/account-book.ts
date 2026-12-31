@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { accountRefused, planRefused, type AccountInfo, type NodeToHub, type SessionInfo, type Usage } from '@fleet/protocol';
 import { authStatus, usageFromProbe } from '@fleet/claude';
-import { afterLimit, afterTurn, afterUsage, guessedEnd, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf, underNewLogin } from '../accounts/index.ts';
+import { afterLimit, afterTurn, afterUsage, guessedEnd, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf, underNewLogin, type Checked } from '../accounts/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
 import type { OwnSpawn } from './launch.ts';
-import { readUsagePanel } from './probe.ts';
+import { CHECK_ROWS, readUsagePanel, ToldToWait } from './probe.ts';
 import { dropTranscript, readerAnswer } from './reader.ts';
 import { Ended, UsageClock } from './usage-clock.ts';
 
@@ -74,13 +74,20 @@ export class AccountBook {
       failed: (id, error, times) => this.unread(id, error, times),
       shuttingDown: () => host.shuttingDown(),
       short: () => host.short(),
+      changed: () => host.persist(),
     }, usageCheckMs);
   }
 
   private loginAt(id: string): ManagedSession | undefined { return this.host.sessions().find((s) => s.info.accountId === id && s.info.role === 'login' && s.pty); }
   private loginOpen(id: string): boolean { return this.opening.has(id) || this.loginAt(id) !== undefined; }
 
-  load(list: AccountInfo[]): void { for (const a of list) this.accounts.set(a.id, { ...a, nodeId: this.host.nodeId() }); }
+  /** `checks`: what the node before this one remembered of their last checks of usage. */
+  load(list: AccountInfo[], checks: Readonly<Record<string, Checked>> = {}): void {
+    for (const a of list) {
+      this.accounts.set(a.id, { ...a, nodeId: this.host.nodeId() });
+      if (checks[a.id]) this.usage.load(a.id, checks[a.id]);
+    }
+  }
   list(): AccountInfo[] { return [...this.accounts.values()]; }
   get(id: string): AccountInfo | undefined { return this.accounts.get(id); }
   has(id: string): boolean { return this.accounts.has(id); }
@@ -210,6 +217,8 @@ export class AccountBook {
     const inflight = this.probing.get(id);
     // Asked for by somebody while Fleet's own runs: it is theirs, and brings the account back as theirs does.
     if (inflight) { inflight.routine &&= routine; return inflight.run; }
+    const waits = this.usage.waits(id);
+    if (waits) return Promise.reject(new Error(waits));
     const own = { routine } as Check;
     own.run = this.turn.then(() => this.readUsage(id, own)).catch((e: unknown) => { throw own.ended ? new Ended(`the check of its usage was ended: ${own.ended}`) : e; });
     const run = own.run;
@@ -224,10 +233,10 @@ export class AccountBook {
     own.begun = true;
     const { configDir, email = null, name } = this.must(id), refused = accountRefused(this.must(id));
     if (this.loginOpen(id)) throw new Error(`a login of ${name} is already under way: finish or close it first`);
-    return this.hidden(id, 'probe', { quiet: own.routine }, async (s) => {
+    return this.hidden(id, 'probe', { quiet: own.routine, rows: CHECK_ROWS }, async (s) => {
       own.session = s;
       if (own.ended) throw new Error('ended before it began');
-      const read = usageFromProbe(await readUsagePanel(s, refused));
+      const read = usageFromProbe(await readUsagePanel(s, { refused }).catch((e: unknown) => { if (e instanceof ToldToWait) this.usage.told(id, email, e); throw e; }));
       if (own.ended) throw new Error('ended, and its claude lived on');
       // Nobody knows whose figures these are. (Fleet's own check reads it again at its next look: schedule.ts.)
       if (email !== null && this.get(id)?.email !== email) throw new Error(`somebody else was logged in to ${name} meanwhile`);
@@ -295,7 +304,7 @@ export class AccountBook {
     clearTimeout(timer);
   }
 
-  private async hide<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean; quiet?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
+  private async hide<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean; quiet?: boolean; rows?: number }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const a = this.must(id);
     if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);

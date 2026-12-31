@@ -12,6 +12,7 @@ import { COPY, EXIT, LOGIN, goOn, isAnothers } from './account.mjs';
 import { callTool, stopServers } from './mcp.mjs';
 import { tell, work } from './words.mjs';
 import { shown } from './pictures.mjs';
+import { openUsage } from './usage.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -253,7 +254,7 @@ function submit() {
   if (!text) { render(); return; }
   if (text.startsWith('/')) {
     const cmd = text.split(/\s+/)[0];
-    if (cmd === '/usage') { S.usagePanel = true; render(); return; }
+    if (cmd === '/usage') { openUsage(render); return; }
     if (cmd === '/exit') { exit(0, 'prompt_input_exit'); return; }
     if (cmd === '/cd' && text.length > 4 && !S.busy) { S.moveTo = { folder: text.slice(4).trim(), sel: 0 }; render(); return; }
     const anew = { '/clear': clearConversation, '/compact': compactConversation }[cmd];

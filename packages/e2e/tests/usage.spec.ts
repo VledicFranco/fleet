@@ -139,3 +139,22 @@ test('on a computer the card says from near when its usage was read, and both fi
   await expect(near.getByTestId('card-open')).toHaveAttribute('aria-label', /^near: Week 64% used, 5 h 93% used, near its limit, read .*\. Open$/);
   await page.screenshot({ path: test.info().outputPath('desktop.png') });
 });
+
+test('USAGE-PANEL: the page as Claude Code 2.1.358 draws it, higher than a terminal and scanning for ever, is read by itself; told to ask no more, «Check usage» says so in words, and nothing else of the account is another', async ({ page }) => {
+  fleet.setFakeUsage(accounts.warned, { weekPct: 72, sessionPct: 45, tall: true });
+  await expect.poll(async () => (await fleet.account('warned')).usage).toMatchObject({ source: 'probe', weekPct: 72, weekResetsText: 'Jan 5, 2027, 9pm (Etc/UTC)' });
+  const at = new Date(Date.now() + 2 * 3_600_000), time = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')}${at.getHours() < 12 ? 'am' : 'pm'}`;
+  fleet.setFakeUsage(accounts.warned, { weekPct: 80, sessionPct: 45, limitedUntil: time });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/accounts`);
+  const row = page.getByTestId('account-row-warned');
+  await row.getByTestId('account-menu-warned').click();
+  await row.getByTestId('account-probe-warned').click();
+  await expect(page.getByText(`the usage page is rate limited until ${time}, by its computer's clock. Fleet asks again once that is over`)).toBeVisible({ timeout: 60_000 });
+  await page.screenshot({ path: test.info().outputPath('told-to-wait.png') });
+  await expect(row.getByTestId('account-status')).toHaveAttribute('data-status', 'ready');
+  await expect(row.getByTestId('account-week')).toContainText('72%');
+  await expect(row.getByTestId('account-foot')).toHaveText(/read (just now|\d+[sm] ago)/);
+  const { events } = await fleet.state();
+  expect(events.filter((e) => e.accountId === accounts.warned.id && /^account\./.test(e.kind)).map((e) => e.kind).filter((k) => !/^account\.(created|login)/.test(k)), 'nothing for the owner to look at').toEqual([]);
+});

@@ -10,4 +10,5 @@ export { planRefusal } from './refusal.ts';
 export * from './box.ts';
 export * from './cli.ts';
 export * from './transcript.ts';
+export * from './usage-panel.ts';
 export * from './usage.ts';

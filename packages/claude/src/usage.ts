@@ -1,6 +1,6 @@
 // Usage observations -> protocol Usage records (RFC §4.6). Sources: statusline JSON, /usage probe.
 import { USAGE_LASTS, type Usage } from '@fleet/protocol';
-import type { ParsedUsage } from './classify.ts';
+import type { ParsedUsage } from './usage-panel.ts';
 
 const iso = (epochSec: unknown): string | null => (typeof epochSec === 'number' && epochSec > 0 ? new Date(epochSec * 1000).toISOString() : null);
 

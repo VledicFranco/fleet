@@ -38,12 +38,12 @@ that shape: an item for each numbered note of the prompt, or the example itself 
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
 `config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
 trust, usage, resume), `account.mjs` (whose conversation it is), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks, each within its `timeout` or Claude Code's default, and statusline), `context.mjs` (what SessionStart hooks tell the
-conversation, `/clear`, `/compact` and a copy), `flows.mjs`
+conversation, `/clear`, `/compact` and a copy), `usage.mjs` (the `/usage` page of 2.1.358, tall, told to wait or slow to come, where `.fake-usage.json` asks for it: `tall`, `limitedUntil`, `workMs`), `flows.mjs`
 (onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `words.mjs` (what it says, told as it is written, and a turn a test wrote), `mcp.mjs` (the MCP servers of its `--mcp-config` that a turn calls: started, spoken to and ended), `hygiene.mjs` (the
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
-`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, `src/context.test.ts` for what a hook tells it, `src/another-account.test.ts` for a conversation begun under another login, `src/words.test.ts` for what it tells of its words, `src/tools.test.ts` for a tool's hooks, `src/refused.test.ts` for a plan that has ended and `src/browse.test.ts` for a page opened through an MCP server (a stand-in one), all on
+`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, `src/context.test.ts` for what a hook tells it, `src/another-account.test.ts` for a conversation begun under another login, `src/words.test.ts` for what it tells of its words, `src/tools.test.ts` for a tool's hooks, `src/refused.test.ts` for a plan that has ended and `src/browse.test.ts` for a page opened through an MCP server (a stand-in one), `src/usage.test.ts` for the ways of its `/usage` page, all on
 `src/pty.testkit.ts`): drives it through a real PTY and a headless xterm
 exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume, hooks and what they tell it. The
 whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two

@@ -39,6 +39,12 @@ test('AUTO-USAGE: a check of usage asked for beside a login of its account, and 
     ['a login of work is already under way: finish or close it first', 409], ['the check of its usage was ended: a login is already under way there', 409]], 'as docs/spec.md has them');
 });
 
+test('USAGE-PANEL 2: a check of usage of an account that is told to wait is a 409 too', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/daemon/probe.ts'), 'utf8');
+  const [, words] = /super\(`([^`$]+)/.exec(source) ?? assert.fail('the sentence is read from the node\'s source');
+  assert.deepEqual([words, nodeError(words).status], ['It is told to wait: Claude Code says that the usage page is rate limited', 409], 'as docs/spec.md has it');
+});
+
 test('what became of a session while a move or a start of it waited for the login of its account is a 409 too', () => {
   const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/daemon/restart.ts'), 'utf8');
   const stopped = [...source.matchAll(/stoppedSince\(s, '([^']+)'\)/g)].map(([, when]) => `the session was stopped ${when}`);

@@ -15,7 +15,7 @@ function world(t: { mock: { timers: { enable(o: { apis: ['Date']; now: number })
   const accounts = ids.map((id) => ({ id, status: 'ready', email: null, usage: null }) as unknown as AccountInfo);
   const w = { accounts, read: [] as string[], failures: [] as Array<[string, number]>, occupied: new Set<string>(), broken: new Set<string>(), found: null as string | null, down: false, short: false, gate: null as Promise<void> | null };
   const clock = new UsageClock({
-    accounts: () => w.accounts, occupied: (id) => w.occupied.has(id), shuttingDown: () => w.down, short: () => w.short,
+    accounts: () => w.accounts, occupied: (id) => w.occupied.has(id), shuttingDown: () => w.down, short: () => w.short, changed: () => undefined,
     check: async (id) => { w.read.push(id); await w.gate; if (w.broken.has(id)) throw new Error('usage panel did not render'); },
     failed: async (id, _, times) => { w.failures.push([id, times]); if (w.found) w.accounts = w.accounts.map((a) => ({ ...a, email: w.found })); },
   }, EVERY);

@@ -145,7 +145,7 @@ export class Daemon implements RpcTarget {
     dropTemps(this.cfg.dataDir);
     const st = loadState(this.stateFile);
     this.nodeId = st.nodeId;
-    this.accounts.load(st.accounts);
+    this.accounts.load(st.accounts, st.usageChecks);
     this.outbox.load();
     this.worktrees.load();
     this.hooks = await startHookReceiver((id) => this.sessions.get(id), (id, hook) => this.digests.forStart(id, hook), (id) => this.browsers.free(id));
@@ -477,6 +477,6 @@ export class Daemon implements RpcTarget {
     if (!this.recovered) return;
     // A session on trial whose own process died is saved as the trial found it (saved.ts): the rollback resumes it.
     const sessions = savedSessions(this.sessions.values(), this.held, this.extras);
-    saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), sessions });
+    saveState(this.stateFile, { nodeId: this.nodeId, accounts: this.accounts.list(), usageChecks: this.accounts.usage.checks(), sessions });
   }
 }

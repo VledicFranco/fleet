@@ -1,10 +1,11 @@
 // Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3), with box.ts beside it, which reads what stands in the prompt box,
-// asks-for.ts, which tells which call the dialog read here asks for, website.ts, which judges what is read here of the sandbox's question, and limit.ts,
-// which reads the limit notice. It recognizes states that come before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
+// asks-for.ts, which tells which call the dialog read here asks for, website.ts, which judges what is read here of the sandbox's question, limit.ts,
+// which reads the limit notice, and usage-panel.ts, which reads the /usage page. It recognizes states that come before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
 // panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
 // dialogs are read out of the program (2.1.353).
 import { KEYS, NETWORK, type GateKind } from '@fleet/protocol';
 import { limitNotice } from './limit.ts';
+import { usagePage } from './usage-panel.ts';
 import { website, type Asks } from './website.ts';
 
 /**
@@ -60,6 +61,7 @@ export interface ScreenClass {
   limit: string | null;
   /** That notice stands under the last prompt of the conversation, so it is of the turn that one began, or of a later one. Above it stands one that the session went on after. */
   limitUnderPrompt: boolean;
+  /** Claude Code's `/usage` page stands in the place of the box (usage-panel.ts), whole or as much of it as there is room for: nothing is typed there. */
   usagePanel: boolean;
 }
 
@@ -148,7 +150,7 @@ export function classifyScreen(text: string): ScreenClass {
   // (A rule at the screen's very edge: one that is set in is part of what is asked, and what stands under it would pass for a title.)
   const from = drawn ? end + 1 : lines.slice(0, Math.max(mark, 0)).findLastIndex((l) => /^[─━]{10,}/.test(l)) + 1;
   const place = lines.slice(from), asks = place.join('\n');
-  const usagePanel = /Current week \(all models\)/.test(asks) && /esc to close|to switch/.test(asks);
+  const usagePanel = usagePage(asks) !== null;
 
   // Where the conversation goes on below the mark, it is the conversation's: a prompt that was a numbered list, above a box that is not recognised.
   const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some(TALKS);
@@ -259,30 +261,4 @@ const YES_AND_MORE = /^Yes\b(?!, clear context|, and switch to auto mode).*(?:do
 export function answerKey(choice: number, options: readonly string[]): string | null {
   const says = [YES, YES_AND_MORE, /^No\b/][choice - 1], at = options.findIndex((o) => says?.test(o));
   return at >= 0 ? String(at + 1) : choice === 3 ? KEYS.esc : null;
-}
-
-export interface ParsedUsage { sessionPct: number | null; sessionResetsText: string | null; weekPct: number | null; weekResetsText: string | null }
-
-/** Parses the `/usage` panel (RFC S-11). Returns null when the panel isn't fully rendered yet. */
-export function parseUsagePanel(text: string): ParsedUsage | null {
-  if (!/Current week \(all models\)/.test(text)) return null;
-  const grab = (label: RegExp): { pct: number | null; resets: string | null } => {
-    const lines = text.split('\n');
-    const idx = lines.findIndex((l) => label.test(l));
-    if (idx < 0) return { pct: null, resets: null };
-    let pct: number | null = null;
-    let resets: string | null = null;
-    for (let i = idx + 1; i < Math.min(lines.length, idx + 5); i++) {
-      const m = lines[i].match(/(\d{1,3})%\s*used/);
-      if (m && pct === null) pct = Number(m[1]);
-      const r = lines[i].match(/Resets\s+(.+?)\s*$/);
-      if (r && resets === null) resets = r[1].trim();
-      if (i > idx + 1 && /^\s*(Current|What's|Usage credits|Session)\b/.test(lines[i])) break;
-    }
-    return { pct, resets };
-  };
-  const week = grab(/^\s*Current week \(all models\)/);
-  if (week.pct === null) return null;
-  const sess = grab(/^\s*Current session\s*$/);
-  return { sessionPct: sess.pct, sessionResetsText: sess.resets, weekPct: week.pct, weekResetsText: week.resets };
 }

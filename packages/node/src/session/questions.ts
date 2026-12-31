@@ -12,6 +12,9 @@ const NO_SUCH_YES = {
   2: 'It asks to choose, and no option there says not to ask again: answer in its terminal',
 };
 
+/** Why no words go in where nothing is asked and no prompt box stands: they would be lost in that page, or be keys to it. */
+const USAGE_OPEN = 'It shows its settings and usage page in the place of its prompt box: close that first, with esc, in its terminal';
+
 /** Why no yes is typed into a question that no hook told of and whose title is not on the screen, or none that Fleet knows: it can be a permission, and it can be one of Claude's own. */
 const UNKNOWN_KIND = 'It asks something, and Fleet cannot see what kind of question it is: answer in its terminal';
 
@@ -411,6 +414,6 @@ export class Questions {
 
   /** Why no words may be typed now, or null. A menu counts whatever the state: a turn can end beside it. */
   refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder' | 'pendingPermission'>): string | null {
-    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission', pendingPermission: this.card } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu || this.screen?.offer ? MENU_OPEN : null);
+    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission', pendingPermission: this.card } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu || this.screen?.offer ? MENU_OPEN : this.screen?.usagePanel ? USAGE_OPEN : null);
   }
 }
