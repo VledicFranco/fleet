@@ -167,8 +167,8 @@ test('A-13 AC-3: what to do when the day of a to-do has come: hers she does, unl
 test('A-13: the tools that move and close a to-do say what keeps its card in step: a day the owner takes back is asked anew, for no event brings it again, and its event stays carded as it is closed', () => {
   const { says } = tools(() => record);
   // The hub finds the card by the event settled to it, and took it back as the to-do moved (reminders/cards.ts of the hub; its test does as this says).
-  assert.match(says.get('fleet_workstream_next')!, / the same day set again does not\. So where the owner takes a to-do of theirs back to a day that has come, after its card ended as it moved, ask on a card again and settle that day's event \(fleet_events, state carded\) as carded to it\. /);
-  assert.match(says.get('fleet_workstream_close')!, / Of a to-do whose day's event is carded to its card, leave that event so: the card then ends by itself\. /);
+  assert.match(says.get('fleet_workstream_next')!, / the same day set again does not\. So where the owner takes a to-do of theirs back to a day that has come, and no card of it waits, ask on a card again and settle that day's event \(fleet_events, state carded or attached\) as carded to it\. /);
+  assert.match(says.get('fleet_workstream_close')!, / Of a to-do whose day's event is carded to its card, leave that event so: the card then ends by itself once each to-do on it is over\. /);
 });
 
 test('A-13: no text of these tools is cut on its way to her: Claude Code keeps 2,048 characters of one', () => {

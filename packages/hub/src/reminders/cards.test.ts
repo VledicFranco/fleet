@@ -152,6 +152,19 @@ test('A-13: taken back to the day its card ended for, a to-do is not brought aga
   assert.equal(b.state(anew), 'withdrawn');
 });
 
+test('A-13: also where the owner answered the card itself, by a tap: moved and taken back to today no event waits and no card, so she asks anew with the event of that day', (t) => {
+  const b = bench(t);
+  const { id, card } = told(b);
+  b.cards.answer(card, 'drop', 'human');
+  b.plan(id, b.day(TOMORROW));
+  b.plan(id, b.day(TODAY));
+  assert.deepEqual([b.state(card), b.desk.list().waiting], ['answered', 0]);
+  const anew = b.says('Is the dentist called today after all?', []);
+  b.desk.triage(b.desk.list({ state: 'carded', source: 'workstream.due' }).events[0].id, { outcome: 'carded', ref: `card:${anew}` }, 'supervisor');
+  b.close(id);
+  assert.equal(b.state(anew), 'withdrawn');
+});
+
 test('A-13: only what came after the card was asked ends it: one asked for a to-do closed by mistake, or given another day before, stands until that is closed, or moved, again', (t) => {
   const b = bench(t);
   const { id, card } = told(b);
