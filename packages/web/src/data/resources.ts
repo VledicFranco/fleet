@@ -13,6 +13,8 @@ let latest: readonly NodeResources[] = [];
 let asking: AbortController | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
+/** Who is told of each reading as it is taken, with the computers it names. One that failed is none, and nobody is told of it. */
+const takers = new Set<(names: readonly string[]) => void>();
 
 function tell(now: readonly NodeResources[]): void {
   latest = now;
@@ -29,12 +31,13 @@ async function read(): Promise<void> {
   }
   if (asking) return;
   const mine = asking = new AbortController(), late = setTimeout(() => mine.abort(), EVERY_MS - 1000);
-  let now: readonly NodeResources[] = [];
+  let now: readonly NodeResources[] | null = null;
   try { now = (await get<{ nodes?: NodeResources[] }>('/api/resources', mine.signal)).nodes ?? []; } catch { /* a hub that is away, or from before it: not known */ }
   clearTimeout(late);
   if (asking !== mine) return;
   asking = null;
-  tell(now);
+  tell(now ?? []);
+  if (now) for (const f of takers) f(now.map((n) => n.nodeId));
 }
 const look = () => void read();
 
@@ -54,6 +57,16 @@ function subscribe(f: () => void): () => void {
     drop();
     latest = [];
   };
+}
+
+/**
+ * Tells `f` of each reading as the page takes it, with the computers it names, and keeps the page reading meanwhile. A reading that failed is none: it says
+ * neither that a computer is named nor that it is not. Returns how to end that.
+ */
+export function readings(f: (names: readonly string[]) => void): () => void {
+  takers.add(f);
+  const ends = subscribe(() => undefined);
+  return () => { takers.delete(f); ends(); };
 }
 
 /** What `pick` makes of the last reading of every computer: a text or a part of the reading itself, so a view is drawn again only when that changed. */

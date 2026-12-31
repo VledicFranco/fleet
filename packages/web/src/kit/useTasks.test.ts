@@ -69,6 +69,27 @@ test('H-22 AC-4: a request for the tasks does not stay out: it is given up once 
   } finally { count.ends(); }
 });
 
+test('H-22 AC-6: a request for the tasks that is given up as the hub goes, or as the page goes, has not failed: it is out no more, and nothing is asked again for it', async () => {
+  const All = () => createElement('i', { 'data-testid': 'known' }, String(useTasksToSee().known));
+  const socket = await connected(), count = counting();
+  try {
+    hub.set('/api/tasks', () => new Promise(() => undefined));
+    const p = await draw(createElement(All));
+    assert.deepEqual([asks('/api/tasks'), count.out], [1, 1]);
+    await socket.gone();
+    assert.equal(count.out, 0, 'given up as the hub went');
+    await wait(30_000);
+    assert.deepEqual([asks('/api/tasks'), count.out], [1, 0], 'what was given up did not fail: nothing asks for it again, 5 s later or ever, out there');
+    // Back, the tasks are asked for, and that request is out as the page goes.
+    await socket.opens({});
+    assert.deepEqual([asks('/api/tasks'), count.out], [2, 1]);
+    await p.close();
+    assert.equal(count.out, 0, 'given up as the page went');
+    await wait(6000);
+    assert.deepEqual([asks('/api/tasks'), count.out], [2, 0]);
+  } finally { count.ends(); }
+});
+
 test('H-22 AC-6: in no drawing of the page are the tasks known while the hub is away, nor in the first one after what is asked for changed: what was known before is not known of that', async () => {
   const drawn: string[] = [];
   const All = ({ again }: { again: number }) => { const { known } = useTasksToSee(again), { connected } = useFleet(); drawn.push(`${connected ? 'there' : 'away'} ${again} ${known}`); return null; };

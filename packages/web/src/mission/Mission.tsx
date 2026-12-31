@@ -5,8 +5,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
-import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, usePageShown, useRead, useSteady, useTick, type Tone } from '../kit/index.ts';
-import { calm, Decisions, decisions, people, waitingCount } from '../decisions/index.ts';
+import { answerWaits, askedBy, closePanel, navigate, sessionPath, taskPath, useFleet, useFull, useLost, useMedia, useNotRead, usePageShown, useRead, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { calm, Decisions, decisions, people, waitingCount, wrongWith } from '../decisions/index.ts';
 import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
@@ -73,7 +73,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
   // A session that asked the owner by a decision card waits on the map while it is open (H-9).
   const asks = useMemo(() => ({ asks: askedBy(cards), answerWaits: answerWaits(cards) }), [cards]);
-  const full = useFull(), read = useRead();
+  const full = useFull(), read = useRead(), notRead = useNotRead(useMemo(() => nodes.filter((n) => n.online).map((n) => n.id), [nodes]));
   // A panel on a small screen takes all of it.
   const hidden = cover === 'all' || (cover === 'side' && small);
   const [far, setFar] = useState(false);
@@ -115,9 +115,11 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Where no amber count stands the page says that no decision waits, or which computer is full or offline; nothing while the hub is away, or has not itself said
   // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word). That a computer is offline is that word's own; what comes by
   // a request of the page's must be the hub's answer first: the reading must name a computer for saying that it is full, and name every one that answers, with
-  // the tasks known (of which one may wait for the owner's yes), for saying that no decision waits.
+  // the tasks known (of which one may wait for the owner's yes), for saying that no decision waits. One that no reading names for longer than a report may take
+  // is named as not read, so that this place is not empty for good with nothing to say why.
   const heard = fleet.connected && fleet.told && lost === null;
-  const says = useMemo(() => calm({ heard, tasks: tasksKnown, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: read.has(n.id) ? full.has(n.id) : null })) }), [heard, tasksKnown, waiting, nodes, full, read]);
+  const computers = useMemo(() => nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, full: read.has(n.id) ? full.has(n.id) : null, notRead: notRead.has(n.id) })), [nodes, full, read, notRead]);
+  const says = useMemo(() => calm({ heard, tasks: tasksKnown, waiting, computers }), [heard, tasksKnown, waiting, computers]);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
 
   const at = useRef<Partial<Record<Tone, string>>>({});
@@ -137,7 +139,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
     canvas.current?.show(id);
   }, [zones, sheAsks, setTrayOpen, sheets, inTray.length, cover]);
   // The line that names a computer (calm.ts) goes to it, and to the next of them: a name that is cut there stands whole on the map.
-  const amiss = useMemo(() => [...nodes.filter((n) => n.online && full.has(n.id)), ...nodes.filter((n) => !n.online)].map((n) => `n:${n.id}`), [nodes, full]);
+  const amiss = useMemo(() => { const is = wrongWith(computers); return [...is.full, ...is.offline, ...is.unread].map((c) => `n:${c.id}`); }, [computers]);
   const named = useRef('');
   const where = useCallback(() => { canvas.current?.show(named.current = amiss[(amiss.indexOf(named.current) + 1) % amiss.length]); }, [amiss]);
   const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);

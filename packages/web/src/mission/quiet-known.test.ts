@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answered, hub, refusal, seen, wait } from '../page.testkit.ts';
-import { after, FULL, next, node, page, read, shown, taskEvent, tasksNext, waits } from './quiet.testkit.ts';
+import { after, FULL, next, node, page, read, shown, slack, taskEvent, tasksNext, waits } from './quiet.testkit.ts';
 
 test('H-22 AC-4, AC-6: the page claims nothing until the tasks have answered since it was opened, seen again or back in reach, nor once a request for them failed or is under way for longer than a moment', async () => {
   const out: Array<(r: object) => void> = [], answer = async (r: object) => { for (const yes of out.splice(0)) yes(r); await answered(); };
@@ -162,6 +162,78 @@ test('H-22 AC-4: a reading counts for the computers it names: a hub that just st
   await some.close();
 });
 
+/** This many seconds go by, the hub there all the while: a socket that says nothing for 15 s is given up. */
+const passes = async (socket: { says: (m: object) => Promise<void> }, seconds: number) => { for (let s = 0; s < seconds; s += 10) { await socket.says({ t: 'pong' }); await wait(10_000); } };
+
+test('H-22 AC-5: a computer that answers and that no reading names is named once that has lasted longer than a report may take: «Not read: shed.», which goes to it; before that the place is empty, a reading that fails changes nothing, and named again it is gone', async () => {
+  const nodes = [node('n1', 'desk'), node('n2', 'shed')];
+  let named = ['n1'];
+  const { p, socket, heard, close } = await page({ nodes, resources: () => read(nodes.filter((n) => named.includes(n.id))) });
+  await heard([slack]); // somebody wrote, so the tray stands, and its head says what the status line says
+  assert.deepEqual([p.text('no-decision'), p.text('needs-you-toggle')], [null, '3 people wrote']);
+  await passes(socket, 120);
+  assert.equal(p.text('no-decision'), null, 'shed may still report: one slow to read reports 100 s apart, and the hub keeps a report for 120 s');
+  await passes(socket, 20);
+  assert.deepEqual([p.text('no-decision'), p.text('needs-you-toggle'), p.text('count-needs-you')], ['Not read: shed.', 'Not read: shed.', null]);
+  await p.tap('no-decision');
+  assert.deepEqual(shown, ['n:n2']);
+  // A reading that fails is none: it names nothing, and takes back nothing that was said.
+  hub.set('/api/resources', () => { throw refusal('the hub cannot say', 500); });
+  await passes(socket, 20);
+  assert.equal(p.text('no-decision'), 'Not read: shed.');
+  named = ['n1', 'n2'];
+  hub.set('/api/resources', () => read(nodes));
+  await passes(socket, 10);
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  await close();
+  // The hub cannot say what any computer takes, from the first: that is not «not read».
+  const none = await page({ nodes, resources: () => { throw refusal('the hub cannot say', 500); } });
+  await none.heard();
+  await passes(none.socket, 150);
+  assert.equal(none.p.text('no-decision'), null);
+  await none.close();
+});
+
+test('H-22 AC-5: after the hub started each computer reports within the time a report may take, also one slow to read: «Not read» is never said; and a page that was left, or whose hub was away, takes that time anew', async () => {
+  const nodes = [node('n1', 'desk'), node('n2', 'shed')];
+  let named: string[] = [];
+  const said = new Set<string | null>();
+  const { p, socket, fleet, heard, close } = await page({ nodes, resources: () => read(nodes.filter((n) => named.includes(n.id))) });
+  await heard();
+  for (const [names, seconds] of [[[], 20], [['n1'], 90], [['n1', 'n2'], 40]] as Array<[string[], number]>) {
+    named = names;
+    for (let s = 0; s < seconds; s += 10) { await passes(socket, 10); said.add(p.text('no-decision')); }
+  }
+  assert.deepEqual([...said], [null, 'No decision waits.'], 'nothing while one has yet to report, then that no decision waits');
+  // Shed reports no more: after the time a report may take it is named. Then the page is left and seen again.
+  named = ['n1'];
+  await passes(socket, 140);
+  assert.equal(p.text('no-decision'), 'Not read: shed.');
+  await seen(false);
+  await seen(true);
+  await socket.says({ t: 'pong' });
+  await answered();
+  assert.equal(p.text('no-decision'), null, 'what the page read before it was left says nothing of now');
+  await passes(socket, 120);
+  assert.equal(p.text('no-decision'), null);
+  await passes(socket, 20);
+  assert.equal(p.text('no-decision'), 'Not read: shed.');
+  // The hub goes and is back: it may be another one, which holds no report yet.
+  await socket.gone();
+  await wait(2000);
+  await socket.opens(fleet);
+  await socket.says({ t: 'plugins', plugins: [] });
+  await socket.says({ t: 'cards', cards: [] });
+  await socket.says({ t: 'pong' });
+  await answered();
+  assert.equal(p.text('no-decision'), null);
+  await passes(socket, 110);
+  assert.equal(p.text('no-decision'), null);
+  await passes(socket, 30);
+  assert.equal(p.text('no-decision'), 'Not read: shed.');
+  await close();
+});
+
 test('H-22 AC-4: an answer from before an asking that failed, or that ran past its 2 s, is taken and is not known to be so: the page says nothing until a newer asking answers', async () => {
   const { p, socket, heard, close } = await page({ tasks: tasksNext });
   await heard();
@@ -202,7 +274,7 @@ test('H-22 AC-4: an answer from before an asking that failed, or that ran past i
   await close();
 });
 
-test('H-22 AC-6: a request for the tasks that is out as the hub goes away is given up: what it answers once the hub is back is not taken, and the page claims nothing while what it asked since is out', async () => {
+test('H-22 AC-6: what a request for the tasks that was out as the hub went away answers once the hub is back is not taken: the page claims nothing while what it asked since is out', async () => {
   let answers: () => unknown = () => ({ tasks: [] }), old!: (r: object) => void;
   const since: Array<(r: object) => void> = [];
   const { p, socket, fleet, heard, close } = await page({ tasks: () => answers() });

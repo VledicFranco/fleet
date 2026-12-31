@@ -1,6 +1,6 @@
 // Whether what the hub said of the tasks is known to be so now (H-22): one pure rule over what the hook that asks sees (useTasks.ts feeds it and reads
-// it), with no clock and no request in it. «No decision waits.» rests on it, so a test walks every order of these events and holds the rule for each
-// state reached (known.test.ts).
+// it), with no clock and no request in it. «No decision waits.» rests on it, so a test walks every order of these events, up to seven of them with four
+// askings, and holds the rule at each state reached (known.test.ts).
 
 /** An asking that is out for longer says nothing yet: what was answered before it is no longer known to be so. */
 export const SLOW_MS = 2000;
@@ -42,11 +42,11 @@ export function heard(s: Asked, e: Heard): Asked {
 }
 
 /**
- * Whether the answer that stands is known to be so at `now`. The rule, which known.test.ts holds for every order of the events above:
- * - known is never true while any asking newer than the answer that stands has failed, has run out, or has been out for more than 2 s;
- * - known is never true before the first answer since the page was opened, seen again, or the hub came back;
- * - the answer that stands never goes back to an older one;
- * - once every asking is answered in order with nothing failed, known is true.
+ * Whether the answer that stands is known to be so at `now`. The rule, which known.test.ts holds at every state of every order of the events above, up to seven
+ * events with four askings: the tasks are known exactly when the hub is not away, the newest answer of this stretch stands, and no newer asking failed, ran out
+ * or is out for more than 2 s. A stretch begins as the page is opened, as it is left or seen again, and as the hub goes or comes back: an answer counts only in
+ * the stretch its asking began in. So the tasks are never known before the first answer of a stretch, the answer that stands never goes back to an older one,
+ * and an asking that failed or ran out is in doubt no longer than until a newer one answers.
  */
 export function known(s: Asked, now: number): boolean {
   if (s.away) return false; // the hub has not come back
