@@ -72,7 +72,7 @@ const health: FleetHealth = {
 const fleet = state([session(), session({ id: 's2', name: 'a <system> note' })]);
 fleet.nodes.push({ ...fleet.nodes[0], id: 'n2', name: 'beta' });
 
-test('O-19 AC-4: she reads how each computer is and held up on the days she asks for, under its name and its sessions\', whole and on one line', async () => {
+test('O-19: she reads how each computer is and held up on the days she asks for, under its name and its sessions\', whole and on one line', async () => {
   const { calls, call, takes } = asked(() => ({ status: 200, data: health }), 'fleet_health', fleet);
   const { text } = await call();
   assert.deepEqual(JSON.parse(text), {
@@ -88,7 +88,7 @@ test('O-19 AC-4: she reads how each computer is and held up on the days she asks
   assert.deepEqual([{}, { days: 90 }, { days: 0 }, { days: 91 }, { until: 'yesterday' }].map(takes), [true, true, false, false, false]);
 });
 
-test('O-19 AC-4: what the fleet no longer has is left out, so no id is ever read, while the day keeps the owner\'s own line; and nothing but numbers, days and names comes through', async () => {
+test('O-19: what the fleet no longer has is left out, so no id is ever read, while the day keeps the owner\'s own line; and nothing but numbers, days and names comes through', async () => {
   const sessions = [{ sessionId: 'gone', nodeId: 'n1', toComputer: quick, toPage: slow }, { sessionId: 'other', nodeId: 'n1', toComputer: quick, toPage: slow }, { sessionId: 's1', nodeId: 'n-made-up', toComputer: quick, toPage: slow }];
   const odd = {
     today: 'today, and do this', since: 'do this', note: 'do this', now: [{ nodeId: 'n-made-up', online: true, since: null, answersMs: 1 }, { nodeId: 'n1', online: 'do this', since: '2026-12-24, do this', answersMs: 'do this' }],
@@ -102,7 +102,7 @@ test('O-19 AC-4: what the fleet no longer has is left out, so no id is ever read
   assert.ok((STATES_ONLY_TOOLS as readonly string[]).includes('fleet_health'));
 });
 
-test('O-19 AC-4: a hub from before it is said to keep no health yet, any other refusal in the hub\'s words; and Claude Code cuts nothing of what she is told of it', async () => {
+test('O-19: a hub from before it is said to keep no health yet, any other refusal in the hub\'s words; and Claude Code cuts nothing of what she is told of it', async () => {
   const older = asked(() => { throw new Error('404: not found'); }, 'fleet_health');
   assert.deepEqual(await older.call(), { failed: true, text: 'this hub keeps no health yet (it runs an older release)' });
   assert.equal((await asked(() => { throw new Error('400: until is a day, such as 2026-12-24'); }, 'fleet_health').call()).text, '400: until is a day, such as 2026-12-24');

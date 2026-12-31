@@ -69,7 +69,7 @@ test('O-19 AC-2: a key typed in a session\'s page counts under that session on b
   assert.deepEqual(h.days.find((d) => d.toPage)?.toPage, s.toPage);
 });
 
-test('O-19 AC-3: a hub that stops ends every link itself, and none of them is a drop', async (t) => {
+test('O-19: a hub that stops ends every link itself, and none of them is a drop', async (t) => {
   for (const [stops, counted] of [[true, {}], [false, { n1: 1 }]] as const) {
     const w = await world(), observe = counting(w);
     t.after(() => closeAll(() => observe.close!(), () => w.done()));
@@ -83,7 +83,7 @@ test('O-19 AC-3: a hub that stops ends every link itself, and none of them is a 
   }
 });
 
-test('O-19 AC-3: a hub that hands its computers over to the one of a new release counts no drop, nor does the new one', async () => {
+test('O-19: a hub that hands its computers over to the one of a new release counts no drop, nor does the new one', async () => {
   const old = await world(), first = counting(old);
   let next: World | undefined, second: ReturnType<typeof counting> | undefined;
   try {
@@ -102,7 +102,7 @@ test('O-19 AC-3: a hub that hands its computers over to the one of a new release
   } finally { await closeAll(() => first.close!(), () => old.done(next !== undefined), () => second?.close!(), () => next?.done()); }
 });
 
-test('O-19 AC-3: a computer that restarts into a release drops out neither as it goes nor as it is back before its old link closed here; one that is cut while it waits for its turns does', async (t) => {
+test('O-19: a computer that restarts into a release drops out neither as it goes nor as it is back before its old link closed here; one that is cut while it waits for its turns does', async (t) => {
   const R = 'f'.repeat(40), w = await world(undefined, R), observe = counting(w);
   t.after(() => closeAll(() => w.hub.standby(), () => observe.close!(), () => w.done()));
   const asNode = { hello: { release: 'a'.repeat(40), keeper: true }, results: { 'node.update': { started: true } } };

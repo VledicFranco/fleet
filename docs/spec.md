@@ -1650,7 +1650,8 @@ Every computer is counted from the first hub that does so, whatever release its 
 - **A drop:** a computer's link ended, and neither a release nor the end of the hub was why. Shut, asleep, off its network and crashed all count, and so does a computer that dialled again while the hub still
   had its link before open (closed with 4409): the computer noticed first that it was cut. `node.connected` then carries `again: true`.
 - **No drop:** a link that closes as the computer restarts into a release, from its `node.update.restarting` until its keeper's verdict (`node.disconnected {update: true}`; one that is taken back restarts twice), also where it is back
-  before the old link closed; one the hub closes as it hands over to a new hub or stops; and one that goes with a hub that is killed. A link that ends while the release is still being built there, or waits for its turns, is a drop.
+  before the old link closed; one the hub closes as it hands over to a new hub or stops; and one that goes with a hub that is killed. A link that ends while the release is still being built there, or waits for its turns, is a drop. A new image
+  (`prod deploy`) restarts the hub and the computers of the cluster together: each of those can count one drop of a few seconds then.
 - **`awaySec`** belongs to the day it went and is added once it is back, by whichever hub sees it come. A drop told by `again` adds none, for nobody knows how long. What is away is noted at once in
   `observe.gone`, by computer: `{at, release?}`; a note older than that computer's last link, left by a rollback to a hub from before this, is dropped as a hub starts.
 - **`now`:** each computer the hub knows: `online`; `since`, when it linked (a release links them all anew) or when it went, null where that is not known (it was linked as the hub ended or was replaced, and never came back); `answersMs`, how long a

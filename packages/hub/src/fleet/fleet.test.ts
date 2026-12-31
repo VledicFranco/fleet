@@ -134,7 +134,7 @@ test('while a rollout moves a node, that node is restarting into the release, no
   assert.ok(events.some((e) => e.kind === 'release.rollout.done'));
 });
 
-test('O-19 AC-3: a computer restarts into a release from when it says so until its keeper\'s verdict: a link that is cut while it still builds or waits for its turns is no restart', async (t) => {
+test('O-19: a computer restarts into a release from when it says so until its keeper\'s verdict: a link that is cut while it still builds or waits for its turns is no restart', async (t) => {
   const { d, emit, node } = desk(), release = 'f'.repeat(40), next = 'a'.repeat(40), says = (kind: string, nodeId = 'n1', of = release) => emit({ kind: `node.update.${kind}`, nodeId, actor: 'system', data: { release: of } });
   t.after(() => { for (const of of [release, next]) for (const id of ['n1', 'n2']) says('failed', id, of); }); // a rollout left waiting keeps the process
   node({ id: 'n2', name: 'beta', online: true, keeper: true, release: 'old' } as NodeInfo);

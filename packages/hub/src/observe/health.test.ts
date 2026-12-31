@@ -111,7 +111,7 @@ test('O-19 AC-1: each day asked for is answered, as far back as ninety days, non
   assert.equal((await h.observe.health(1)).since, TODAY, 'ninety days on, it is forgotten');
 });
 
-test('O-19 AC-3: a link that ends as a release restarts the computer, or as the hub stops, is no drop, and nothing is counted of the time after it', async (t) => {
+test('O-19: a link that ends as a release restarts the computer, or as the hub stops, is no drop, and nothing is counted of the time after it', async (t) => {
   const { clock, started, gone } = desk(t), h = started();
   h.links('n1');
   h.links('n2');

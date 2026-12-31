@@ -80,7 +80,7 @@ test('O-4 AC-1, AC-5: a call of her tools that the hub refuses is read back with
   expect(await refused()).toBe(before + 1);
 });
 
-test('O-19 AC-2, AC-4: a key the owner types in a worker\'s terminal is read back with fleet_health under its name, with how long it took to its computer and to the page, and every computer with how long it takes to answer', async ({ page }) => {
+test('O-19 AC-2: a key the owner types in a worker\'s terminal is read back with fleet_health under its name, with how long it took to its computer and to the page, and every computer with how long it takes to answer', async ({ page }) => {
   await login(page, fleet);
   await openSession(page, fleet, worker.id);
   await expectScreen(page, /Claude Code v2\.1\.999/);
