@@ -148,14 +148,42 @@ test.describe('with a fleet', () => {
     await page.context().close();
   });
 
-  test('H-22 AC-7: on a phone a tap on the count opens the sheet to all that waits, and the map stays where it was; on its side the count and the button of the camera are clear of the conversation and of each other, beside a notch too', async ({ browser }) => {
+  /** A phone's page that is told these sessions are at work, the hub's words changed on their way: what works is counted, and that count still goes over the map. */
+  const working = async (browser: Browser, viewport: Size, names: string[]): Promise<Page> => {
+    const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+    type Told = { sessions?: Array<{ name: string; state: string }>; session?: { name: string; state: string } };
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      const hub = ws.connectToServer();
+      ws.onMessage((m) => hub.send(m));
+      hub.onMessage((m) => {
+        if (typeof m !== 'string') { ws.send(m); return; }
+        const said = JSON.parse(m) as Told;
+        for (const s of [...(said.sessions ?? []), ...(said.session ? [said.session] : [])]) if (names.includes(s.name)) s.state = 'busy';
+        ws.send(JSON.stringify(said));
+      });
+    });
+    await login(page, fleet);
+    return page;
+  };
+
+  test('H-22 AC-7: on a phone a tap on the count opens the sheet to all that waits, and the map stays where it was, while the card another count goes to stands clear of the sheet; on its side the count and the button of the camera are clear of the conversation and of each other, beside a notch too', async ({ browser }) => {
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${'a-folder-of-many/'.repeat(23)}${name}.txt` });
     await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 60_000, 'two permissions');
     for (const size of [PHONE, SMALL]) {
-      const page = await open(browser, fleet, size), sheet = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle');
-      // Folded, the sheet shows the first of the two, as high as a long command makes it.
+      const page = await working(browser, size, ['two', 'five']), sheet = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle');
+      // Folded, the sheet shows the first of the two, as high as a long command makes it: on the small phone it reaches where a card would stand if the canvas did not know.
       await expect(sheet.locator('.decision')).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect((await sheet.boundingBox())!.height, 'the sheet').toBeGreaterThan(280);
+      // Two of one computer, as the two that asked were before H-22: the count goes to them in the order they stand there.
+      for (const name of ['two', 'five']) {
+        await page.getByTestId('count-working').tap();
+        // Said with where each stands: of a red run in a container only its words are left.
+        await expect.poll(async () => {
+          const b = await page.getByTestId(`session-card-${name}`).boundingBox(), s = await sheet.boundingBox(), p = await page.getByTestId('chat-pane').boundingBox();
+          return !!b && !!s && b.y > 0 && b.y + b.height <= s.y ? 'clear' : `the card ${JSON.stringify(b)}, the sheet ${JSON.stringify(s)}, her conversation ${JSON.stringify(p)}`;
+        }, { message: `${name} at ${size.width}` }).toBe('clear');
+      }
       const camera = () => page.locator('.react-flow__viewport').getAttribute('style'), before = await camera();
       await page.getByTestId('count-needs-you').tap();
       await expect(toggle, `at ${size.width}`).toHaveAttribute('aria-expanded', 'true');

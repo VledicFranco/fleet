@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { AccountInfo, NodeInfo, PluginState, SessionInfo } from '@fleet/protocol';
-import { wsManager } from '../data/index.ts';
-import { draw, hub, hubSocket, newPage, put, reading, wait, withoutStylesheets } from '../page.testkit.ts';
+import { personas, wsManager } from '../data/index.ts';
+import { answered, draw, hub, hubSocket, newPage, put, reading, wait, withoutStylesheets } from '../page.testkit.ts';
 
 withoutStylesheets();
 // React Flow measures a real page. What the canvas is told to show is kept: a count that goes to a card tells it which.
@@ -27,21 +27,41 @@ const slack = { id: 'slack', info: { icon: 'chat', multiple: true }, instances: 
 const calendar = (on: string) => ({ id: 'calendar', info: { icon: 'calendar', multiple: true }, instances: [{ id: 'g1', title: 'Job', health: 'ok', detail: null }], cards: [{ id: 'day', title: 'Your day', tone: 'needs-you', headline: '1 clash', at: '2026-01-01T00:00:00Z', blocks: [{ type: 'list', title: 'For you', items: [{ id: 'x', instance: 'g1', title: '«Budget review» and «Dentist»', tone: 'needs-you', icon: 'alert', at: `${on}T15:15:00Z`, until: `${on}T16:00:00Z`, actions: [{ id: 'fine', label: 'It\'s fine' }] }] }] }] }) as unknown as PluginState;
 
 /** The page over this fleet, on a desk or a phone held upright, the hub's socket open and nothing said over it yet. */
-async function page(o: { nodes?: NodeInfo[]; sessions?: SessionInfo[]; phone?: boolean; full?: boolean; accounts?: AccountInfo[] } = {}) {
+const COMMANDER = { chosen: 'lysica', inForce: 'lysica', personas: [], problem: null };
+/** A question of hers, asked by the session she was before this one: it stands in her conversation. */
+const hers = { id: 'c1', what: 'Ship the newsletter?', why: 'It is due today', options: [{ id: 'yes', label: 'Ship it', cost: 'nothing' }, { id: 'no', label: 'Hold it', cost: 'a day' }], recommend: 'yes', undo: 'tell her', asker: { kind: 'session', sessionId: 'her-before', name: 'lysica' }, by: 'supervisor', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-03T00:00:00Z', state: 'open' };
+/** One of Fleet's own: no session asks it, so nothing on the map is about it. */
+const fleets = { ...hers, id: 'c2', what: 'Keep the old backups?', asker: { kind: 'owner', name: 'Fleet' }, by: 'system' };
+
+/** `low`: a wide window that is low, where the tray is a sheet too. `cover`: a panel stands beside the canvas. `commander`: what the hub answers when asked who commands, and when. */
+async function page(o: { nodes?: NodeInfo[]; sessions?: SessionInfo[]; phone?: boolean; low?: boolean; full?: boolean; accounts?: AccountInfo[]; cover?: 'none' | 'side'; herShows?: string; commander?: Promise<object> } = {}) {
   newPage();
   shown.length = 0;
-  put('matchMedia', (q: string) => ({ matches: !!o.phone && /max-width: 1000px|max-aspect-ratio/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
+  put('matchMedia', (q: string) => ({ matches: o.phone ? /max-width: 1000px|max-aspect-ratio/.test(q) : !!o.low && /max-height: 480px/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
   hub.set('/api/tasks', () => ({ tasks: [] }));
-  hub.set('/api/lysica/personas', () => ({ chosen: 'lysica', inForce: 'lysica', personas: [], problem: null }));
+  hub.set('/api/lysica/personas', () => o.commander ?? COMMANDER);
   if (o.full) hub.set('/api/resources', () => reading(8192, 1, { limitMb: 7168, refuses: 'node memory cap reached: its sessions take 8192 MB' }));
   const socket = hubSocket();
   wsManager.start();
-  const p = await draw(createElement(Mission, { cover: 'none', dialog: false, chat: { right: 0, bottom: 0 }, narrow: !!o.phone, herAsks: false, herShows: '' }));
+  void personas.load(); // the app asks who commands (lysica/useLysica.ts, usePersonas)
+  const p = await draw(createElement(Mission, { cover: o.cover ?? 'none', dialog: false, chat: { right: 0, bottom: 0 }, narrow: !!o.phone, herAsks: false, herShows: o.herShows ?? '' }));
   const fleet = { nodes: o.nodes ?? [node('n1', 'desk')], accounts: o.accounts ?? [account], sessions: o.sessions ?? [idle], hub: null };
-  /** The hub greets, and says all that waits. */
-  const heard = async (plugins: PluginState[] = []) => { await socket.opens(fleet); await socket.says({ t: 'plugins', plugins }); await socket.says({ t: 'cards', cards: [] }); await wait(3100); };
+  /** The hub greets, says all that waits, and answers what the page asked it as it opened: from then on all of it is told. */
+  const heard = async (plugins: PluginState[] = [], cards: object[] = []) => { await socket.opens(fleet); await socket.says({ t: 'plugins', plugins }); await socket.says({ t: 'cards', cards }); await socket.says({ t: 'pong' }); await wait(3100); await answered(); };
   return { p, socket, fleet, heard, close: async () => { await p.close(); wsManager.stop(); } };
 }
+
+test('H-22 AC-4: until the page knows who commands, and so whether a first step is the owner\'s to take, it does not say that no decision waits; nor beside that step once it knows', async () => {
+  let answer!: (says: object) => void;
+  assert.equal(personas.get().loaded, false, 'the first test of this file: a page learns once who commands');
+  const { p, heard, close } = await page({ commander: new Promise((yes) => { answer = yes; }) });
+  await heard();
+  assert.deepEqual([p.text('no-decision'), p.text('mission-setup')], [null, null], 'all that waits is told, who commands is not');
+  answer({ ...COMMANDER, chosen: null });
+  await answered();
+  assert.deepEqual([p.text('no-decision'), p.text('mission-setup') !== null], [null, true], 'nobody chose yet: that is the owner\'s to do');
+  await close();
+});
 
 test('H-22 AC-1: the page counts no person who wrote and draws no amber for them: three of them alone leave no count; beside a permission the count is that one', async () => {
   const alone = await page();
@@ -70,14 +90,26 @@ test('H-22 AC-4: while nothing amber waits and every computer answers and has ro
 });
 
 test('H-22 AC-5: a computer that is offline, or full, is named in that place, and «No decision waits.» is not said', async () => {
-  const away = await page({ nodes: [node('n1', 'desk'), node('n2', 'shed', false)] });
+  const away = await page({ nodes: [node('n1', 'desk'), node('n2', 'shed', false), node('n3', 'barn', false)] });
   await away.heard();
-  assert.equal(away.p.text('no-decision'), 'shed is offline.');
+  assert.equal(away.p.text('no-decision'), 'shed and barn are offline.');
+  // A name that a phone cuts is whole on the map: the line is a button that goes to the computer, and to the next of them.
+  for (let i = 0; i < 3; i++) await away.p.tap('no-decision');
+  assert.deepEqual(shown, ['n:n2', 'n:n3', 'n:n2']);
   await away.close();
   const full = await page({ full: true });
   await full.heard();
   assert.equal(full.p.text('no-decision'), 'desk is full.');
+  await full.p.tap('no-decision');
+  assert.deepEqual(shown, ['n:n1']);
   await full.close();
+  // That no decision waits names no computer, and goes nowhere: where a phone's line is full its shape stands for the words, which stay for who hears the page.
+  const none = await page();
+  await none.heard();
+  await none.p.tap('no-decision');
+  assert.deepEqual([none.p.props('no-decision').onClick, none.p.text('no-decision'), none.p.props('status')['data-counts'], shown], [undefined, 'No decision waits.', 0, []]);
+  assert.equal(none.p.with('status', 'data-tone'), 0, 'the shape that stands for the words is no state: nothing there is marked as needing the owner');
+  await none.close();
 });
 
 test('H-22 AC-6: the page claims nothing before the hub has said what waits, nor from the moment it is away', async () => {
@@ -86,14 +118,47 @@ test('H-22 AC-6: the page claims nothing before the hub has said what waits, nor
   await socket.opens(fleet);
   assert.equal(p.text('no-decision'), null, 'the computers are told, what waits is not yet');
   await wait(3100);
+  assert.equal(p.text('no-decision'), null, 'three seconds later it is not told either: no clock says that');
   await socket.says({ t: 'plugins', plugins: [] });
   await socket.says({ t: 'cards', cards: [] });
+  assert.equal(p.text('no-decision'), null, 'the hub ends its greeting itself, by answering what the page asked');
+  await socket.says({ t: 'pong' });
   assert.equal(p.text('no-decision'), 'No decision waits.');
   await socket.gone();
   assert.equal(p.text('no-decision'), null, 'at once: before the page says since when it is away');
   await wait(2000);
   assert.deepEqual([p.text('no-decision'), /^as of /.test(p.text('ws-status') ?? '')], [null, true]);
+  // Back: the page was read before, and this hub has not said yet what waits now.
+  await socket.opens(fleet);
+  await socket.says({ t: 'plugins', plugins: [] });
+  await socket.says({ t: 'cards', cards: [] });
+  assert.deepEqual([p.text('ws-status'), p.text('no-decision')], ['live', null]);
+  await socket.says({ t: 'pong' });
+  assert.equal(p.text('no-decision'), 'No decision waits.');
   await close();
+});
+
+test('H-22 AC-6: no clock makes the claim: with what waits still on its way three and ten seconds after the fleet was told, the page says nothing, and then counts the clash that comes; for a hub that never answers it never claims', async () => {
+  const { p, socket, fleet, close } = await page();
+  await socket.opens(fleet);
+  await wait(3100);
+  assert.equal(p.text('no-decision'), null, 'a link that stalled between two of the hub\'s words');
+  await wait(8000);
+  assert.equal(p.text('no-decision'), null, 'nor after ten seconds');
+  await socket.says({ t: 'plugins', plugins: [calendar('2026-01-02')] });
+  await socket.says({ t: 'cards', cards: [] });
+  await socket.says({ t: 'pong' });
+  assert.deepEqual([p.text('count-needs-you'), p.text('no-decision')], ['1needs you', null]);
+  await close();
+  // An older hub greets and never answers: the page counts and lists as ever, and says nothing where no decision is counted.
+  const old = await page({ sessions: [busy] });
+  await old.socket.opens(old.fleet);
+  await old.socket.says({ t: 'plugins', plugins: [slack] });
+  await old.socket.says({ t: 'cards', cards: [] });
+  await wait(11_000);
+  assert.deepEqual([old.p.text('no-decision'), old.p.text('count-working'), old.p.text('people-wrote')], [null, '1working', '3 people wroteAna, Luis, Marta']);
+  assert.equal(old.p.text('needs-you-toggle'), '3 people wrote', 'the head of the tray claims nothing either: it is named by what the tray holds');
+  await old.close();
 });
 
 test('H-22 AC-7: on a phone a tap on the count opens the tray, and the map stays where it was; at a desk it goes to what waits there', async () => {
@@ -119,4 +184,28 @@ test('H-22 AC-8: a clash in the calendar is amber on any day: counted and a card
     assert.equal(p.text('people-wrote'), '3 people wroteAna, Luis, Marta', on);
     await close();
   }
+});
+
+test('H-22 AC-7: a tap on the count always shows something: under a side panel, where no tray stands, the map goes to what waits, in a low window too; the panel closes for the tray only where the map has nothing of it; and what stands in her conversation alone leads to her, not to a sheet of people who wrote', async () => {
+  const low = await page({ sessions: [idle, asks], low: true, cover: 'side' });
+  await low.heard();
+  assert.equal(low.p.text('needs-you-toggle'), null, 'no tray under a panel');
+  await low.p.tap('count-needs-you');
+  assert.deepEqual(shown, ['s:s2']);
+  await low.close();
+  // One of Fleet's own questions has no place on the map: the panel gives way to the tray.
+  const went: string[] = [], address = (hash: string) => put('location', { hash, protocol: 'http:', host: 'hub.test', replace: (to: string) => { went.push(to); } });
+  const side = await page({ cover: 'side' });
+  await side.heard([], [fleets]);
+  address('#/accounts');
+  await side.p.tap('count-needs-you');
+  assert.deepEqual([shown, went], [[], ['#/']]);
+  address('#/');
+  await side.close();
+  const phone = await page({ phone: true, herShows: 'card-c1' });
+  await phone.heard([slack], [hers]);
+  assert.deepEqual([phone.p.text('count-needs-you'), phone.p.text('people-wrote'), phone.p.props('needs-you-toggle')['aria-expanded']], ['1needs you', '3 people wroteAna, Luis, Marta', false]);
+  await phone.p.tap('count-needs-you');
+  assert.deepEqual([phone.p.props('needs-you-toggle')['aria-expanded'], shown], [false, ['lysica']]);
+  await phone.close();
 });

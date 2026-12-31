@@ -21,8 +21,8 @@ export interface Journey {
 const CANVAS = 'the canvas', TRAY = 'the tray', TALK = 'her conversation', SESSION = 'the session\'s page', LOG = 'the audit log', LIST = 'the list of everything';
 
 export const JOURNEYS: readonly Journey[] = [
-  { n: 1, says: 'Does anything need me?', over: 'known when the owner knows whether a decision waits', screens: [CANVAS, TRAY], limit: LOOK,
-    record: { task: 'B-16', why: 'the first screen says whether a decision waits', seconds: 106.25, touches: 8 } },
+  { n: 1, says: 'Does anything need me?', over: 'known when the owner knows whether a decision waits', screens: [CANVAS], limit: LOOK,
+    record: { task: 'B-16', why: 'the first screen says in a few words whether a decision waits', seconds: 20.25, touches: 0 } },
   { n: 2, says: 'She asked while the phone was in my pocket', over: 'done when Lysica\'s card is answered', screens: [CANVAS, TRAY], limit: LOOK,
     record: { task: 'B-16', why: 'what asks stands alone on the screen, in fewer words', seconds: 28.5, touches: 1 } },
   { n: 3, says: 'Get this done', over: 'done when the page says it has started', screens: [TALK], limit: ORDER },

@@ -34,6 +34,8 @@ test.describe.configure({ mode: 'serial' });
 /** What only the vault may hold: none of it is ever in what the page or the audit log gets. */
 const SECRETS = ['stand-in-client-secret', 'xoxp-stand-in', 'stand-in-refresh-first'];
 const plugins = async () => (await fleet.ok<{ plugins: PluginState[] }>('GET', '/api/plugins')).plugins;
+/** The lines the hub has as waiting for the owner, by what they say. */
+const amber = async () => (await plugins()).flatMap((p) => p.cards).flatMap((c) => c.blocks).flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.tone === 'needs-you').map((i) => i.title);
 const connection = async (title: string) => (await plugins()).flatMap((p) => p.instances).find((i) => i.title === title);
 /** Reads an account again, and waits until it has. */
 async function readAgain(title: string): Promise<void> {
@@ -128,11 +130,16 @@ test('H-22 AC-8: a second account is on the same card: what clashes between the 
   await expect(clash).toHaveCount(1);
   // Not today's (the stand-in has both tomorrow): amber on the canvas and in the count all the same.
   await expect(page.getByTestId('plugin-card-calendar')).toHaveAttribute('data-tone', 'needs-you');
-  await expect(page.getByTestId('count-needs-you')).toBeVisible();
+  // Counted: the page's count is the hub's amber lines, of which the clash is one beside what Google asks about a calendar; left as it is, the count is one less.
+  const counted = () => page.getByTestId('count-needs-you').evaluateAll((all) => Number(all[0]?.querySelector('b')?.textContent ?? 0));
+  const waits = await amber();
+  expect(waits.filter((t) => /Budget review|Dentist/.test(t)), 'the clash is one of the hub\'s amber lines').toHaveLength(1);
+  await expect.poll(counted, { message: `the count beside ${waits.join('; ')}` }).toBe(waits.length);
   await expect(clash).not.toHaveClass(/decision-quiet/);
   await page.screenshot({ path: test.info().outputPath('canvas-calendars.png'), animations: 'disabled' });
   await clash.getByTestId('need-fine').click();
   await expect(clash).toHaveCount(0);
+  await expect.poll(counted, { message: 'the clash was one of what was counted' }).toBe(waits.length - 1);
   // It stays answered when the calendars are read again.
   for (const t of ['Job', 'Home']) await readAgain(t);
   await expect(clash).toHaveCount(0);

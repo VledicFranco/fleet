@@ -21,7 +21,7 @@ const asks = { id: 'api', name: 'api', nodeId: 'n', role: 'worker', cwd: '/w', c
 const pressed: string[] = [];
 const acts: PluginActs = { press: async (p) => { pressed.push(`${p.card}:${p.item}:${p.action}`); }, mend: async () => undefined, openLink: () => undefined };
 const items = (plugins: PluginState[], sessions: SessionInfo[] = []) => decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
-type How = { sheet?: boolean; open?: boolean; calm?: string | null; onOpen?: (v: boolean) => void };
+type How = { sheet?: boolean; open?: boolean; calm?: string | null; elsewhere?: boolean; onOpen?: (v: boolean) => void };
 function tray(plugins: PluginState[], how: How = {}, sessions: SessionInfo[] = []) {
   const all = items(plugins, sessions), count = waitingCount(all, plugins);
   return createElement(Decisions, { items: all, count, people: people(plugins), calm: count ? null : 'No decision waits.', lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts, ...how });
@@ -49,6 +49,14 @@ test('H-22 AC-2: while messages wait the tray\'s last line says how many people 
   assert.deepEqual(says([plugin('slack', [chat('c1', [wrote('1', '#plan', { who: 'Bo' }), wrote('2', 'Ana')])]), plugin('whatsapp', [chat('c2', [wrote('1', 'Ana'), wrote('2', 'Family', { who: 'Bo' })])])]),
     ['2 people wrote', ['Bo', 'Ana']], 'in a group whoever wrote last; one who wrote in two chats is one');
   assert.deepEqual(says([plugin('slack', [chat('c1', [wrote('1', 'Ana')], 7)])]), ['8 people wrote', ['Ana']], 'those a full list left out are counted');
+  // One whose name is not known is a person of their own, however many lines say the same of themselves, and is named nowhere.
+  const unnamed = (id: string) => wrote(id, 'A direct message', { unnamed: true });
+  assert.deepEqual(says([plugin('slack', [chat('c1', [unnamed('1'), unnamed('2'), wrote('3', 'Ana')])]), plugin('whatsapp', [chat('c2', [unnamed('1'), wrote('2', 'Ana')])])]), ['4 people wrote', ['Ana']]);
+  assert.deepEqual(says([plugin('slack', [chat('c1', [unnamed('1'), unnamed('2')])])]), ['2 people wrote', []]);
+  assert.deepEqual(says([plugin('slack', [chat('c1', [wrote('1', 'Family', { who: '' }), wrote('2', 'Ana')])])]), ['2 people wrote', ['Family', 'Ana']], 'an empty name is no name: the chat\'s own stands for it');
+  // A connection that is not read now: its card says «When last read», and so does the line that counts its people.
+  const old = { ...plugin('whatsapp', [chat('c2', [wrote('1', 'Eve')])]), instances: [{ id: 'c2', title: 'Home', health: 'stale', detail: null }] } as unknown as PluginState;
+  assert.deepEqual([says([old]), says([five, old])], [['1 person wrote, when last read', ['Eve']], ['5 people wrote, when last read', ['Ana', 'Luis', 'Marta', 'Dr. Soto']]]);
   assert.deepEqual([says([calendar]), says([])], [null, null]);
 
   const p = await draw(tray([five, calendar], {}, [asks]));
@@ -119,6 +127,21 @@ test('H-22 AC-4, AC-5, AC-6: where nothing is counted the head of the tray says 
     const p = await draw(tray([five], { calm }));
     assert.equal(p.text('needs-you-toggle'), says);
     assert.equal(p.text('people-wrote'), '5 people wroteAna, Luis, Marta, Dr. Soto', 'who wrote is said all the same: the hub told it before it went');
+    await p.close();
+  }
+});
+
+test('H-22 AC-1: with what is counted asked in her conversation, the head of a tray that holds only people who wrote is named by them and drawn quiet, however the tray stands; and the tray is «Needs you» only while it counts something', async () => {
+  const head = (p: Awaited<ReturnType<typeof draw>>) => p.node('needs-you-toggle') as { all(): Array<{ attributes: Record<string, string> }> };
+  /** As decisions.css draws it: a head with something of `.tray-calm` in it is not amber. */
+  const quiet = (p: Awaited<ReturnType<typeof draw>>) => head(p).all().some((n) => /\btray-calm\b/.test(n.attributes.class ?? ''));
+  const label = (p: Awaited<ReturnType<typeof draw>>) => (p.node('needs-you') as { attributes: Record<string, string> }).attributes['aria-label'];
+  for (const how of [{ open: true }, { open: false }, { open: true, sheet: true }, { open: false, sheet: true }]) {
+    // Her decision card stands in her conversation and is counted there: the page claims nothing, and the tray counts nothing.
+    const p = await draw(tray([five], { ...how, elsewhere: true, calm: null }));
+    assert.deepEqual([p.text('needs-you-toggle'), quiet(p), label(p)], ['5 people wrote', true, 'People who wrote'], JSON.stringify(how));
+    await p.show(tray([five, calendar], how));
+    assert.deepEqual([p.text('needs-you-toggle'), quiet(p), label(p)], ['1thing needs you', false, 'Needs you'], JSON.stringify(how));
     await p.close();
   }
 });

@@ -31,6 +31,8 @@ export interface StoreState extends FleetState {
   /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and each
    * time the page is seen again (H-21), until the hub answered since, on this socket or a new one. */
   greeted: boolean;
+  /** The hub answered what the page asked it last (`pong`): all that waits is told. No clock sets it: a hub that never answers leaves it false. */
+  told: boolean;
   /** How often it was seen again. While the hub is out of reach `greeted` stays false from one time to the next. */
   returns: number;
   /** The last time after a glance at something else, less than AWAY_MS. */
@@ -43,7 +45,7 @@ export interface StoreState extends FleetState {
   keysLost: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], rules: [], offers: [], connected: false, loaded: false, greeted: false, returns: 0, glanced: false, back: null, asOf: null, keysLost: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], rules: [], offers: [], connected: false, loaded: false, greeted: false, told: false, returns: 0, glanced: false, back: null, asOf: null, keysLost: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -171,8 +173,7 @@ class WsManager {
     if (this.pulse) clearInterval(this.pulse);
     for (const what of [...this.unconfirmed.keys()]) this.confirmed(what);
     // Started again, it is a page nobody has read: the hub greets it from the first word.
-    clearTimeout(this.dueBy ?? undefined);
-    this.dueBy = null;
+    clearTimeout(this.dueBy ?? undefined); this.dueBy = null;
     for (const what of GREETINGS) this.due.add(what);
     for (const [on, what] of BACK) on().removeEventListener(what, this.back);
     window.removeEventListener('offline', this.gone);
@@ -328,13 +329,12 @@ class WsManager {
     this.ws = null;
     if (this.asking) clearTimeout(this.asking);
     this.asking = null;
-    clearTimeout(this.dueBy ?? undefined); // the next one greets from the first word
-    this.dueBy = null;
+    clearTimeout(this.dueBy ?? undefined); this.dueBy = null; // the next one greets from the first word
     clearTimeout(this.opens ?? undefined);
     ws.close(); // already closed, or dead: then it ends on its own, and nothing listens to it any more
     const keys = this.typed && (!this.typed.heard || Date.now() - this.typed.at < ON_THE_WAY_MS) ? this.typed.sessionId : null;
     this.typed = null;
-    this.patch({ connected: false, ...(keys ? { keysLost: keys } : {}), asOf: this.state.asOf ?? (this.heard ? new Date(this.heard).toISOString() : null) });
+    this.patch({ connected: false, told: false, ...(keys ? { keysLost: keys } : {}), asOf: this.state.asOf ?? (this.heard ? new Date(this.heard).toISOString() : null) });
     if (this.stopped) return;
     // A rejected upgrade (expired cookie) looks like a plain close: check auth before retrying.
     fetch('/api/me', { credentials: 'same-origin', signal: AbortSignal.timeout(CHECK_MS) }) // unanswered, it would hold one of the browser's few connections
@@ -352,14 +352,14 @@ class WsManager {
     this.unconfirmed.delete(what);
   }
 
-  /** One more of the first greeting is here, or (none named) its time is over. */
-  private greetedWith(what?: Greeted): void {
-    if (this.state.greeted) return;
+  /** One more of the first greeting is here, or (none named) its time is over. `said`: the hub ended it itself, by answering what the page asked. */
+  private greetedWith(what?: Greeted, said = false): void {
+    const told = said || this.state.told;
+    if (this.state.greeted && told === this.state.told) return;
     if (what) this.due.delete(what); else this.due.clear();
     if (this.due.size) return;
-    clearTimeout(this.dueBy ?? undefined);
-    this.dueBy = null;
-    this.patch({ greeted: true });
+    clearTimeout(this.dueBy ?? undefined); this.dueBy = null;
+    this.patch({ greeted: true, told });
   }
 
   /** What waits is being told anew: what came meanwhile is on its way, or the socket died and the next one greets. */
@@ -373,7 +373,7 @@ class WsManager {
     // live one is dropped too where its time rings before the answer is read: the page is live again as soon as the next one opens.)
     if (this.state.greeted) { clearTimeout(this.asking ?? undefined); this.asking = null; }
     else if (open && this.asking) this.ping();
-    this.patch({ greeted: false, returns: this.state.returns + 1, glanced });
+    this.patch({ greeted: false, told: false, returns: this.state.returns + 1, glanced });
   }
 
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
@@ -404,7 +404,7 @@ class WsManager {
           hub: msg.hub,
           connected: true,
           loaded: true,
-          greeted: s.greeted,
+          greeted: s.greeted, told: s.told,
           returns: s.returns,
           glanced: s.glanced,
           back: wentBack(s.back, s.events, msg.events) ?? s.back,
@@ -470,7 +470,7 @@ class WsManager {
       case 'pong':
         this.spoke = 'pong';
         this.owed = Math.max(0, this.owed - 1);
-        if (!this.owed) this.greetedWith(); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
+        if (!this.owed) this.greetedWith(undefined, true); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
         break;
       case 'error':
         console.warn('[fleet] hub error:', msg.message);

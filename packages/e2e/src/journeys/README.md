@@ -14,7 +14,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 ## The journeys
 | # | The owner's words | It is over | Screens | Limit | Today |
 |---|---|---|---|---|---|
-| 1 | «Does anything need me?» | known when the owner knows whether a decision waits | the canvas, the tray | 10 s, 1 touch | 106.25 s, 8 touches: B-16, the first screen says whether a decision waits |
+| 1 | «Does anything need me?» | known when the owner knows whether a decision waits | the canvas | 10 s, 1 touch | 20.25 s, 0 touches: B-16, the first screen says in a few words whether a decision waits |
 | 2 | «She asked while the phone was in my pocket» | done when Lysica's card is answered | the canvas, the tray | 10 s, 1 touch | 28.5 s, 1 touch: B-16, what asks stands alone on the screen, in fewer words |
 | 3 | «Get this done» | done when the page says it has started | her conversation | 20 s, 2 touches | within it |
 | 4 | «Is it working?» | known when the page says which job is at work | the canvas | 10 s, 1 touch | 25.5 s, 1 touch: B-16, the first screen says in a few words what is at work |
@@ -28,8 +28,8 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | 12 | «Don't ask me that again» | done when her card's answer is a rule | the tray | 10 s, 1 touch | not run: H-10 |
 | 13 | «Remind me every Friday» | done when the page says that she will | her conversation | 15 s, 2 touches | not run: A-12 |
 
-- **What is known, not only seen.** 1 ends when all that waits was read: the page counts a decision and a message alike, so only
-  who has read all of it knows that none is one.
+- **What is known at the first look.** 1 ends there: the amber count is of decisions alone, and where none waits the page says
+  «No decision waits.» in its place (H-22). Somebody who wrote in a chat is one quiet line of the tray, and no reason to read it to its end.
 - **What the run stages.** 7 has an account that takes over: that the page says until when the work waits is not walked. The week of 10 is
   four acts of hers, made in the minute before: a real week has more of them, and takes longer to read than its number says.
   One of the four is a job that ended without its result: in 5 she said so and the owner has yet to see it, in 10 they have seen it, as of a week's jobs by its end. One more

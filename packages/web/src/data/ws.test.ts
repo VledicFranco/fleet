@@ -429,3 +429,40 @@ test('H-10 AC-3: the page holds the rules that stand and those offered as the hu
   await p.wait(3500);
   assert.deepEqual(shown(), [[], []], 'an older release has none');
 });
+
+test('H-22 AC-6: the page knows that the hub told all that waits only from its answer: no clock says it, a look away or a lost socket takes it back, and a hub that never answers leaves it unsaid', async (t) => {
+  const p = await page(t);
+  const seen = p.wsManager, told = () => seen.getState().told;
+  seen.stop();
+  seen.start();
+  const s = p.open();
+  await p.wait(3500);
+  assert.deepEqual([seen.getState().greeted, told()], [true, false], 'three seconds make a page whose cards keep their places, not one that was told');
+  // What waits came late, over a link that stalled between two of the hub's words.
+  s.say({ t: 'plugins', plugins: [] });
+  s.say({ t: 'cards', cards: [] });
+  assert.equal(told(), false, 'the hub ends its greeting itself');
+  s.say({ t: 'pong' });
+  assert.deepEqual([seen.getState().greeted, told()], [true, true]);
+  s.say(FLEET);
+  assert.equal(told(), true, 'what it says of the fleet later changes nothing of that');
+  // Seen again after a look at something else: what came meanwhile may be on its way.
+  p.look(true);
+  await p.wait(500);
+  p.look();
+  assert.equal(told(), false);
+  s.say({ t: 'pong' });
+  assert.equal(told(), true);
+  s.onclose!({ code: 1006 });
+  assert.deepEqual([seen.getState().connected, told()], [false, false], 'the next socket is told anew');
+  await p.wait(1500);
+  const next = p.open();
+  next.say({ t: 'plugins', plugins: [] });
+  next.say({ t: 'cards', cards: [] });
+  assert.deepEqual([seen.getState().connected, seen.getState().greeted, told()], [true, true, false], 'the page before it was read: this hub has not answered yet');
+  // An older hub greets and never answers: ten seconds later nothing says that all was told.
+  await p.wait(10_500);
+  assert.deepEqual([seen.getState().greeted, told()], [true, false]);
+  next.say({ t: 'pong' });
+  assert.equal(told(), true);
+});

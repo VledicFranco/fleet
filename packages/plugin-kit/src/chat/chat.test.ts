@@ -62,6 +62,14 @@ test('the card names who waits, and shows one person\'s words with their name', 
   assertCards(plugin, [chatCard({ ...host(chat([])).ctx, data: null }, { icon: 'chat' })]);
 });
 
+test('H-22 AC-2: a line of somebody whose name is not known says so, and never an empty name: a direct chat without one, a group whose last writer has none', () => {
+  const conversations = [{ id: 'd1', kind: 'direct' as const, title: 'Ana' }, { id: 'd2', kind: 'direct' as const, title: '' }, { id: 'g1', kind: 'group' as const, title: 'Trip' }, { id: 'g2', kind: 'group' as const, title: 'Yard' }];
+  const h = host(chat([msg('1', 'd1', 'Ana', '09:00'), msg('2', 'd2', '', '09:01'), msg('3', 'g1', '', '09:02', { toMe: true }), msg('4', 'g2', 'Bo', '09:03', { toMe: true })], { conversations }));
+  const [card] = assertCards(plugin, [chatCard(h.ctx, { icon: 'chat' })]);
+  const items = card.blocks.flatMap((b) => (b.type === 'list' ? b.items : []));
+  assert.deepEqual(items.map((i) => [i.title, i.who, i.unnamed, Object.hasOwn(i, 'who')]), [['Ana', undefined, undefined, false], ['A direct message', undefined, true, false], ['Trip', undefined, true, false], ['Yard', 'Bo', undefined, true]]);
+});
+
 test('H-22 AC-1: people who wrote are news and no decision: their card, their lines and the «Waiting» figure are quiet, and each line says that it is a message', () => {
   const h = host(chat([msg('1', 'd1', 'Ana', '09:00'), msg('2', 'g1', 'Bo', '09:01', { toMe: true })]));
   const [card] = assertCards(plugin, [chatCard(h.ctx, { icon: 'chat' })]);

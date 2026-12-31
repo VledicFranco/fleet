@@ -230,8 +230,17 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 button.hud-count { cursor: pointer; }
 button.hud-count:hover { background: var(--glass-2); }
 button.hud-count:focus-visible { outline: 2px solid var(--accent); }
-/* Where no decision is counted (H-22): that none waits, or the computer that is offline or full. One line: a long name is cut, and said whole in its title. */
-.hud-calm { flex: 0 1 auto; min-width: 0; max-width: 40vw; padding: 0 9px; font-size: 13px; line-height: 36px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Where no decision is counted (H-22): that none waits, or the computer that is offline or full, a button that goes to it. One line: a long name is cut, and
+   said whole in its title and on the map. */
+.hud-calm { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 40vw; height: 36px; padding: 0 9px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.hud-calm > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hud-where { border: 0; border-radius: var(--r-3); background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.hud-where:hover { background: var(--glass-2); }
+.hud-where:focus-visible { outline: 2px solid var(--accent); }
+/* The decision's shape as an outline, with 0: it asks for nothing (UX.md 15). Only where a phone's line has no room for the words. */
+.hud-short { display: none; align-items: center; justify-content: center; gap: 4px; min-width: 32px; }
+.hud-short::after { content: '0'; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.hud-short svg { flex: none; }
 .hud-live { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hud-live .dot { color: var(--warn); }
 .hud-live .dot-ok { color: var(--ok); }
@@ -291,10 +300,21 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
   /* Every count fits beside the mark. With the time of the last word it takes a second line rather than another's place. */
   .hud-status { left: calc(58px + env(safe-area-inset-left)); max-width: calc(100vw - 158px); height: auto; min-height: 44px; padding-left: 0; padding-right: 0; gap: 0; flex-wrap: wrap; }
   .hud-count { justify-content: center; gap: 4px; padding: 0 3px; }
-  /* Beside two counts on a small phone; with more it takes the second line, as the time of the last word does. */
+  /* What stands where no decision is counted never makes a second line of it (H-22): the note under the bar would lie over the counts there. A computer's
+     name is never a shape: its line takes two lines of words within the row, then it is cut, and the tap goes to it. */
+  .hud-status:has(.hud-calm) { flex-wrap: nowrap; }
   .hud-calm { max-width: 100%; padding: 0 3px; font-size: 12px; }
+  .hud-where > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 15px; }
   .hud-live { padding: 0 6px 0 4px; }
 }
 @media (pointer: coarse) {
   .hud-status, .hud-controls { min-height: 46px; padding: 0; gap: 0; }
+  .hud-where { min-height: var(--press); }
 }
+/* Where the words that no decision waits have no room beside the counts, the shape with 0 stands for them. Measured in local CI's image: the words take
+   115 px, a count under a finger 44, the dot 19, and the line has the window's width less 158. Beside three counts under 353 px the shape has none either,
+   nor has a computer's line: the line then says neither to the eye, and claims nothing. */
+@media (max-width: 339px) { .hud-status[data-counts='1'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='1'] .hud-short { display: inline-flex; } }
+@media (max-width: 383px) { .hud-status[data-counts='2'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='2'] .hud-short { display: inline-flex; } }
+@media (max-width: 439px) { .hud-status[data-counts='3'] .hud-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hud-status[data-counts='3'] .hud-short { display: inline-flex; } }
+@media (max-width: 352px) { .hud-status[data-counts='3'] .hud-calm { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } }

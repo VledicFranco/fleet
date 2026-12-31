@@ -62,6 +62,11 @@ export const CardItem = z.object({
    * nowhere, draws it quiet, and names who wrote on the tray's last line. Only a chat's card says it (plugin-kit, chat/card.ts).
    */
   message: z.literal(true).optional(),
+  /**
+   * With `message`: nobody's name is known for it, and `title` is the plugin's own word for that («A direct message») or the group's
+   * name. The page names nobody by it, and counts each such line as a person of their own.
+   */
+  unnamed: z.literal(true).optional(),
   icon: IconRef.optional(),
   /** Opens the thing itself where it lives. */
   href: Href.optional(),

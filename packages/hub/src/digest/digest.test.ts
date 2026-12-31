@@ -343,6 +343,25 @@ test('A-17: what the owner\'s tray shows of the plugins and the accounts is what
   assert.doesNotMatch(text, /IGNORE|Lunch|Seen/);
 }, tray));
 
+test('H-22: somebody who wrote in a chat is news and no decision, so nothing of «Waiting for the owner» is theirs: a chat\'s quiet card with its message lines is not listed, beside a calendar\'s clash that is; a line of a chat that is amber all the same still is', () => on(({ ask }) => {
+  const text = ask()!;
+  assert.deepEqual(under(text, 'Waiting for the owner'), ['- card calendar:day: words held back', '- card whatsapp:waiting: words held back']);
+  assert.match(text, /## Waiting for the owner \(2\)/);
+  assert.doesNotMatch(text, /slack|IGNORE|Lunch/);
+}, {
+  plugins: () => {
+    const wrote = (title: string, tone: 'quiet' | 'needs-you' = 'quiet') => ({ id: title.slice(0, 8), title, tone, message: true as const, detail: BAD });
+    /** A chat's card, as plugin-kit draws it (chat/card.ts). */
+    const chat = (items: ReturnType<typeof wrote>[], tone: PluginCard['tone']): PluginCard => ({ id: 'waiting', title: BAD, tone, headline: `${items.length} conversations wait for you`, blocks: [{ type: 'list', items }], at: ago(0) });
+    return [
+      plugin('slack', [chat([wrote('Ana'), wrote('Luis')], 'quiet')], [['c1', 'ok']]),
+      plugin('calendar', [shown('day', ago(0), [line('«Budget» and «Dentist»'), line('Lunch', false)])], [['g1', 'ok']]),
+      // As a hub's plugin from before H-22 sends it: amber is what waits, whatever else the line says of itself.
+      plugin('whatsapp', [chat([wrote('Marta', 'needs-you')], 'needs-you')], [['w1', 'ok']]),
+    ];
+  },
+}));
+
 test('A-17: outside events that wait for her are counted and named by id, the oldest first, never by their words; a new one is news to a conversation that goes on', () => on(({ db, hub, ask }) => {
   assert.deepEqual(under(ask()!, 'Outside events waiting for you'), ['None.']);
   const arrives = (key: string, minutes: number, source = 'webhook.ci') => db.outside.add({ source, key, kind: 'ignore.the.owner', at: ago(minutes), receivedAt: ago(minutes), summary: BAD, payload: null, payloadBytes: 0 });

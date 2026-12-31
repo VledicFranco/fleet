@@ -51,8 +51,9 @@ export const taskUnsolved = (t: TaskInfo): boolean => t.status === 'residual';
 /** A computer that answers is as it should be, unless it starts no new worker until the owner acts (`full`: takes.tsx `useFull`); one that does not says nothing. */
 export const nodeTone = (online: boolean, full: boolean): Tone => (!online ? 'unknown' : full ? 'needs-you' : 'quiet');
 
+const DECISION = 'M12 1.8 22.2 12 12 22.2 1.8 12z';
 const SHAPE: Record<Tone, JSX.Element> = {
-  'needs-you': <><path className="tone-fill" d="M12 1.8 22.2 12 12 22.2 1.8 12z" /><path className="tone-mark" d="M12 7v6M12 16.6v.1" /></>,
+  'needs-you': <><path className="tone-fill" d={DECISION} /><path className="tone-mark" d="M12 7v6M12 16.6v.1" /></>,
   broken: <><path className="tone-fill" d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" /><path className="tone-mark" d="m8.8 8.8 6.4 6.4M15.2 8.8l-6.4 6.4" /></>,
   working: <><circle cx="12" cy="12" r="8.4" opacity=".28" /><path className="tone-turn" d="M12 3.6a8.4 8.4 0 0 1 8.4 8.4" /></>,
   done: <><circle cx="12" cy="12" r="9" /><path d="m7.8 12.4 2.9 2.9 5.6-6" /></>,
@@ -61,6 +62,11 @@ const SHAPE: Record<Tone, JSX.Element> = {
 };
 /** Done, and not solved: the ring of `done` with a cross where that has its check. Not filled, for it asks nothing of the owner. */
 const UNSOLVED = <><circle cx="12" cy="12" r="9" /><path d="m8.7 8.7 6.6 6.6M15.3 8.7l-6.6 6.6" /></>;
+
+/** The shape of what needs the owner, as an outline: none does (the status line's 0 where a phone has no room for the words, H-22). It is no state, and marks nothing as one. */
+export function NoDecisionIcon({ size = 18 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round" aria-hidden="true"><path d={DECISION} /></svg>;
+}
 
 /** The state's shape, with its words for whoever does not see it. `label` empty: the words stand beside it already. `unsolved`: what is done here is not solved. */
 export function ToneIcon({ tone, unsolved = false, size = 18, label }: { tone: Tone; unsolved?: boolean; size?: number; label?: string }) {

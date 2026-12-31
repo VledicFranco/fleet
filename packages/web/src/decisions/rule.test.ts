@@ -131,7 +131,7 @@ test('H-10 AC-1: the head of the tray says «A rule?» only where one is offered
     const p = await draw(tray([], { sheet: true, open, elsewhere: true }, [asks]));
     assert.equal(p.text('needs-you-toggle'), '1thing needs you');
     await p.show(tray([], { sheet: true, open, elsewhere: true }));
-    assert.deepEqual([p.text('needs-you-toggle'), p.text('quick-approve')], ['', 'Approve']);
+    assert.deepEqual([p.text('needs-you-toggle'), p.text('quick-approve')], ['Answered', 'Approve'], 'named for who hears the page, by what stands there');
     await p.show(tray([offer], { sheet: true, open, elsewhere: true }));
     assert.equal(p.text('needs-you-toggle'), 'A rule?');
     await p.close();

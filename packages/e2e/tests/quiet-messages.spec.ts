@@ -17,11 +17,15 @@ let fleet: Fleet;
 let world: FakeProviders;
 test.describe.configure({ mode: 'serial' });
 
-/** The lines Slack's card marks as people who wrote, as the hub has them. */
-const wrote = async (): Promise<CardItem[]> => (await fleet.ok<{ plugins: PluginState[] }>('GET', '/api/plugins')).plugins
-  .flatMap((p) => p.cards).flatMap((c) => c.blocks).flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.message === true);
-/** What the tray's line says of them: how many, and the first four by name. */
-const said = async (): Promise<string> => { const names = [...new Set((await wrote()).map((i) => i.who ?? i.title))]; return `${names.length} people wrote${names.slice(0, 4).join(', ')}`; };
+/** Every line of every card, as the hub has them. */
+const lines = async (): Promise<CardItem[]> => (await fleet.ok<{ plugins: PluginState[] }>('GET', '/api/plugins')).plugins.flatMap((p) => p.cards).flatMap((c) => c.blocks).flatMap((b) => (b.type === 'list' ? b.items : []));
+/** The lines Slack's card marks as people who wrote. */
+const wrote = async (): Promise<CardItem[]> => (await lines()).filter((i) => i.message === true);
+/**
+ * What the tray's line says of the stand-in workspace (fake-providers, slack.ts), written here by hand and not by the page's rule: Ana wrote in a direct
+ * chat and in a group and is one person; Priya, Tomas, Leo and Noor wrote too, and the fifth is counted and not named.
+ */
+const SAID = '5 people wroteAna, Priya, Tomas, Leo';
 const open = async (browser: Browser, viewport: Size): Promise<Page> => {
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport, ...(phone(viewport) ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) })).newPage();
   await login(page, fleet);
@@ -82,7 +86,8 @@ test('H-22 AC-2: the tray\'s last line says how many people wrote and names at m
   for (const size of SIZES) {
     const page = await open(browser, size), line = page.getByTestId('people-wrote');
     await expect(line).toBeVisible();
-    await expect.poll(async () => { const [page, hub] = [await line.textContent(), await said()]; return page === hub ? 'the same' : `the page: ${page}, the hub: ${hub}`; }, { message: at(size) }).toBe('the same');
+    await expect(line, at(size)).toHaveText(SAID);
+    expect((await wrote()).filter((i) => (i.who || i.title) === 'Ana').length, 'Ana waits in more than one chat, as the hub has it').toBeGreaterThan(1);
     expect((await line.textContent())!.split(',').length, `four names at ${at(size)}`).toBe(4);
     expect(await last(page), `the last of the tray at ${at(size)}`).toBe(true);
     expect(await line.locator('b').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `how many is whole at ${at(size)}`).toBe(true);
@@ -129,12 +134,15 @@ test('H-22 AC-3: a tap on that line opens the messages with their answers; «See
   }
 });
 
+/** Whether what stands where no decision is counted says it in words, none of them cut: on one line, or a computer's on the two it may take on a phone. */
+const WHOLE = (e: Element): boolean => { const words = e.firstElementChild!; return words.getBoundingClientRect().width > 1 && words.scrollWidth <= words.clientWidth + 1 && words.scrollHeight <= words.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1; };
+
 test('H-22 AC-4: while nothing amber waits and every computer answers and has room, the page says «No decision waits.», whole and on one line', async ({ browser }) => {
   for (const size of SIZES) {
     const page = await open(browser, size), says = page.getByTestId('no-decision');
     await expect(says, at(size)).toHaveText('No decision waits.');
     await expect(says, at(size)).toBeVisible();
-    expect(await says.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `whole at ${at(size)}`).toBe(true);
+    expect(await says.evaluate(WHOLE), `in words, whole, at ${at(size)}`).toBe(true);
     const status = (await page.getByTestId('status').boundingBox())!;
     expect(status.height, `the status line is one line at ${at(size)}`).toBeLessThanOrEqual(50);
     expect(status.x + status.width, `on the screen at ${at(size)}`).toBeLessThanOrEqual(size.width);
@@ -150,7 +158,7 @@ test('H-22 AC-5: with a computer stopped the page names it there and does not sa
   for (const size of SIZES) {
     const page = await open(browser, size), says = page.getByTestId('no-decision');
     await expect(says, at(size)).toHaveText('beta is offline.');
-    expect(await says.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `whole at ${at(size)}`).toBe(true);
+    expect(await says.evaluate(WHOLE), `in words, whole, at ${at(size)}`).toBe(true);
     await shot(page, `offline-${at(size)}`);
     if (size === SIZES.at(-1)) {
       await fleet.startNode('beta');
@@ -158,6 +166,95 @@ test('H-22 AC-5: with a computer stopped the page names it there and does not sa
     }
     await page.context().close();
   }
+});
+
+/** What the status line holds on a phone: the words where no decision is counted (`says`; null: something is, and they are not there), and what is counted beside them. */
+const LINES: Array<{ says: string | null; counts: string[] }> = [
+  { says: 'No decision waits.', counts: ['working'] }, { says: 'No decision waits.', counts: ['working', 'unknown'] }, { says: 'No decision waits.', counts: ['broken', 'working', 'unknown'] },
+  { says: 'beta is offline.', counts: ['unknown'] }, { says: 'beta is offline.', counts: ['working', 'unknown'] }, { says: 'beta is offline.', counts: ['broken', 'working', 'unknown'] },
+  { says: null, counts: ['needs-you', 'broken', 'working', 'unknown'] },
+];
+const WIDTHS = [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 390, height: 844 }];
+type Told = { sessions?: Array<{ state: string }>; session?: { state: string }; accounts?: Array<{ name: string; status: string }>; account?: { name: string; status: string }; nodes?: Array<{ name: string; online: boolean }>; node?: { name: string; online: boolean }; plugins?: PluginState[]; plugin?: PluginState };
+/**
+ * A phone's page that is told another fleet than there is, the hub's words changed on their way: a session at work, accounts that are not known (one to log
+ * in where a decision is counted), a connection that cannot be read, beta away. And Lysica drives every worker, so the note that says so stands under the bar.
+ */
+async function told(browser: Browser, line: (typeof LINES)[number]): Promise<Page> {
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: WIDTHS[0], hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
+  const has = (tone: string) => line.counts.includes(tone), away = line.says?.startsWith('beta') ?? false;
+  const as = (m: Told): Told => {
+    for (const s of [...(m.sessions ?? []), ...(m.session ? [m.session] : [])]) if (has('working')) s.state = 'busy';
+    for (const a of [...(m.accounts ?? []), ...(m.account ? [m.account] : [])]) if (has('unknown') && !away) a.status = has('needs-you') && a.name === 'main' ? 'needs-login' : 'unknown';
+    for (const n of [...(m.nodes ?? []), ...(m.node ? [m.node] : [])]) if (away && n.name === 'beta') n.online = false;
+    for (const p of [...(m.plugins ?? []), ...(m.plugin ? [m.plugin] : [])]) if (has('broken')) for (const i of p.instances) i.health = 'error';
+    return m;
+  };
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => ws.send(typeof m === 'string' ? JSON.stringify(as(JSON.parse(m) as Told)) : m));
+  });
+  await page.route('**/api/lysica', async (r) => { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...(await answer.json()) as object, driveAll: true } }); });
+  await login(page, fleet);
+  return page;
+}
+
+/**
+ * How the line says it at this width beside so many counts (mission.css, where the numbers come from): in words, by the decision's shape with 0 where the
+ * words have no room, or not at all where the shape has none either. A computer's name is never a shape: its line is whole where the row has room for it on
+ * one line (91 px in this image's letters), and where it has not it takes two lines, after which it may be cut: the tap goes to the computer.
+ */
+const drawn = (line: (typeof LINES)[number], width: number): string[] => {
+  const beside = line.counts.length, room = width - 158 - 44 * beside - 19;
+  if (!line.says) return ['none'];
+  if (beside === 3 && width < 353) return ['left out'];
+  if (line.says === 'No decision waits.') return [width < [0, 340, 384, 440][beside] ? 'a shape' : 'whole'];
+  return room >= 95 ? ['whole'] : ['whole', 'cut'];
+};
+
+test('H-22 AC-4, AC-5: on a phone 320, 360 and 390 px wide the status line stays one line beside one, two or three counts: its words are whole, or the decision\'s shape with 0 stands for them, no count is under the note below the bar, and four counts stand as before', async ({ browser }) => {
+  const rows: string[] = [], amiss: string[] = [];
+  for (const line of LINES) {
+    const page = await told(browser, line);
+    for (const size of WIDTHS) {
+      await page.setViewportSize(size);
+      for (const tone of line.counts) await expect(page.getByTestId(`count-${tone}`), `${tone} is counted beside «${line.says}»`).toBeVisible();
+      // Whatever the eye gets, who hears the page hears the words.
+      if (line.says) await expect(page.getByTestId('no-decision')).toHaveText(line.says); else await expect(page.getByTestId('no-decision')).toHaveCount(0);
+      await expect(page.getByTestId('lys-drive-warning')).toBeVisible();
+      const seen = await page.evaluate(() => {
+        const box = (e: Element) => e.getBoundingClientRect(), status = document.querySelector('[data-testid="status"]')!, says = document.querySelector<HTMLElement>('[data-testid="no-decision"]');
+        const cut = (e: HTMLElement) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1, inside = (e: Element) => box(e).width > 1 && box(e).left >= box(says!).left - 1 && box(e).right <= box(says!).right + 1;
+        const under = [...status.querySelectorAll('button')].filter((b) => { const r = box(b); return r.width > 1 && !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).map((b) => b.getAttribute('data-testid'));
+        const text = says?.querySelector<HTMLElement>('span') ?? null, shape = says?.querySelector<HTMLElement>('.hud-short') ?? null;
+        const words = !says ? 'none' : box(says).width <= 1 ? 'left out'
+          : shape && box(shape).width > 1 ? (inside(shape) && box(text!).width <= 1 ? 'a shape' : 'a shape that is cut, or beside its words')
+            : cut(says) || cut(text!) || !inside(text!) ? 'cut' : 'whole';
+        return { high: Math.round(box(status).height), wide: Math.round(box(status).width), words, under, note: Math.round(box(document.querySelector('[data-testid="lys-drive-warning"]')!).top - box(status).bottom) };
+      });
+      const row = `${size.width} px, «${line.says ?? 'a decision'}» beside ${line.counts.length}: ${seen.high} px high, ${seen.wide} wide, said: ${seen.words}, the note ${seen.note} px under it, not to be pressed: ${seen.under.join(', ') || 'none'}`;
+      rows.push(row);
+      // Four counts have had the line's width since before H-22: under 353 px they take a second line, which the note lies over. That is not H-22's, and stands as it was.
+      if (line.says === null && size.width < 353) continue;
+      if (seen.under.length || seen.note < 0 || seen.high > 50 || !drawn(line, size.width).includes(seen.words)) amiss.push(`${row} (to be said: ${drawn(line, size.width).join(' or ')})`);
+    }
+    // The line that names a computer goes to it: a name that a phone cuts stands whole on the map.
+    if (line.says?.startsWith('beta') && line.counts.length === 1) {
+      const view = () => page.locator('.react-flow__viewport').evaluate((e) => (e as HTMLElement).style.transform);
+      const whole = await view();
+      await page.getByTestId('count-unknown').tap();
+      await expect.poll(view, 'the map goes to what is not known').not.toBe(whole);
+      const near = await view();
+      await page.getByTestId('no-decision').tap();
+      await expect.poll(view, 'the map goes to the computer the line names').not.toBe(near);
+      await expect(page.getByTestId('map-computer-beta')).toBeInViewport({ ratio: 0.9 });
+    }
+    await shot(page, `line-${line.counts.length}-${line.says ? line.says.split(' ')[0] : 'counted'}`);
+    await page.context().close();
+  }
+  console.log(`the status line on a phone:\n${rows.join('\n')}`);
+  expect(amiss, rows.join('\n')).toEqual([]);
 });
 
 test('H-22 AC-7: on a phone a tap on the count opens the tray to all that waits, the people who wrote last; at a desk the count goes to what waits on the map', async ({ browser }) => {
@@ -219,7 +316,10 @@ test('H-22 AC-8: a clash between two calendars, tomorrow, is amber and counted a
   await calendar(browser, 'Home', 'stand-in-other');
   for (const size of SIZES) {
     const page = await open(browser, size), tray = page.getByTestId('needs-you'), clash = tray.getByTestId('need-calendar').filter({ hasText: /Budget review|Dentist/ });
-    await expect(page.getByTestId('count-needs-you'), at(size)).toHaveText(/^[1-9]/);
+    // Counted: the page's count is the hub's amber lines, of which the clash is one beside what Google asks about a calendar, and none is somebody who wrote.
+    const waits = (await lines()).filter((i) => i.tone === 'needs-you');
+    expect(waits.filter((i) => /Budget review|Dentist/.test(i.title) && i.message !== true), `the clash among ${waits.map((i) => i.title).join('; ')}`).toHaveLength(1);
+    await expect.poll(() => page.getByTestId('count-needs-you').evaluateAll((all) => Number(all[0]?.querySelector('b')?.textContent ?? 0)), { message: at(size) }).toBe(waits.length);
     await expect(page.getByTestId('no-decision'), at(size)).toHaveCount(0);
     await expect(page.getByTestId('plugin-card-calendar'), at(size)).toHaveAttribute('data-tone', 'needs-you');
     await expect(page.getByTestId('plugin-card-slack'), at(size)).toHaveAttribute('data-tone', 'quiet');

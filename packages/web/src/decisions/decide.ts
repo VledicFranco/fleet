@@ -7,7 +7,7 @@
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
 import { isHerSession, named, sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, wrote, type Fix, type Waits } from '../kit/index.ts';
+import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, instanceOf, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, wrote, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
@@ -203,17 +203,21 @@ const inOrder = (all: Decision[], rest: ReadonlyMap<string, Decision>): Decision
 
 /** How many of the people who wrote the tray's line names. */
 const NAMED = 4;
-/** `says`: how many they are. `names`: at most four of them. `messages`: what they wrote, with its answers, as the tray lists a card's items. */
+/** `says`: how many they are, and that this is from an old read where it is. `names`: at most four of them. `messages`: what they wrote, with its answers, as the tray lists a card's items. */
 export interface People { says: string; names: string[]; messages: Decision[] }
 /**
  * The people who wrote and wait for an answer (H-22, kit `wrote`): news and no decision, so the tray counts none of them and
- * says them on one quiet line, its last. Whoever wrote in two chats is one person. Null: nobody wrote.
+ * says them on one quiet line, its last. Whoever wrote in two chats is one person, by their name: who wrote last in a group, else the chat's
+ * own. One whose name is not known (`unnamed`) is a person of their own, as each line a full list left out, and is named nowhere. Of a
+ * connection that is not read now (its card says «When last read»), the line says so too: it must not be read as now. Null: nobody wrote.
  */
 export function people(plugins: readonly PluginState[]): People | null {
   const { items, more } = wrote(plugins);
   if (!items.length) return null;
-  const names = [...new Set(items.map((w) => w.item!.who ?? w.item!.title))], count = names.length + more, rest = new Map<string, Decision>();
-  return { says: `${count} ${count === 1 ? 'person' : 'people'} wrote`, names: names.slice(0, NAMED), messages: inOrder(byCard(items, rest, true), rest) };
+  const names = [...new Set(items.filter((w) => !w.item!.unnamed).map((w) => w.item!.who || w.item!.title))], rest = new Map<string, Decision>();
+  const count = names.length + items.filter((w) => w.item!.unnamed).length + more;
+  const old = items.some((w) => { const i = instanceOf(w.plugin, w.item!.instance ?? w.card.instance); return i !== null && i.health !== 'ok'; });
+  return { says: `${count} ${count === 1 ? 'person' : 'people'} wrote${old ? ', when last read' : ''}`, names: names.slice(0, NAMED), messages: inOrder(byCard(items, rest, true), rest) };
 }
 
 /** The session that asks by a card, as the page has it. While it has none of it, as when she is not running, what the card says: one made with the supervisor's credential is hers (V-8). Null: nobody's, Fleet asks. */

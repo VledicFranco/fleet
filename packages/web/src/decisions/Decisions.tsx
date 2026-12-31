@@ -138,8 +138,10 @@ export function Decisions({ items, count, elsewhere = false, calm = null, people
   const named = items.some((d) => d.kind === 'rule') && (elsewhere || (!open && !sheet));
   // The same of the people who wrote, where no rule is named: folded beside the canvas their line is not in sight.
   const wrote = people !== null && !named && !open && !sheet;
-  // Where nothing may be claimed (the hub is away), the head has no word in sight: for who hears the page it is named by what the tray holds.
-  const unsaid = count === 0 && !named && !wrote && !elsewhere && !calm;
+  // Where nothing may be claimed (the hub is away) or what is counted is asked elsewhere, the head has no word in sight: for who hears the page it is named by
+  // what the tray holds, and by that it is drawn quiet, as all in it is (decisions.css, .tray-head:has(.tray-calm)).
+  const unsaid = count === 0 && !named && !wrote && (elsewhere || !calm);
+  const holds = items.some((d) => d.kind === 'rule') ? 'A rule is offered' : people ? 'People who wrote' : 'Answered';
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0 || people !== null || said.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
@@ -149,7 +151,7 @@ export function Decisions({ items, count, elsewhere = false, calm = null, people
   useLayoutEffect(() => () => { onStands?.(false); onCard?.(false); }, []);
   if (!there) return null;
   return (
-    <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
+    <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label={count > 0 ? 'Needs you' : holds}
       onPointerEnter={enter} onPointerDown={(e) => { enter(e); setRead(true); }} onPointerLeave={exit}
       onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) { come(); setRead(true); } /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
       <button ref={head} className="tray-head" onClick={() => { if (!open && line && !rows.length) setTold(true); onOpen(!open); }} aria-expanded={open} data-testid="needs-you-toggle">

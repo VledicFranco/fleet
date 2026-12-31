@@ -10,8 +10,8 @@ const named = (names: readonly string[]): string => (names.length > 2 ? `${names
 const are = (names: readonly string[], what: string): string => `${named(names)} ${names.length === 1 ? 'is' : 'are'} ${what}`;
 
 /**
- * `heard`: the hub is in reach and has said all that waits (data/ws.ts, `greeted`): until then, and while it is away, nothing is
- * claimed. `waiting`: what the status line counts in amber, which says it then. A computer that does not answer may hold a question
+ * `heard`: the hub is in reach and has itself said that it told all that waits (data/ws.ts, `told`): until then, and while it is away,
+ * nothing is claimed. `waiting`: what the status line counts in amber, which says it then. A computer that does not answer may hold a question
  * nobody sees, and a full one waits for the owner itself: it is named there, and «no decision» is not said of a fleet with one.
  */
 export function calm(o: { heard: boolean; waiting: number; computers: readonly Computer[] }): string | null {

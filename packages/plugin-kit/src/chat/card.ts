@@ -30,10 +30,12 @@ function itemOf(chat: Chat, w: Waiting): CardItem {
   const gist = gistOf(chat, w);
   const direct = w.conversation.kind === 'direct';
   const link = last.link ?? w.conversation.link;
+  // Who it is: the other one of a direct chat, by its name, or who wrote last in a group. Not known: said so, for the page counts people by name.
+  const name = plain(w.conversation.title, 120), who = direct ? '' : plain(last.who, 120);
   return {
     // A person who wrote is news and no decision (H-22): quiet, and marked so that the page can say who wrote.
-    id: w.id, title: plain(w.conversation.title, 120) || (direct ? 'A direct message' : 'A group'), tone: 'quiet', message: true, icon: direct ? 'user' : 'chat',
-    ...(direct ? {} : { who: plain(last.who, 120) }), detail: theirWords(w, 1000) || 'Sent something that is not text',
+    id: w.id, title: name || (direct ? 'A direct message' : 'A group'), tone: 'quiet', message: true, ...((direct ? name : who) ? {} : { unnamed: true as const }), icon: direct ? 'user' : 'chat',
+    ...(who ? { who } : {}), detail: theirWords(w, 1000) || 'Sent something that is not text',
     ...(gist ? { gist: plain(`${gist.gist}${gist.due ? ` (by ${gist.due})` : ''}`, 200) } : {}),
     at: w.messages[0].at, ...(link ? { href: link } : {}), actions: [{ id: 'seen', label: 'Seen', icon: 'check' }],
   };

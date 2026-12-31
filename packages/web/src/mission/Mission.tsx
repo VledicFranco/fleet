@@ -107,24 +107,36 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const there = herShows.split('\n');
   const inPane = herGone ? [] : items.filter((d) => (d.kind === 'card' && there.includes(d.key)) || ((d.kind === 'trust' || (herAsks && d.kind === 'permission')) && d.sessionId !== undefined && d.sessionId === live.her?.id));
   const inTray = inPane.length ? items.filter((d) => !inPane.includes(d)) : items;
-  const sheAsks = items.some((d) => d.sessionId !== undefined && d.sessionId === live.her?.id);
+  // What stands in her conversation is hers to be found at, whichever session of hers asked it.
+  const sheAsks = inPane.length > 0 || items.some((d) => d.sessionId !== undefined && d.sessionId === live.her?.id);
   const waiting = waitingCount(items, plugins);
   // People who wrote are no decision (H-22): counted nowhere, and one line of the tray, its last.
   const wrote = useMemo(() => people(plugins), [plugins]);
-  // Where no amber count stands the page says that no decision waits, or which computer is offline or full; nothing while the hub is away or still tells what waits.
-  const says = useMemo(() => calm({ heard: fleet.connected && fleet.greeted && lost === null, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full.has(n.id) })) }), [fleet.connected, fleet.greeted, lost, waiting, nodes, full]);
+  // Where no amber count stands the page says that no decision waits, or which computer is offline or full; nothing while the hub is away, or has not itself said
+  // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word).
+  const says = useMemo(() => calm({ heard: fleet.connected && fleet.told && lost === null, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full.has(n.id) })) }), [fleet.connected, fleet.told, lost, waiting, nodes, full]);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
 
   const at = useRef<Partial<Record<Tone, string>>>({});
   const next = useCallback((tone: Tone) => {
-    // On a phone the count opens the tray (H-22): all that waits is answered there, and the map stays where it was. What is asked in her conversation alone has no tray.
-    if (tone === 'needs-you' && sheets && inTray.length) { setSheetOpen(true); return; }
     const ids = [...(sheAsks && tone === 'needs-you' ? ['lysica'] : []), ...zones.flatMap((z) => z.cards.filter((c) => c.tone === tone && c.kind !== 'invite').map((c) => c.id))];
-    if (!ids.length) { if (tone === 'needs-you') { setTrayOpen(true); setSheetOpen(true); } return; }
+    // On a phone the count opens the tray (H-22): all that waits is answered there, and the map stays where it was. Under a side panel no tray stands: there the
+    // count goes over the map, as at a desk, and the panel closes for the tray only where the map has nothing of what is counted. What is asked in her
+    // conversation alone has no tray, and the people who wrote are not what is counted: the map goes to her.
+    if (tone === 'needs-you' && inTray.length && (cover === 'none' ? sheets || !ids.length : !ids.length)) {
+      if (cover !== 'none') closePanel();
+      (sheets ? setSheetOpen : setTrayOpen)(true);
+      return;
+    }
+    if (!ids.length) return;
     const id = ids[(ids.indexOf(at.current[tone] ?? '') + 1) % ids.length];
     at.current[tone] = id;
     canvas.current?.show(id);
-  }, [zones, sheAsks, setTrayOpen, sheets, inTray.length]);
+  }, [zones, sheAsks, setTrayOpen, sheets, inTray.length, cover]);
+  // The line that names a computer (calm.ts) goes to it, and to the next of them: a name that is cut there stands whole on the map.
+  const amiss = useMemo(() => nodes.filter((n) => !n.online || full.has(n.id)).map((n) => `n:${n.id}`), [nodes, full]);
+  const named = useRef('');
+  const where = useCallback(() => { canvas.current?.show(named.current = amiss[(amiss.indexOf(named.current) + 1) % amiss.length]); }, [amiss]);
   const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);
   // The keys move the camera only while its canvas can be seen.
   useImperativeHandle(ref, () => ({
@@ -134,8 +146,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
   const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
     : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
-  // A first step asks the owner something itself: beside it the page does not say that no decision waits.
-  const calmly = setup ? null : says;
+  // A first step asks the owner something itself: beside it the page does not say that no decision waits, nor before it knows whether there is one.
+  const calmly = setup || !commander.loaded ? null : says;
   // A task that waits for the owner's yes is answered in the tray, which may be closed, or not there under a side panel.
   const foot = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<string | null>(null);
@@ -182,7 +194,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null} {...(cover === 'all' ? { inert: '' } : null)}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
-      <Status counts={counts} calm={calmly} lost={lost} connected={fleet.connected} onNext={next} />
+      <Status counts={counts} calm={calmly} lost={lost} connected={fleet.connected} onNext={next} onWhere={amiss.length ? where : undefined} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup" data-testid="mission-setup" style={{ '--foot': `${now.bottom + (shape !== 'low' && chat.bottom && !tray ? FOUND - OVER : 0)}px`, '--beside': `${now.right}px` } as CSSProperties}>{setup}</div>}
       {/* On a small screen the first step takes their place, and nothing on the canvas is worth a closer look yet. */}
       {!hidden && !(setup && small) && (

@@ -15,7 +15,6 @@ export interface Way {
   walk: (phone: Phone, stage: Stage) => Promise<void>;
 }
 
-const tray = (p: Phone) => p.part('the tray', 'needs-you');
 const looks = async (p: Phone) => { await p.opens(); await p.does('looks at Fleet', { reads: p.screen }); };
 /** A page of the menu; the owner knows where it stands in there. */
 const opened = (p: Phone, page: string) => ({ taps: [p.page.getByTestId('nav-menu'), p.page.getByTestId(page)], reads: p.part('its page', 'panel') });
@@ -28,12 +27,12 @@ const atWork = async (s: Stage, cwd: string) => {
 };
 
 export const WAYS: Readonly<Record<number, Way>> = {
-  // The page counts all that waits together, a decision like a message: only who has read all of it knows that none is one.
+  // The amber count is of decisions alone, and where none waits the page says so in its place (H-22): the first look answers. Somebody who wrote
+  // is no decision, and nobody reads the tray to its end to know that.
   1: {
     walk: async (p) => {
       await looks(p);
-      await p.does('opens the tray', { taps: [p.page.getByTestId('needs-you-toggle')], reads: tray(p) });
-      await p.readsOn('swipes on in the tray', p.page.getByTestId('needs-you').locator('.tray-list'), tray(p));
+      await p.done('the first screen to say whether a decision waits', async () => await p.page.getByTestId('count-needs-you').isVisible() || await p.page.getByTestId('no-decision').isVisible());
     },
   },
   2: {
