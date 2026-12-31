@@ -8,16 +8,18 @@ import { calm, NO_DECISION, type Computer } from './calm.ts';
 
 const desk: Computer = { name: 'desk', online: true, full: false }, shed: Computer = { name: 'shed', online: true, full: false };
 const off = (c: Computer): Computer => ({ ...c, online: false }), full = (c: Computer): Computer => ({ ...c, full: true });
+/** One the last reading does not name: it has yet to report, or there is no reading. */
+const unread = (c: Computer): Computer => ({ ...c, full: null });
 
 test('H-22 AC-4: while nothing amber waits and every computer answers and has room, the page says «No decision waits.»; while something is counted, the count says it', () => {
   assert.equal(NO_DECISION, 'No decision waits.');
-  assert.equal(calm({ heard: true, tasks: true, read: true, waiting: 0, computers: [desk, shed] }), 'No decision waits.');
-  assert.equal(calm({ heard: true, tasks: true, read: true, waiting: 0, computers: [] }), 'No decision waits.', 'a fleet with no computer yet has none that is away');
-  assert.deepEqual([calm({ heard: true, tasks: true, read: true, waiting: 1, computers: [desk] }), calm({ heard: true, tasks: true, read: true, waiting: 3, computers: [off(shed)] })], [null, null]);
+  assert.equal(calm({ heard: true, tasks: true, waiting: 0, computers: [desk, shed] }), 'No decision waits.');
+  assert.equal(calm({ heard: true, tasks: true, waiting: 0, computers: [] }), 'No decision waits.', 'a fleet with no computer yet has none that is away');
+  assert.deepEqual([calm({ heard: true, tasks: true, waiting: 1, computers: [desk] }), calm({ heard: true, tasks: true, waiting: 3, computers: [off(shed)] })], [null, null]);
 });
 
 test('H-22 AC-5: a computer that is offline or full is named there, and «no decision» is not said of a fleet with one', () => {
-  const says = (...computers: Computer[]) => calm({ heard: true, tasks: true, read: true, waiting: 0, computers });
+  const says = (...computers: Computer[]) => calm({ heard: true, tasks: true, waiting: 0, computers });
   assert.equal(says(desk, off(shed)), 'Offline: shed.');
   assert.equal(says(full(desk), shed), 'Full: desk.');
   assert.equal(says(off({ ...desk, name: 'attic' }), off(shed)), 'Offline: attic and shed.');
@@ -30,16 +32,19 @@ test('H-22 AC-5: a computer that is offline or full is named there, and «no dec
   for (const one of [says(desk, off(shed)), says(full(desk)), says(full(desk), off(shed))]) assert.ok(!one!.includes('No decision'), one!);
 });
 
-test('H-22 AC-4, AC-5: that a computer is offline is the hub\'s own word; that one is full waits for a reading, and that no decision waits for a reading and for the tasks', () => {
-  const says = (o: { tasks?: boolean; read?: boolean }, ...computers: Computer[]) => calm({ heard: true, tasks: true, read: true, waiting: 0, ...o, computers });
-  assert.deepEqual([says({ read: false }, desk, off(shed)), says({ tasks: false }, desk, off(shed)), says({ tasks: false, read: false }, off(shed))], ['Offline: shed.', 'Offline: shed.', 'Offline: shed.']);
-  assert.deepEqual([says({ read: false }, full(desk)), says({ read: false }, full(desk), off(shed))], [null, 'Offline: shed.'], 'what an older reading said of its room is not said');
-  assert.deepEqual([says({ tasks: false }, full(desk)), says({ tasks: false }, desk), says({ read: false }, desk)], ['Full: desk.', null, null]);
+test('H-22 AC-4, AC-5: that a computer is offline is the hub\'s own word; that one is full waits for a reading that names it, and that no decision waits for the tasks and for a reading that names every computer that answers', () => {
+  const says = (tasks: boolean, ...computers: Computer[]) => calm({ heard: true, tasks, waiting: 0, computers });
+  assert.deepEqual([says(true, unread(desk), off(shed)), says(false, desk, off(shed)), says(false, off(unread(shed)))], ['Offline: shed.', 'Offline: shed.', 'Offline: shed.']);
+  assert.deepEqual([says(false, full(desk)), says(false, desk), says(true, unread(desk))], ['Full: desk.', null, null]);
+  // A reading that names one computer says nothing of the other: it has yet to report since the hub started, and may be full.
+  assert.deepEqual([says(true, desk, unread(shed)), says(true, unread(desk), unread(shed)), says(true, full(desk), unread(shed))], [null, null, 'Full: desk.']);
+  assert.equal(says(true, desk, off(unread(shed))), 'Offline: shed.', 'one that does not answer is named, read or not');
+  assert.equal(says(true, desk, shed), 'No decision waits.');
 });
 
 test('H-22 AC-6: while the hub is away or has not yet said what waits, the page claims nothing', () => {
-  for (const computers of [[desk], [off(shed)], [full(desk)], []]) assert.equal(calm({ heard: false, tasks: true, read: true, waiting: 0, computers }), null);
-  assert.equal(calm({ heard: false, tasks: true, read: true, waiting: 2, computers: [desk] }), null);
+  for (const computers of [[desk], [off(shed)], [full(desk)], []]) assert.equal(calm({ heard: false, tasks: true, waiting: 0, computers }), null);
+  assert.equal(calm({ heard: false, tasks: true, waiting: 2, computers: [desk] }), null);
 });
 
 test('H-22: the page never says «Nothing needs you»: Fleet cannot know that', () => {

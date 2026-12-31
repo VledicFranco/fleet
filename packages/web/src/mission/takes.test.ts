@@ -2,8 +2,8 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
-import { draw, hub, newPage, reading, wait } from '../page.testkit.ts';
-import { useFull } from '../kit/index.ts';
+import { answered, draw, hub, newPage, reading, wait } from '../page.testkit.ts';
+import { useFull, useRead } from '../kit/index.ts';
 import { ZoneTakes } from './takes.tsx';
 
 beforeEach(newPage);
@@ -38,8 +38,33 @@ test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, a
   await p.close();
 });
 
+test('H-22 AC-4: the page knows which computers the last reading names: none before the first, none after one that failed, and not the one that has yet to report', async () => {
+  const Read = () => h('i', { 'data-testid': 'read' }, [...useRead()].join());
+  const one = reading(312, 1).nodes[0];
+  let reads!: (r: object) => void;
+  hub.set('/api/resources', () => new Promise((yes) => { reads = yes; }));
+  const p = await draw(h(Read));
+  await wait(20);
+  assert.equal(p.text('read'), '', 'the first reading is on its way');
+  reads({ nodes: [one] });
+  await answered();
+  assert.equal(p.text('read'), 'n1');
+  hub.set('/api/resources', () => ({ nodes: [one, { ...one, nodeId: 'n2' }] }));
+  await wait(10_000);
+  assert.equal(p.text('read'), 'n1,n2');
+  // A reading that fails is none: what the last one named is not known now.
+  hub.set('/api/resources', () => { throw new TypeError('Failed to fetch'); });
+  await wait(10_000);
+  assert.equal(p.text('read'), '');
+  // A hub that just started answers, and names no computer until each has reported.
+  hub.set('/api/resources', () => ({ nodes: [] }));
+  await wait(10_000);
+  assert.equal(p.text('read'), '');
+  await p.close();
+});
+
 test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is the owner\'s to act on; one where sessions just started, or a short check of Fleet\'s own runs, has no room for now, and is not', async () => {
-  const Full = () => h('i', { 'data-testid': 'full' }, [...(useFull() ?? ['not known'])].join());
+  const Full = () => h('i', { 'data-testid': 'full' }, [...useFull()].join());
   const says = () => [p.text('full'), p.text('zone-takes')];
   const now = (refuses: string | null, limitMb: number | null = 4000) => hub.set('/api/resources', () => reading(2760, 1, { limitMb, refuses }));
   now('node memory cap held: its sessions take 2760 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 2 just started and will grow, so they count as 4500 MB for now');
@@ -60,10 +85,6 @@ test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is th
   now('node memory cap reached: with a check of Fleet\'s own that did not end, its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB)', 1000);
   await wait(10_000);
   assert.deepEqual(says(), ['n1', 'no room']);
-  // A reading that fails is none: that is neither «none is full» nor what the last one said (H-22).
-  hub.set('/api/resources', () => { throw new TypeError('Failed to fetch'); });
-  await wait(10_000);
-  assert.equal(p.text('full'), 'not known');
   now(null);
   await wait(10_000);
   assert.deepEqual(says(), ['', '69% full']);

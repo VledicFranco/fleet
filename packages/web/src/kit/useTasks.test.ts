@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { wsManager } from '../data/index.ts';
-import { answered, calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
+import { answered, calls, draw, hub, hubSocket, newPage, put, refusal, wait } from '../page.testkit.ts';
+import { useFleet } from './route.ts';
 import { useTask, useTasksToSee } from './useTasks.ts';
 
 beforeEach(() => { wsManager.stop(); newPage(); });
@@ -19,6 +20,83 @@ const held = (path: string) => {
   return out;
 };
 const asks = (path: string) => calls.filter((c) => c.path === path).length;
+const taskEvent = (id: number) => ({ t: 'event', event: { id, at: '1970-01-01T00:00:00Z', kind: 'task.claimed', sessionId: 's', data: {} } });
+/** How many requests for the tasks are out: handed to the browser, and neither answered nor given up. `ends` puts the browser's own `fetch` back. */
+function counting() {
+  const browsers = globalThis.fetch, count = { out: 0, ends: () => put('fetch', browsers) };
+  put('fetch', (url: string, init?: RequestInit) => {
+    const sent = browsers(url, init);
+    if (!url.startsWith('/api/tasks')) return sent;
+    let over = false;
+    const end = () => { if (!over) { over = true; count.out--; } };
+    count.out++;
+    init?.signal?.addEventListener('abort', end);
+    sent.then(end, end);
+    return sent;
+  });
+  return count;
+}
+
+test('H-22 AC-4: a request for the tasks does not stay out: it is given up once a newer answer is taken, after 10 s without an answer, and as the page goes; 40 tasks that change in 20 s with a hub that never answers leave none out', async () => {
+  const All = () => createElement('i', { 'data-testid': 'known' }, String(useTasksToSee().known));
+  const socket = await connected(), count = counting();
+  try {
+    const out = held('/api/tasks'), p = await draw(createElement(All));
+    await socket.says(taskEvent(1));
+    await socket.says(taskEvent(2));
+    assert.deepEqual([out.length, count.out], [3, 3]);
+    out[2].says({ tasks: [] });
+    await answered();
+    assert.deepEqual([p.text('known'), count.out], ['true', 0], 'the newest answered: the two before it can add nothing, and are given up');
+    // The hub answers no more, and a task changes every half second.
+    hub.set('/api/tasks', () => new Promise(() => undefined));
+    let most = 0;
+    for (let i = 3; i <= 42; i++) {
+      await socket.says(taskEvent(i));
+      most = Math.max(most, count.out);
+      await wait(500);
+      if (i % 10 === 0) await socket.says({ t: 'pong' }); // the hub is there all the while
+    }
+    assert.deepEqual([asks('/api/tasks'), most, p.text('known')], [43, 20, 'false'], 'each of the 40 was sent, and given up 10 s later');
+    await wait(9600);
+    assert.equal(count.out, 0, '10 s after the last of them none is out');
+    // The newest one failed by that, so it is asked again 5 s later: that one request is given up as the page goes.
+    await socket.says({ t: 'pong' });
+    await wait(5000);
+    assert.deepEqual([asks('/api/tasks'), count.out], [44, 1]);
+    await p.close();
+    assert.equal(count.out, 0);
+  } finally { count.ends(); }
+});
+
+test('H-22 AC-6: in no drawing of the page are the tasks known while the hub is away, nor in the first one after what is asked for changed: what was known before is not known of that', async () => {
+  const drawn: string[] = [];
+  const All = ({ again }: { again: number }) => { const { known } = useTasksToSee(again), { connected } = useFleet(); drawn.push(`${connected ? 'there' : 'away'} ${again} ${known}`); return null; };
+  const socket = await connected();
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  const p = await draw(createElement(All, { again: 0 }));
+  await answered();
+  assert.equal(drawn.at(-1), 'there 0 true');
+  await socket.gone();
+  await wait(2000);
+  await socket.opens({});
+  await answered();
+  assert.deepEqual([drawn.filter((d) => d.startsWith('away')).length > 0, drawn.includes('away 0 true'), drawn.at(-1)], [true, false, 'there 0 true']);
+  await p.show(createElement(All, { again: 1 }));
+  await answered();
+  assert.deepEqual([drawn.find((d) => d.startsWith('there 1')), drawn.at(-1)], ['there 1 false', 'there 1 true']);
+  // What was asked before it changed answers late, and before what is asked now does: that is no answer to this.
+  const out = held('/api/tasks');
+  await socket.says(taskEvent(1));
+  await p.show(createElement(All, { again: 2 }));
+  out[0].says({ tasks: [] });
+  await answered();
+  assert.deepEqual([out.length, drawn.at(-1)], [2, 'there 2 false']);
+  out[1].says({ tasks: [] });
+  await answered();
+  assert.equal(drawn.at(-1), 'there 2 true');
+  await p.close();
+});
 
 test('A-25 AC-5: of two requests for the tasks that are out at once the newer one\'s answer stays: the older one\'s, late, changes nothing, and where that fails nothing more is asked', async () => {
   const All = ({ again }: { again: number }) => { const { tasks, asked } = useTasksToSee(again); return createElement('i', { 'data-testid': 'all' }, `${asked}: ${tasks.map((t) => t.id).join(' ')}`); };

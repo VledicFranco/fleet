@@ -9,16 +9,13 @@ import { get } from './api.ts';
 const EVERY_MS = 10_000;
 
 let latest: readonly NodeResources[] = [];
-/** Whether `latest` is a reading: one came, and none failed or was dropped since. Until then nothing is known, which is not «no computer is full». */
-let known = false;
 /** The question on its way; dropped, whatever it answers, once the page is left. */
 let asking: AbortController | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
 
-function tell(now: readonly NodeResources[], is = false): void {
+function tell(now: readonly NodeResources[]): void {
   latest = now;
-  known = is;
   for (const f of listeners) f();
 }
 
@@ -27,17 +24,17 @@ function drop(): void { asking?.abort(); asking = null; }
 async function read(): Promise<void> {
   if (document.hidden) { // whoever comes back sees no figure of when they left
     drop();
-    if (latest.length || known) tell([]);
+    if (latest.length) tell([]);
     return;
   }
   if (asking) return;
   const mine = asking = new AbortController(), late = setTimeout(() => mine.abort(), EVERY_MS - 1000);
-  let now: readonly NodeResources[] | null = null;
+  let now: readonly NodeResources[] = [];
   try { now = (await get<{ nodes?: NodeResources[] }>('/api/resources', mine.signal)).nodes ?? []; } catch { /* a hub that is away, or from before it: not known */ }
   clearTimeout(late);
   if (asking !== mine) return;
   asking = null;
-  tell(now ?? [], now !== null);
+  tell(now);
 }
 const look = () => void read();
 
@@ -56,7 +53,6 @@ function subscribe(f: () => void): () => void {
     document.removeEventListener('visibilitychange', look);
     drop();
     latest = [];
-    known = false;
   };
 }
 
@@ -64,9 +60,6 @@ function subscribe(f: () => void): () => void {
 export function useResources<T>(pick: (nodes: readonly NodeResources[]) => T): T {
   return useSyncExternalStore(subscribe, () => pick(latest));
 }
-
-/** Whether the last reading is there: false before the first, after one that failed, and from the moment the page is left until it is read again. */
-export const useResourcesKnown = (): boolean => useSyncExternalStore(subscribe, () => known);
 
 /** A computer's own part of its last reading; null when it is not known. */
 export const useNodeUse = (id: string): NodeUse | null => useResources((nodes) => nodes.find((n) => n.nodeId === id)?.node ?? null);

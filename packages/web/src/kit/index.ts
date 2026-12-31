@@ -28,4 +28,4 @@ export { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usage
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
 export { useActiveTasks, useTask, useTasksToSee } from './useTasks.ts';
-export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';
+export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull, useRead } from './takes.tsx';

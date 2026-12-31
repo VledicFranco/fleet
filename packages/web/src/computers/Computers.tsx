@@ -22,7 +22,7 @@ export function ComputersPanel({ nodes, hub }: { nodes: NodeInfo[]; hub: HubInfo
 }
 
 function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | null }) {
-  const full = (useFull()?.has(node.id) ?? false) && node.online;
+  const full = useFull().has(node.id) && node.online;
   const own = !!hubRelease && byHand(node), behind = node.online && !!hubRelease && !own && node.release !== hubRelease;
   return (
     <div className="node" data-testid={`node-card-${node.name}`} title={`${node.hostname} · ${node.roots.map(shortPath).join(', ')}`}>

@@ -3,17 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { AGAIN_MS, ApiError, get } from '../data/index.ts';
+import { heard, known as isKnown, NOTHING_ASKED, SLOW_MS, type Heard } from './known.ts';
 import { useFleet } from './route.ts';
 
 /**
- * `asked`: with which `again` these came; null: none did yet. `known`: they are the hub's answer to the last asking: not before the first, not while the
- * hub is away nor until it has answered again since, not once a request failed or is under way for more than 2 s, whatever began after it, and not once `again`
- * changed (the owner came back) until that is answered.
+ * `asked`: with which `again` these came; null: none did yet. `known`: they are the hub's answer to what was asked last, by the rule of known.ts: not before the
+ * first answer since the page was opened, seen again (`again` changed) or the hub came back, and not while an asking newer than the answer that stands has
+ * failed, has run out, or has been out for more than 2 s.
  */
 export interface TasksToSee { tasks: TaskInfo[]; asked: number | null; known: boolean }
 
-/** A request under way for longer says nothing yet: what it gave before is no longer known to be so. */
-const SLOW_MS = 2000;
+/** A request the hub does not answer is given up after this long, and has failed: none stays out for ever. */
+const LIMIT_MS = 10_000;
 
 /** The newest event of a task: with another one, what the hub says of them is another. */
 function useTaskEvent(): number {
@@ -23,53 +24,61 @@ function useTaskEvent(): number {
 
 /**
  * Asks the hub at `path` (null: nothing) at once, at each event of a task, as `again` changes and as the hub is back; and, while the page is connected, again 5 s after each
- * request that failed. That there is no such thing (404) is an answer. Returns whether what it gave last is the hub's answer to the last asking (`known`, above): an event
- * of a task asks again and leaves it so for 2 s, so that nothing blinks at each of them, and takes it back if the answer fails or takes longer.
- * The askings are numbered. An answer is taken when it is newer than the one that stands, also after a later asking began: tasks that change one after
- * another, each before the hub answered, would else leave the page with what it said before the first of them for as long as they do. And each asking has
- * 2 s of its own, which a later one does not begin anew.
+ * request that failed. That there is no such thing (404) is an answer. Returns whether what it gave last is known to be so (`known`, above).
+ * This hook asks, keeps the clocks and gives requests up; whether an answer is taken and whether the tasks are known is the rule's alone (known.ts), which it tells
+ * all it sees: an asking begins, is answered, fails or runs past its 2 s, the hub goes or is back, and `again` or `path` change. A request is given up once the rule
+ * no longer waits for it (a newer answer was taken, the hub went, the page was left or seen again), after 10 s without an answer, and as the page goes.
  */
 function useAnswer<T>(path: string | null, again: number, got: (r: T) => void): boolean {
-  const { connected } = useFleet(), lastTaskEvent = useTaskEvent(), first = useRef(true);
-  /** The `again` the answer that stands came with; null: none came, one failed since, one is under way for more than 2 s, or the hub was away since. */
-  const [answered, setAnswered] = useState<number | null>(null);
-  /**
-   * `last`: the newest asking. `stands`: the newest that was answered, or that answers no more (the hub was away since, or something else is asked for now).
-   * `slow`: for each newer one, the clock of its 2 s. `of`: what they ask for.
-   */
-  const asks = useRef({ last: 0, stands: 0, slow: new Map<number, ReturnType<typeof setTimeout>>(), of: '' });
-  /** Asking `n` and those before it are settled: their clocks stop, and none of them answers any more. */
-  const settle = (n: number) => {
-    const a = asks.current;
-    a.stands = Math.max(a.stands, n);
-    for (const [k, clock] of a.slow) if (k <= n) { clearTimeout(clock); a.slow.delete(k); }
+  const { connected } = useFleet(), lastTaskEvent = useTaskEvent(), first = useRef(true), of = `${again} ${path}`;
+  /** What the rule holds, for what and under which connection it was told last, and of each asking that may still answer its request and its clocks. */
+  const asked = useRef({ state: NOTHING_ASKED, of, connected, live: new Map<number, { stop: AbortController; clocks: Array<ReturnType<typeof setTimeout>> }>() });
+  const [is, setIs] = useState({ of, known: false });
+  /** Asking `n` is waited for no longer: its clocks stop and its request is given up. */
+  const drop = (n: number) => {
+    const one = asked.current.live.get(n);
+    if (!one) return;
+    asked.current.live.delete(n);
+    for (const clock of one.clocks) clearTimeout(clock);
+    one.stop.abort();
   };
-  useEffect(() => () => settle(asks.current.last), []);
+  /** Tells the rule what happened, gives up what it waits for no longer, and reads it. */
+  const tell = (e: Heard) => {
+    const a = asked.current;
+    a.state = heard(a.state, e);
+    for (const n of [...a.live.keys()]) if (!a.state.out.some((o) => o.n === n)) drop(n);
+    const now = isKnown(a.state, Date.now());
+    setIs((was) => (was.of === a.of && was.known === now ? was : { of: a.of, known: now }));
+  };
+  useEffect(() => () => { for (const n of [...asked.current.live.keys()]) drop(n); }, []);
   useEffect(() => {
-    const a = asks.current, of = `${again} ${path}`, away = !first.current && !connected;
-    if (path === null || away || a.of !== of) settle(a.last); // what was asked before the hub went, or of something else, is no answer to this
-    a.of = of;
-    if (path === null || away) { setAnswered(null); return undefined; } // the hub is gone: it is asked as it is back
+    const a = asked.current, away = !first.current && !connected;
+    if (a.connected !== connected) { a.connected = connected; tell({ t: connected ? 'back' : 'away' }); }
+    if (a.of !== of) { a.of = of; tell({ t: 'anew' }); }
+    if (path === null || away) return undefined; // the hub is gone: it is asked as it is back
     first.current = false;
     let later: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
-      const n = ++a.last;
-      a.slow.set(n, setTimeout(() => setAnswered(null), SLOW_MS));
-      get<T>(path)
-        .then((r) => { if (n > a.stands) { settle(n); got(r); setAnswered(again); } })
+      tell({ t: 'asks', at: Date.now() });
+      const n = a.state.last, stop = new AbortController();
+      a.live.set(n, { stop, clocks: [setTimeout(() => tell({ t: 'late', n }), SLOW_MS), setTimeout(() => stop.abort(), LIMIT_MS)] });
+      get<T>(path, stop.signal)
+        .then((r) => {
+          if (!a.live.has(n)) return;
+          tell({ t: 'answers', n });
+          if (a.state.stands === n) got(r); // the rule took it
+        })
         .catch((e: unknown) => {
-          if (n <= a.stands) return;
-          if (e instanceof ApiError && e.status === 404) { settle(n); setAnswered(again); return; }
-          clearTimeout(a.slow.get(n));
-          a.slow.delete(n);
-          setAnswered(null); // what it said last stands until then, and is no longer known to be so
-          if (connected && n === a.last) later = setTimeout(ask, AGAIN_MS); // a newer asking that is under way asks for it
+          if (!a.live.has(n)) return;
+          if (e instanceof ApiError && e.status === 404) { tell({ t: 'answers', n }); return; }
+          tell({ t: 'fails', n }); // what it said last stands until then, and is no longer known to be so
+          if (connected && n === a.state.last) later = setTimeout(ask, AGAIN_MS); // a newer asking that is under way asks for it
         });
     };
     ask();
     return () => clearTimeout(later);
   }, [path, again, lastTaskEvent, connected]);
-  return connected && answered === again;
+  return connected && is.of === of && is.known;
 }
 
 function useTasks(which: string, again: number): TasksToSee {
