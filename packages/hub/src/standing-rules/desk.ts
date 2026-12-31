@@ -7,7 +7,7 @@ import {
   type HubToBrowser, type NewFleetEvent, type RuleKind, type RuleLimit, type RuleOffer, type Rules, type RuleWhy, type SessionInfo, type StandingRule,
 } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { noteRefusal, outcome, replacedSessions, type Hub } from '../fleet/index.ts';
+import { hindrance, outcome, replacedSessions, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
 import { arbitrate, DRIVE_ALL } from '../rules/index.ts';
 import type { FeatureState } from '../store/index.ts';
@@ -219,7 +219,7 @@ export class RuleDesk {
     return whyAsk(k, {
       now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), usedByAll: usedLately(all, null, this.now()),
       state: this.hub.unread.since(s) ? undefined : s.state, stateAt: s.stateAt, readAt: reading?.at,
-      hindered: noteRefusal(this.hub, s) !== null || this.port.coming(s.id), moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
+      hindered: hindrance(this.hub, s) !== null || this.port.coming(s.id), moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
       asked: this.port.waits(s.id) || [...all.values()].some((r) => holdsBack(r) && r.about.some((w) => w.session === s.id)),
       cpuPct: reading?.sessions.find((x) => x.sessionId === s.id)?.cpuPct,
     });

@@ -153,7 +153,7 @@ export interface Seen {
   stateAt: string | undefined;
   /** When its computer last said what its sessions take, by the same clock; undefined: it has not (nor is `cpuPct` known then). */
   readAt: string | undefined;
-  /** Something is on its way there, or the owner writes (fleet/note.ts `noteRefusal`). */
+  /** Something is on its way there, or the owner writes (fleet/note.ts `hindrance`). */
   hindered: boolean;
   /** A move to another account was asked for a moment ago: its computer may not have said yet that it starts there. */
   moving: boolean;

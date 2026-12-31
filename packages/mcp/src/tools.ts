@@ -256,10 +256,10 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
 
   tool('fleet_probe_usage', "Refresh an account's usage via Claude Code's /usage panel (no tokens spent).", { account: z.string() }, async (a) => {
     const acc = await c.resolveAccount(a.account);
-    const { id, name, status, usage, depletedUntil, depletedReason } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
-    // Figures and times only, and whether its plan is refused: never depletedReason, nor the reset times as the panel words them, which are lines of a screen.
+    const { id, name, status, usage, depletedUntil } = (await c.call<AccountInfo>('POST', `/api/accounts/${acc.id}/probe`)).data;
+    // Figures and times only (figures say that its plan is refused no more, and without any the check fails): never depletedReason, nor the reset times as the panel words them, which are lines of a screen.
     const figures = usage ? { weekPct: usage.weekPct, weekResetsAt: usage.weekResetsAt, sessionPct: usage.sessionPct, sessionResetsAt: usage.sessionResetsAt, observedAt: usage.observedAt, source: usage.source } : null;
-    return { id, name, status, usage: figures, depletedUntil, planEnded: accountRefused({ status, depletedReason }) || undefined };
+    return { id, name, status, usage: figures, depletedUntil };
   });
 
   tool('fleet_release', "Release a commit of the Fleet repository (ADR-006): by default the release branch (origin/main). You may release only when the owner has switched it on (403 otherwise), and only the branch's current tip. The hub's keeper builds it and starts the new hub beside the running one, switches over only once the new hub is healthy, and goes back if it is not. Then each computer restarts into it once its sessions are between turns; yours too, and you resume with this conversation. One that runs Fleet from a folder of its code is left out on purpose: its owner updates it by hand. Returns at once: follow it in fleet_status (release) and the events.", {

@@ -48,7 +48,7 @@ test('PLAN-ENDED: a turn that began after the refusal and goes through makes the
   assert.deepEqual([is(d), told(c)], [READY, [TOLD, ['account.recovered', 'a turn went through']]]);
 });
 
-test('PLAN-ENDED: a check that shows no figures leaves the account refused and says nothing more; one that reads some makes it ready, also one that Fleet makes by itself', LONG, async (t) => {
+test('PLAN-ENDED: a check that shows no figures leaves the account refused, and says that a payment can take minutes to count; one that reads some makes it ready, also one that Fleet makes by itself', LONG, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), a = await c.spawn('a'), logged = t.mock.method(console, 'error', () => undefined);
   refuses(a);
   d.accounts.must('acc_2').status = 'needs-login'; // (only the first is looked at)
@@ -58,6 +58,7 @@ test('PLAN-ENDED: a check that shows no figures leaves the account refused and s
   await until(() => c.runs[1].written.includes('\r'));
   await first; // (its panel never comes)
   assert.deepEqual([is(d), told(c), logged.mock.calls.length], [REFUSED, [TOLD], 1]);
+  assert.match(String(logged.mock.calls[0].arguments[0]), /could not be read: Claude Code shows no usage for this account, whose plan it refused\. A payment can take a few minutes to count: check again then$/);
   const second = d.accounts.probe('acc_1', true);
   await until(() => c.runs.length > 2);
   c.runs[2].prints(BOX);

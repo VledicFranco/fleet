@@ -6,7 +6,8 @@ import { KEYS } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { sleep } from '../util.ts';
 
-export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
+/** `refused`: Claude Code refused this account for its plan, which is then the likeliest reason for a panel without figures. */
+export async function readUsagePanel(s: ManagedSession, refused = false): Promise<ParsedUsage> {
   const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited' || !s.pty, 45_000);
   if (!s.pty) throw new Error('claude ended before its prompt was there');
   if (!ready || s.info.state !== 'idle') throw new Error(`probe could not reach the prompt (state ${s.info.state}${s.info.gate ? `/${s.info.gate}` : ''})`);
@@ -30,7 +31,7 @@ export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
     if (cur && key === prev) { parsed = cur; break; }
     prev = key;
   }
-  if (!parsed) throw new Error('usage panel did not render');
+  if (!parsed) throw new Error(refused ? 'Claude Code shows no usage for this account, whose plan it refused. A payment can take a few minutes to count: check again then' : 'usage panel did not render');
   s.write(KEYS.esc);
   return parsed;
 }

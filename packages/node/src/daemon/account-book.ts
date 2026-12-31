@@ -222,12 +222,12 @@ export class AccountBook {
   private async readUsage(id: string, own: Check): Promise<AccountInfo> {
     if (own.ended) throw new Error('ended before its turn came');
     own.begun = true;
-    const { configDir, email = null, name } = this.must(id);
+    const { configDir, email = null, name } = this.must(id), refused = accountRefused(this.must(id));
     if (this.loginOpen(id)) throw new Error(`a login of ${name} is already under way: finish or close it first`);
     return this.hidden(id, 'probe', { quiet: own.routine }, async (s) => {
       own.session = s;
       if (own.ended) throw new Error('ended before it began');
-      const read = usageFromProbe(await readUsagePanel(s));
+      const read = usageFromProbe(await readUsagePanel(s, refused));
       if (own.ended) throw new Error('ended, and its claude lived on');
       // Nobody knows whose figures these are. (Fleet's own check reads it again at its next look: schedule.ts.)
       if (email !== null && this.get(id)?.email !== email) throw new Error(`somebody else was logged in to ${name} meanwhile`);

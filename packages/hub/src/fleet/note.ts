@@ -19,20 +19,27 @@ export interface Typed { how: 'taken' | 'maybe' | 'no'; error?: string; queued?:
 export const OLDER_NODE = 'its computer runs an older Fleet, which cannot see whether the prompt box is empty: the note waits for its update';
 
 /**
- * Why no note may be typed into this session now, by what the hub knows, or null: its computer has reported to this hub and takes no
- * release (a turn would hold that up); it is idle; no other prompt of Fleet's is on its way nor a rotation's resume prompt waiting; and
- * the owner is not writing there. Nor where Claude Code refuses its account for its plan, as another session there was told, and no other would take it on:
- * the note would come back unread. (Where one would, that is what has it move.) The node looks at the box itself.
+ * What is under way in this session, by what the hub knows, or null: its computer has reported to this hub and takes no release (a turn would hold that up); it
+ * is idle; no other prompt of Fleet's is on its way nor a rotation's resume prompt waiting; and the owner is not writing there. The standing rules ask this, not
+ * `noteRefusal`: what only keeps a note from being read is nothing on its way.
  */
-export function noteRefusal(hub: Hub, s: SessionInfo): string | null {
+export function hindrance(hub: Hub, s: SessionInfo): string | null {
   if (!hub.reported.has(s.nodeId)) return 'its computer is away';
   if (hub.releases.awaitsUpdate(s.nodeId) || hub.releases.restarting().includes(s.nodeId)) return 'its computer is taking a release';
   if (s.state !== 'idle') return `it is not idle (${s.state})`;
-  const own = hub.accounts.get(s.accountId);
-  if (own && accountRefused(own) && !hub.pickAccount(s.nodeId, [own.id])) return 'Claude Code refuses its account, whose plan has ended or is unpaid';
   if (hub.telling.has(s.id) || hub.hasPendingResume(s.id)) return 'another prompt goes first';
   if (hub.humanIsActive(s.id)) return 'the owner is writing there';
   return hub.submitRefusal(s);
+}
+
+/**
+ * Why no note may be typed into this session now, by what the hub knows, or null: something is under way there (`hindrance`), or Claude Code refuses its account for
+ * its plan, as another session there was told, and no other would take it on: the note would come back unread. (Where one would, that is what has it move.) The node
+ * looks at the box itself.
+ */
+export function noteRefusal(hub: Hub, s: SessionInfo): string | null {
+  const own = hub.accounts.get(s.accountId);
+  return hindrance(hub, s) ?? (own && accountRefused(own) && !hub.pickAccount(s.nodeId, [own.id]) ? 'Claude Code refuses its account, whose plan has ended or is unpaid' : null);
 }
 
 /** Why a `session.note` failed, as the owner reads it. */

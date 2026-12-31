@@ -20,7 +20,9 @@
    A second refusal of an account that is refused is not told again.
 4. **It waits for the owner, once per account.** Its card on the map is amber and says «plan ended or unpaid»; the tray counts it as one thing, with a link to Claude's own billing page. Sessions that stopped on it are not counted beside it, as what mends one mends all. Fleet opens no such page and pays nothing. The link is one of three that are in the code: no address is taken from what a session brought.
 5. **Lysica does not say that she is ready** where her account is refused and no other on her computer can take her on: her line says why. Where another can, she moves there and nothing about her is amber.
+   One case it does not see: where the owner caps an account's sessions (`FLEET_MAX_SESSIONS_PER_ACCOUNT`, off by default), the hub leaves out the accounts that are full too, and the page is not told which are. If each other one with usage left is full, her line says that she is ready until an order comes back.
 6. **Nothing is typed into a session that would be refused,** also one at rest whose account another session found refused, unless another account could take it on: there the note goes in, comes back once, and moves the session.
+   That is about notes alone. It is nothing on its way into the session: a standing rule of the owner's (ADR-030) ends an idle worker there as on any account.
 
 ## Alternatives rejected
 - **A status of its own (`refused`):** every place that asks for `ready` or `depleted`, in three packages and in older releases of each, would have to learn it, for what one rule on the reason tells.
@@ -30,10 +32,11 @@
 - **A card for each session that stopped there:** the live tray would have asked the same thing as often as there were sessions.
 
 ## Consequences
-- An account that was paid for is back at the next reading that works. Readings that fail are apart by up to an hour (ADR-047, 7): «Check usage» does it at once.
+- An account that was paid for is back at the next reading that works. Readings that fail are apart by up to an hour (ADR-047, 7): «Check usage» does it at once, and where it brings no figures, as Claude's own words expect just after a payment, it says to check again in a few minutes.
+- A computer that goes back to a release from before this while an account is refused calls it out of usage, with no time, and its own readings do not take it back unless its last figures were at 100 %: once it is paid for, press «Check usage» on it.
 - A session that stopped where no other account was free is not started again by itself when one is: as out of usage today, somebody has it go on.
 - Should `/usage` draw figures for an ended plan, each reading makes the account `ready`, and the next turn there refuses it anew. Then the rule of (3) must ask more of a reading.
 - Claude Code in other words, or in another language, is told as any failed turn, as before this.
 - A session at rest on a refused account keeps her line open: a turn that goes through is one of the things that end it.
 
-**Wrong if:** an account is called refused though no `StopFailure` brought one of those refusals whole; or a refused one is picked for a session while another there is ready; or the tray counts one refused account twice; or Lysica's line says «Ready for orders» while her account is refused and none there can take her on.
+**Wrong if:** an account is called refused though no `StopFailure` brought one of those refusals whole; or a refused one is picked for a session while another there is ready; or the tray counts one refused account twice; or Lysica's line says «Ready for orders» while her account is refused and none there can take her on, the cap of (5) aside; or a standing rule spares an idle worker only because its account is refused.

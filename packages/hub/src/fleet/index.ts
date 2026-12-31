@@ -6,7 +6,7 @@ export { Hub } from './hub.ts';
 export type { HubConfig } from './config.ts';
 export type { KeyWay } from './relay.ts';
 export { SupervisorBudget } from './budget.ts';
-export { noteFailed, noteRefusal, typeNote } from './note.ts';
+export { hindrance, noteFailed, noteRefusal, typeNote } from './note.ts';
 export { keptMessages, messageComing, type KeptMessage } from './messages.ts';
 export { SUPERVISOR_RELEASES, type KeeperPort } from './releases.ts';
 export { LysicaKeeper, LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED, replacedSessions, type KeeperStatus } from './keeper.ts';

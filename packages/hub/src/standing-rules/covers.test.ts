@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuleWhy } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
+import { noteRefusal } from '../fleet/index.ts';
 import { DAY, desk, HOUR, LIMIT, refused } from './desk.testkit.ts';
 import { RULES } from './rules.ts';
 
@@ -54,6 +55,18 @@ test('H-10 AC-2: a move to another account that is over, or was another worker\'
     w.hub.audit('human', 'handoff', { sessionId: 's1', nodeId: 'n1' }, { from: 'a1', to: 'a2' });
     w.db.addEvent({ at: new Date(Date.now() - RULES.movingMs).toISOString(), kind: 'audit.handoff', actor: 'system', sessionId: 's2', nodeId: 'n1', accountId: 'a2', data: {} });
     assert.equal((await w.act('s2') as { done?: true }).done, true);
+  } finally { w.done(); }
+});
+
+test('PLAN-ENDED, H-10 AC-2: a rule ends an idle worker also where Claude Code refuses its account for its plan and no other is free: that keeps notes out of it, and is nothing on its way there; what is on its way still has the owner asked', async () => {
+  const w = desk(), depletedReason = "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due";
+  try {
+    w.granted();
+    w.hub.accounts.set('a1', { id: 'a1', nodeId: 'n1', name: 'main', configDir: '/c/main', status: 'depleted', depletedUntil: null, depletedReason } as never);
+    assert.match(noteRefusal(w.hub, w.hub.sessions.get('s2')!) ?? '', /^Claude Code refuses its account/);
+    assert.deepEqual([await w.act('s2'), w.killed], [{ done: true, rule: 'c1', session: 's2', used: 1, perDay: 2 }, ['s2']]);
+    w.hub.submitRefusal = () => 'a prompt of the owner\'s is on its way';
+    assert.deepEqual([await w.act('s3'), w.killed], [{ uncovered: 'in-use' }, ['s2']]);
   } finally { w.done(); }
 });
 

@@ -29,7 +29,7 @@ the act's kind, the domain's name in the owner's file and the limit (`words.ts`)
 that one has done nothing, and all else, the hub reads from its own records.
 
 ## Ports
-The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), which session is Lysica (`lysica/`), arbitration (`rules/`), its file through
+The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `hindrance`: whether something is on its way into a session), which session is Lysica (`lysica/`), arbitration (`rules/`), its file through
 `db.state('rules.standing', …)` (ADR-016), the clock, and four things it asks of others (`RulePorts`, bound in [`../rule-ports.ts`](../rule-ports.ts), which the api folder's tests run too; none of them knows of rules): a card by its id; whether
 something about a session waits, a card of its own (`cards/`), a prompt that waits for the owner's yes, or what becomes of work a restart cut (`cuts/`); whether a message of the owner's is on its way into it, or may wait there untaken (`fleet/messages.ts`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
 
