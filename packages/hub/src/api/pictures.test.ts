@@ -3,9 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { NO_PICTURE, PICTURE_MAX, PICTURE_PIECE, PICTURES_MAX, PICTURES_OLD_NODE } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { onFile } from './digest.testkit.ts';
+import { WAITING_MAX } from './pictures.ts';
 import { arrived, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -164,5 +168,75 @@ test('what is no message with pictures is refused whole: no mark, words in the p
     assert.equal(await status(IT), 409);
     assert.equal((await send(png())).status, 409);
     assert.deepEqual(asked(n), []);
+  } finally { await w.done(); }
+});
+
+test('a few wait for one computer: past that one is refused with what to do; one whose page has left goes nowhere, and makes room at once; another computer has a line of its own', async () => {
+  const w = await world();
+  try {
+    let left = 0;
+    w.server.on('request', (_req, res) => { res.once('close', () => { if (!res.writableFinished) left++; }); });
+    const n = await w.node('idle', { ...TAKES, hold: ['session.picture'] }), other = await w.node('idle', { ...TAKES, nodeId: 'n2', results: DONE }), { base, cookie } = await owner(w);
+    const send = (size: number, to = 's-n1') => {
+      const cut = new AbortController(), b = png(size), it = { id: idOf(b), status: 0, error: undefined as unknown, leave: () => cut.abort(), over: Promise.resolve() };
+      it.over = fetch(`http://${base}/api/sessions/${to}/pictures`, { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: `http://${base}` }, body: JSON.stringify({ data: b.toString('base64') }), signal: cut.signal })
+        .then(async (r) => { it.error = (await r.json() as { error?: string }).error; it.status = r.status; }, () => { it.status = -1; });
+      return it;
+    };
+    const first = send(100);
+    await arrived(n, 'session.picture');
+    const all = Array.from({ length: WAITING_MAX + 1 }, (_, i) => send(200 + i));
+    await until('one more than may wait to be refused', () => all.some((x) => x.status));
+    const refused = all.filter((x) => x.status), waiting = all.filter((x) => !x.status);
+    assert.deepEqual(refused.map((x) => [x.status, x.error]), [[503, 'too many images are on their way to that computer already: try this one again in a moment']]);
+    assert.equal(waiting.length, WAITING_MAX);
+    const elsewhere = send(300, 's-n2');
+    await elsewhere.over;
+    assert.deepEqual([elsewhere.status, other.calls.length], [200, 1]);
+    // Its page gives it up: another one has its place.
+    const [gave, ...stay] = waiting;
+    gave.leave();
+    await until('the hub to see that its page has left', () => left === 1);
+    const late = send(400), last = send(401);
+    await until('one of the two to be refused', () => late.status !== 0 || last.status !== 0);
+    const came = [first, ...stay, late.status ? last : late];
+    assert.deepEqual([late.status, last.status].sort(), [0, 503]);
+    for (let i = 1; i <= came.length; i++) {
+      await until(`picture ${i}`, () => n.held.length === i);
+      n.send({ t: 'rpc.result', id: n.held[i - 1].id, ok: true, result: { got: 0, done: true } });
+    }
+    await Promise.all(came.map((x) => x.over));
+    assert.deepEqual(came.map((x) => x.status), came.map(() => 200));
+    assert.deepEqual(n.calls.map((c) => String(c.params.id)).sort(), came.map((x) => x.id).sort(), 'each once, and the one that was given up never');
+    assert.equal(audits(w).length, came.length);
+    // Nothing goes there now: the next one waits for nobody.
+    const next = send(500);
+    await until('the next one', () => n.held.length === came.length + 1);
+    n.send({ t: 'rpc.result', id: n.held.at(-1)!.id, ok: true, result: { got: 0, done: true } });
+    await next.over;
+    assert.equal(next.status, 200);
+  } finally { await w.done(); }
+});
+
+test('while they wait the hub holds each as its bytes alone, not as the request it came in too', async () => {
+  const w = await world();
+  try {
+    v8.setFlagsFromString('--expose-gc');
+    // What one collection finds is given back only as the next one begins.
+    const gc = vm.runInNewContext('gc') as () => void, holds = () => { for (let i = 0; i < 3; i++) gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+    let read = 0;
+    w.server.on('request', (req) => { req.once('end', () => { read++; }); });
+    const n = await w.node('idle', { ...TAKES, hold: ['session.picture'] }), { base, cookie } = await owner(w), COUNT = 5;
+    // The sender's own part is one body for all, there before and after.
+    const body = Buffer.from(JSON.stringify({ data: png(PICTURE_MAX).toString('base64') })), agent = new http.Agent(), [host, port] = base.split(':');
+    read = 0;
+    const before = holds();
+    const sent = Array.from({ length: COUNT }, () => { const r = http.request({ host, port, agent, method: 'POST', path: '/api/sessions/s-n1/pictures', headers: { 'content-type': 'application/json', cookie, origin: `http://${base}` } }); r.on('error', () => undefined); r.end(body); return r; });
+    await until('the hub to have read them all', () => read === COUNT && n.held.length === 1);
+    let each = Infinity;
+    await until('it to hold little more than their bytes', () => (each = (holds() - before) / COUNT) < 1.3 * PICTURE_MAX).catch(() => assert.fail(`it holds ${(each / 2 ** 20).toFixed(1)} MiB for each image of ${PICTURE_MAX >> 20}`));
+    assert.ok(each > 0.9 * PICTURE_MAX, `${each}: what is measured is there`);
+    for (const r of sent) r.destroy();
+    agent.destroy();
   } finally { await w.done(); }
 });

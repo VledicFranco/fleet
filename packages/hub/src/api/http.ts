@@ -21,7 +21,8 @@ export function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<R
     req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { reject(new HttpError(413, 'body too large')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
-      try { const v = JSON.parse(Buffer.concat(chunks).toString('utf8')); resolve(v && typeof v === 'object' ? v : {}); } catch { reject(new HttpError(400, 'invalid JSON')); }
+      // Taken out of the list, which lives as long as the request: a picture's can wait for minutes (pictures.ts).
+      try { const v = JSON.parse(Buffer.concat(chunks.splice(0)).toString('utf8')); resolve(v && typeof v === 'object' ? v : {}); } catch { reject(new HttpError(400, 'invalid JSON')); }
     });
     req.on('error', reject);
   });

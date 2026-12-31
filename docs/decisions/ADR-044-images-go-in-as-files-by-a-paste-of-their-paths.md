@@ -13,7 +13,7 @@
 
 ## Decision
 1. **The image goes first, by itself; the message then names it.** The page sends each as it is added, so a large one takes its time while the owner writes, and a message sent again is small. Its id is the beginning of the SHA-256 of its bytes: the same image sent again is the same file.
-2. **From the hub to the node in pieces of 192 KiB, each after the answer to the last,** by the calls there are. Terminals and heartbeats go between two pieces, nothing piles up in the link, and the node says where to go on.
+2. **From the hub to the node in pieces of 192 KiB, each after the answer to the last,** by the calls there are. Terminals and heartbeats go between two pieces, nothing piles up in the link, and the node says where to go on. One image at a time goes to a computer, and at most 8 wait for it in the hub: one more is refused, to be sent again in a moment, and one whose page has left is dropped before its turn.
 3. **It is a file on the session's computer,** in the session's own folder, with a name of Fleet's. Its type is read from its bytes, in the hub and in the node. It goes with the session. One that was pasted with no message, also of a message that was refused before anything was typed, goes once it is a day old, as the next new image comes to that session or the node starts.
 4. **Two pastes and one Enter:** the paths alone; then, once the box shows an image for each and nothing else, the words. Without that sight, or where a Stop, a key or a question came since, no Enter is pressed, and the owner is told.
    While what was pasted may stand in the box, no other prompt goes in, whoever's: it would carry the images.
