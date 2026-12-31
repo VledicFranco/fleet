@@ -13,13 +13,13 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const file = path.join(dir, 'presence.json');
 const read = (text: string | Buffer) => { fs.writeFileSync(file, text); return readPresence(file); };
 
-test('E-11 AC-6: presence.example.json is a file the node takes; none at all is no mistake', () => {
+test('E-11: presence.example.json is a file the node takes; none at all is no mistake', () => {
   assert.deepEqual(readPresence(fileURLToPath(new URL('../../presence.example.json', import.meta.url))), { file: { programs: ['game.exe', 'video-call.exe'], freeMemoryMb: 3000 } });
   assert.deepEqual(readPresence(path.join(dir, 'none', 'presence.json')), { file: null });
   assert.deepEqual(read('\uFEFF{"programs": ["game.exe"]}'), { file: { programs: ['game.exe'] } }, 'saved by a Windows editor');
 });
 
-test('E-11 AC-6: each mistake has its line and a reason, and nothing planted in the file is in either', () => {
+test('E-11: each mistake has its line and a reason, and nothing planted in the file is in either', () => {
   const cases: Array<[string, string | Buffer, number | null, RegExp]> = [
     ['a folder in a name', '{\n "programs": [\n  "fine.exe",\n  "C:\\\\SECRET\\\\game.exe"]}', 4, /^presence\.json:4: programs\[1\]: a program is written by its file's name alone, such as game\.exe, without its folder$/],
     ['a key nobody knows', '{\n "SECRET": 1,\n "programs": "SECRET"}', 2, /^presence\.json:2: there is a key here that Fleet does not know \(and 1 more\)$/],

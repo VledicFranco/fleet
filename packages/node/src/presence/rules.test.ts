@@ -48,7 +48,7 @@ test('E-11 AC-1: one taken off the list is over at once, one written in two spel
   assert.equal(r.see({ runs })[0], 'Game 10');
 });
 
-test('E-11 AC-3: memory is short once it was under the threshold for 30 s, and enough again once it was a quarter above it for a minute', () => {
+test('E-11 AC-1: memory is short once it was under the threshold for 30 s, and enough again once it was a quarter above it for a minute', () => {
   const r = readings({ freeMemoryMb: 3000 });
   for (let i = 0; i < 7; i++) assert.equal(r.see({ freeMb: 9000 })[1], i < 6 ? 'unknown' : 'enough', `${i * 10} s`);
   assert.equal(r.see({ freeMb: 2999 })[1], 'enough');
@@ -60,7 +60,7 @@ test('E-11 AC-3: memory is short once it was under the threshold for 30 s, and e
   assert.equal(r.see({ freeMb: 3750, after: 1 })[1], 'enough', '60 s');
 });
 
-test('E-11 AC-3: free memory that moves around a line starts its wait anew each time it is back', () => {
+test('E-11 AC-1: free memory that moves around a line starts its wait anew each time it is back', () => {
   const r = readings({ freeMemoryMb: 3000 });
   for (let i = 0; i < 7; i++) r.see({ freeMb: 9000 });
   for (let i = 0; i < 20; i++) assert.equal(r.see({ freeMb: i % 3 ? 2900 : 3100 })[1], 'enough');
@@ -68,7 +68,7 @@ test('E-11 AC-3: free memory that moves around a line starts its wait anew each 
   for (let i = 0; i < 20; i++) assert.equal(r.see({ freeMb: i % 6 ? 3800 : 3700 })[1], 'short 3000');
 });
 
-test('E-11 AC-3: a threshold close to all the memory there is can still end, and a computer that slept between two readings is judged by them', () => {
+test('E-11 AC-1: a threshold close to all the memory there is can still end, and a computer that slept between two readings is judged by them', () => {
   const r = readings({ freeMemoryMb: 7000 }, 8000);
   r.see({ freeMb: 5000 });
   assert.equal(r.see({ freeMb: 5000, after: 3600 })[1], 'short 7000', 'under it before the sleep and after');
@@ -76,14 +76,14 @@ test('E-11 AC-3: a threshold close to all the memory there is can still end, and
   assert.equal(r.see({ freeMb: 7500, after: 60 })[1], 'enough', 'halfway to all of it, where a quarter above would be more than there is');
 });
 
-test('E-11 AC-5: a node that has just started does not know how memory stands until it held long enough on one side; between the two lines it goes on not knowing', () => {
+test('E-11: a node that has just started does not know how memory stands until it held long enough on one side; between the two lines it goes on not knowing', () => {
   const short = readings({ freeMemoryMb: 3000 });
   assert.deepEqual([0, 1, 2, 3].map(() => short.see({ freeMb: 2000 })[1]), ['unknown', 'unknown', 'unknown', 'short 3000']);
   const between = readings({ freeMemoryMb: 3000 });
   for (let i = 0; i < 20; i++) assert.equal(between.see({ freeMb: 3500 })[1], 'unknown');
 });
 
-test('E-11 AC-3: without a threshold memory is never short, and a new one is judged from then on; the old one stands until that is settled', () => {
+test('E-11 AC-1: without a threshold memory is never short, and a new one is judged from then on; the old one stands until that is settled', () => {
   const r = readings({ programs: ['game.exe'] });
   assert.equal(r.see({ freeMb: 1 })[1], 'enough');
   r.write({ freeMemoryMb: 3000 });

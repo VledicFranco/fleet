@@ -5,7 +5,7 @@ import { NodeToHub, PRESENCE_LIMITS, PresenceFile, programKey, readChecked } fro
 
 const problems = (file: unknown) => { const got = readChecked(JSON.stringify(file, null, 1), PresenceFile); return 'problems' in got ? got.problems.map((p) => `${p.line}: ${p.plain}`) : []; };
 
-test('E-11 AC-6: a file names programs by their file alone and a threshold in whole MB, both may be left out, and a mistake is said without what was written', () => {
+test('E-11: a file names programs by their file alone and a threshold in whole MB, both may be left out, and a mistake is said without what was written', () => {
   assert.deepEqual(readChecked('{"programs": [" game.exe "], "freeMemoryMb": 3000}', PresenceFile), { value: { programs: ['game.exe'], freeMemoryMb: 3000 } });
   assert.deepEqual(readChecked('{}', PresenceFile), { value: { programs: [] } });
   const alone = "a program is written by its file's name alone, such as game.exe, without its folder";

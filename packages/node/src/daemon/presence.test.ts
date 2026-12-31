@@ -101,7 +101,7 @@ test('E-11 AC-2: of all that runs, only names from the owner\'s list are ever in
   assert.doesNotMatch(JSON.stringify(f.errors.mock.calls.map((c) => c.arguments)), THEIRS, 'nor is one in its log');
 });
 
-test('E-11 AC-1, AC-3: each program and the memory are told as they change, with what is free, and each once', async (t) => {
+test('E-11 AC-1: each program and the memory are told as they change, with what is free, and each once', async (t) => {
   const f = await fixture(t);
   f.write({ programs: [GAME], freeMemoryMb: 3000 });
   await f.link();
@@ -120,7 +120,7 @@ test('E-11 AC-1, AC-3: each program and the memory are told as they change, with
   assert.deepEqual(ends.map((m) => [names(m), m.low]), [[[], null]], 'both over after a minute');
 });
 
-test('E-11 AC-4: names are asked for only while the list has any, and nothing is asked at all where there is neither a list nor a session', async (t) => {
+test('E-11: names are asked for only while the list has any, and nothing is asked at all where there is neither a list nor a session', async (t) => {
   const f = await fixture(t);
   await f.link();
   await f.read();
@@ -132,7 +132,7 @@ test('E-11 AC-4: names are asked for only while the list has any, and nothing is
   assert.deepEqual([f.pc.named, f.pc.plain], [1, 0]);
 });
 
-test('E-11 AC-5: a new link hears how the computer stands now, whole, with since when; what changed while the hub was away is in it once', async (t) => {
+test('E-11: a new link hears how the computer stands now, whole, with since when; what changed while the hub was away is in it once', async (t) => {
   const f = await fixture(t);
   f.write({ programs: [GAME, CALL], freeMemoryMb: 3000 });
   f.pc.runs = [...OTHERS, GAME];
@@ -145,7 +145,7 @@ test('E-11 AC-5: a new link hears how the computer stands now, whole, with since
   assert.deepEqual(raw.map((r) => (JSON.parse(r) as { t: string }).t).filter((k) => k === 'inventory' || k === 'presence'), ['inventory', 'presence'], 'after what the computer has');
 });
 
-test('E-11 AC-6: a mistake ends nothing: the programs before it run on under the same start once it is put right, and a system that names nobody ends nothing either', async (t) => {
+test('E-11: a mistake ends nothing: the programs before it run on under the same start once it is put right, and a system that names nobody ends nothing either', async (t) => {
   const f = await fixture(t);
   f.write({ programs: [GAME] });
   f.pc.runs = [...OTHERS, GAME];

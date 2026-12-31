@@ -61,7 +61,7 @@ test('one question answers for every session; with none running nothing is asked
   assert.equal(sent[1].node.memMb, 9000);
 });
 
-test('E-11 AC-4: who goes by the readings too has them from the one question, and it is asked, with names, also with no session while they want it', async (t) => {
+test('E-11: who goes by the readings too has them from the one question, and it is asked, with names, also with no session while they want it', async (t) => {
   t.mock.method(console, 'error', () => {});
   const asked: string[] = [], heard: Array<[number | null, number]> = [];
   const f = fake(two), { h, sent, sessions } = host();
@@ -80,7 +80,7 @@ test('E-11 AC-4: who goes by the readings too has them from the one question, an
   assert.deepEqual(sent, [], 'only the round of its own sends');
 });
 
-test('E-11 AC-4: a fault of who goes by the readings costs neither the reading nor the limit, and a question that failed, came too late or was stopped is no reading for them', async (t) => {
+test('E-11: a fault of who goes by the readings costs neither the reading nor the limit, and a question that failed, came too late or was stopped is no reading for them', async (t) => {
   const errors = t.mock.method(console, 'error', () => {});
   let answer = two, heard = 0;
   const f = fake(() => answer()), { h } = host();

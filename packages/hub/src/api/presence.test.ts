@@ -28,7 +28,7 @@ async function hub(dir?: string, serves = true) {
   };
 }
 
-test('E-11 AC-1, AC-3: each change a computer tells is one event from presence.<its name>, and the same message again, or on a new link, is none', async () => {
+test('E-11 AC-1: each change a computer tells is one event from presence.<its name>, and the same message again, or on a new link, is none', async () => {
   const w = await hub();
   try {
     assert.deepEqual(w.source(), []);
@@ -55,7 +55,7 @@ test('E-11 AC-1, AC-3: each change a computer tells is one event from presence.<
   } finally { await w.end(); }
 });
 
-test('E-11 AC-5: a hub that starts again brings only what changed while it was down, once; a node that starts again changes nothing', async () => {
+test('E-11: a hub that starts again brings only what changed while it was down, once; a node that starts again changes nothing', async () => {
   let w = await hub();
   const { dir } = w;
   try {
@@ -85,7 +85,7 @@ test('E-11 AC-5: a hub that starts again brings only what changed while it was d
   } finally { await w.end(true); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('E-11 AC-5: a hub that ended after an event was kept and before it wrote down that it was told keeps it no second time, and tells what comes after it', async () => {
+test('E-11: a hub that ended after an event was kept and before it wrote down that it was told keeps it no second time, and tells what comes after it', async () => {
   let w = await hub();
   const { dir } = w;
   const told = () => w.hub.db.state('presence.computers', (v) => v as object);
@@ -114,7 +114,7 @@ test('E-11 AC-5: a hub that ended after an event was kept and before it wrote do
   } finally { await w.end(true); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('E-11 AC-5: what the door has no room for is told once it has, from how the computer stands then', async (t) => {
+test('E-11: what the door has no room for is told once it has, from how the computer stands then', async (t) => {
   const w = await hub(undefined, false);
   // The source's own minute, by hand.
   const real = setInterval, retries: Array<() => void> = [];
@@ -148,7 +148,7 @@ test('E-11 AC-5: what the door has no room for is told once it has, from how the
   } finally { await w.end(); }
 });
 
-test('E-11 AC-5: what a computer says while this hub has no door is brought once it has, the newest alone; what one that went away said last is not', async () => {
+test('E-11: what a computer says while this hub has no door is brought once it has, the newest alone; what one that went away said last is not', async () => {
   const w = await hub(undefined, false);
   try {
     let n = await w.node();
@@ -173,7 +173,7 @@ test('E-11 AC-5: what a computer says while this hub has no door is brought once
   } finally { await w.end(); }
 });
 
-test('E-11 AC-6: a mistake in the file ends nothing that was told and is the problem of its source, in the hub\'s own words; a file that is gone ends all of it, and the source with it', async () => {
+test('E-11: a mistake in the file ends nothing that was told and is the problem of its source, in the hub\'s own words; a file that is gone ends all of it, and the source with it', async () => {
   const w = await hub();
   try {
     const n = await w.node();
@@ -201,7 +201,7 @@ test('E-11 AC-6: a mistake in the file ends nothing that was told and is the pro
   } finally { await w.end(); }
 });
 
-test('E-11 AC-2, AC-6: what a node writes beside the message is dropped, and a message that is none changes nothing', async () => {
+test('E-11 AC-2: what a node writes beside the message is dropped, and a message that is none changes nothing', async () => {
   const w = await hub();
   try {
     const n = await w.node();
