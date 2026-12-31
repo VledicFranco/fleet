@@ -118,7 +118,7 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess,
         hub.standby();
         break;
       case 'health?':
-        void hub.respondingNodes(PING_MS).then((nodes) => send({ t: 'health', id: m.id, ok: true, detail: '', nodes, restarting: hub.releases.restarting() }));
+        void hub.respondingNodes(PING_MS).then((nodes) => send({ t: 'health', id: m.id, ok: true, detail: '', nodes: [...nodes.keys()], restarting: hub.releases.restarting() }));
         break;
       case 'release.answer': {
         const w = pending.get(m.id);

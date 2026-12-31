@@ -2,43 +2,12 @@
 // what counts and what does not, ten of a sort told once, ninety days, two hubs on one file, and what a killed hub loses.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { COUNTED_OTHER, countedName, type CountedDay, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { COUNTED_OTHER, countedName } from '@fleet/protocol';
 import { addDays } from '../days.ts';
-import type { Hub } from '../fleet/index.ts';
-import { Db } from '../store/index.ts';
 import { MOST_NAMES } from './counts.ts';
-import { Observe, type Answered } from './index.ts';
+import { DAY, desk, FAILED, NOON, TODAY } from './observe.testkit.ts';
 
-/** Noon in UTC. */
-const NOON = Date.parse('2026-12-24T12:00:00Z'), TODAY = '2026-12-24', DAY = 86_400_000;
-const FAILED: Answered = { feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', status: 500 };
-
-function desk(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-observe-')), dbs: Db[] = [], running: Observe[] = [];
-  t.after(() => { for (const observe of running) observe.close(); for (const db of dbs) db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const clock = { now: NOON, zone: 'UTC' };
-  /** A hub on the file: every one opened stays open, as after a kill or beside the one that replaces it. */
-  const open = () => {
-    const db = new Db(dir), bus = new EventEmitter();
-    dbs.push(db);
-    const sessions = new Map(['supervisor', 'worker'].map((role) => [role, { id: role, role, nodeId: 'n1' } as SessionInfo]));
-    const told: FleetEvent[] = [];
-    const hub = { db, bus, sessions, announce: (e: FleetEvent) => { told.push(e); bus.emit('event', e); return e; } } as unknown as Hub;
-    const observe = new Observe(hub, { zone: () => clock.zone, now: () => clock.now });
-    const heard = (kind: string, data: Record<string, unknown> = {}, sessionId: string | null = null, nodeId: string | null = 'n1') => { bus.emit('event', { id: 1, at: '', kind, actor: 'system', sessionId, nodeId, data } satisfies FleetEvent); };
-    const used = (tool: unknown, how = 'hook.PostToolUse', by = 'supervisor', nodeId = 'n1') => heard(how, { tool }, by, nodeId);
-    const today = () => observe.read(1).days[0];
-    return { db, observe, told, heard, used, today, times: (n: number, what: () => void) => { for (let i = 0; i < n; i++) what(); } };
-  };
-  const started = () => { const h = open(); h.observe.start(); running.push(h.observe); return h; };
-  /** The days as they lie in the file. */
-  const kept = () => [...open().db.state('observe.days', (v) => v as CountedDay).all()];
-  return { clock, open, started, kept };
-}
 /** What the hub logs from here on. */
 const logged = (t: TestContext) => { const lines: string[] = []; t.mock.method(console, 'error', (...said: unknown[]) => { lines.push(said.join(' ')); }); return lines; };
 
@@ -182,7 +151,7 @@ test('O-4 AC-7: a hub killed at any moment has lost no more than ten seconds; on
   t.mock.timers.tick(10_000);
   h.observe.answered(FAILED);
   // Killed here: what is in the file is all there is.
-  assert.deepEqual(kept(), [[TODAY, { calls: [{ feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', refused: 0, failed: 1 }], failures: [{ kind: 'rotation.failed', times: 1 }], tools: [{ tool: 'Bash', done: 1, failed: 0 }] }]]);
+  assert.deepEqual(kept(), [[TODAY, { calls: [{ feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', refused: 0, failed: 1 }], failures: [{ kind: 'rotation.failed', times: 1 }], tools: [{ tool: 'Bash', done: 1, failed: 0 }], computers: [], keys: [] }]]);
   h.observe.close();
   assert.equal(kept()[0][1].calls[0].failed, 2);
   h.heard('rotation.failed');
@@ -241,7 +210,7 @@ test('O-4: what another release keeps with a day stays in it, and a day that doe
   days.set('2026-12-23', { calls: 'none' });
   h.observe.answered(FAILED);
   h.observe.write();
-  assert.deepEqual(kept()[1][1], { calls: [{ feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', refused: 1, failed: 2, slow: 4 }], failures: [], tools: [], cards: [{ n: 1 }] });
+  assert.deepEqual(kept()[1][1], { calls: [{ feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', refused: 1, failed: 2, slow: 4 }], failures: [], tools: [], cards: [{ n: 1 }], computers: [], keys: [] });
   assert.deepEqual(h.observe.read(2).days.map((d) => d.calls), [[{ feature: 'memory', route: 'GET /api/memory', caller: 'supervisor', refused: 1, failed: 2 }]]);
   assert.ok(log.length <= 1 && log.every((l) => l.includes('observe.days')), log.join('\n'));
 });

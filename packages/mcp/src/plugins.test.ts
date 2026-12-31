@@ -57,7 +57,7 @@ test('O-4 AC-5: a plugin\'s tool counts under its own name in fleet_counts from 
   assert.deepEqual(await used(), tools);
   listed = [];
   await w.relay.refresh();
-  assert.deepEqual([(await w.client.listTools()).tools.map((t) => t.name), await used()], [['fleet_status', 'fleet_counts'], tools]);
+  assert.deepEqual([(await w.client.listTools()).tools.map((t) => t.name), await used()], [['fleet_status', 'fleet_counts', 'fleet_health'], tools]);
   await w.done();
 });
 

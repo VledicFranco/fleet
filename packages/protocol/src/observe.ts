@@ -1,6 +1,7 @@
 // What failed, what was refused and which tools the supervisor used, counted by day (O-4): the days as the hub keeps and answers
 // them, and as `fleet_counts` shows them to her. Numbers under names of Fleet's own: never an id, an address as it was sent, nor
 // a word of what was asked or answered. Two releases of the hub read them (ADR-016), so they grow by optional fields only.
+// Below them, how the owner's computers hold up (O-19): how often each dropped out, and how long typed keys took.
 import { z } from 'zod';
 import { COMPUTER_EVENTS } from './model.ts';
 
@@ -61,3 +62,32 @@ export type Counted = z.infer<typeof Counted>;
 
 /** How far back days are kept, and the most one question gets. */
 export const COUNTED_DAYS = 90;
+
+/** A key that took longer is slow: S-7's mark. One of the hub's steps (hub `observe/health.ts`). */
+export const KEY_SLOW_MS = 100;
+/** With fewer keys than this, their times say little. */
+export const KEYS_FEW = 20;
+
+/** Typed keys on one way: half took at most `halfMs`, 19 of 20 at most `mostMs`, `slowPct` % over KEY_SLOW_MS. How many they were is not said, only that they were `few`. */
+export const KeysTook = z.object({ halfMs: z.number(), mostMs: z.number(), slowPct: z.number(), few: z.boolean() });
+export type KeysTook = z.infer<typeof KeysTook>;
+
+/** `since`: linked since, or away since; null: not known. `answersMs`: a ping, just now; null: away, or linked and silent. */
+export const ComputerNow = z.object({ nodeId: z.string(), online: z.boolean(), since: z.string().nullable(), answersMs: z.number().nullable() });
+export type ComputerNow = z.infer<typeof ComputerNow>;
+
+/** `drops`: how often its link ended with no release and no stop of the hub as the reason. `awaySec`: for how long, counted on the day it went and once it is back. */
+export const ComputerDay = z.object({ nodeId: z.string(), drops: z.number(), awaySec: z.number(), toComputer: KeysTook.nullable() });
+export type ComputerDay = z.infer<typeof ComputerDay>;
+
+/** `toComputer`: from the hub to the session's computer, until that has typed it. `toPage`: from the hub to the page it was typed on. Each there and back. */
+export const SessionKeys = z.object({ sessionId: z.string(), nodeId: z.string(), toComputer: KeysTook.nullable(), toPage: KeysTook.nullable() });
+export type SessionKeys = z.infer<typeof SessionKeys>;
+
+/** `toPage`: the owner's own line, over all sessions of the day, also those that are gone. A computer that is not in a day had no drop and no typed key then. */
+export const HealthDay = z.object({ day: z.string(), toPage: KeysTook.nullable(), computers: z.array(ComputerDay), sessions: z.array(SessionKeys) });
+export type HealthDay = z.infer<typeof HealthDay>;
+
+/** `GET /api/observe/health`: every computer as it is now, and the days asked for, the newest first; `today` and `since` as in `Counted`, of the days this was counted. */
+export const FleetHealth = z.object({ today: z.string(), since: z.string().nullable(), now: z.array(ComputerNow), days: z.array(HealthDay) });
+export type FleetHealth = z.infer<typeof FleetHealth>;

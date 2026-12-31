@@ -312,6 +312,8 @@ GET    /api/measure                     (human only) -> {week: MeasuredWeek, bef
 POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}  (what a page was looked at, in ms since 1970, and the owner's time zone; at most 1,000 stretches of at most an hour; the same again changes nothing; 400 otherwise; not audited)
 GET    /api/observe?days=&until=        -> Counted {today, since, days: {day, calls, failures, tools}[]}  (what failed, what was refused and the supervisor's tools, in numbers by day,
                                             the newest first: `days` 1 to 90, default 7, up to the day `until`, default today; 400 otherwise; see «What fails, in numbers»)
+GET    /api/observe/health?days=&until= -> FleetHealth {today, since, now: {nodeId, online, since, answersMs}[], days: {day, toPage, computers, sessions}[]}  (how the computers are now, how
+                                            often each dropped out, and how long typed keys took, by day; `days` and `until` as above; up to 2 s, while each linked computer is asked for an answer; see «How the computers hold up»)
 GET    /api/connections?domain=         -> ConnectionList {connections, noDomain, left}  (the owner's accounts outside Fleet, whatever keeps each, all of them
                                             or one domain's; `default`: those in none; see «Connections»; 400 no such domain in the file)
 POST   /api/connections {title, kind, purpose, nodeId, profile, domain?} (human only) -> {id}  (an account used in a browser; 400 a text
@@ -1640,6 +1642,28 @@ she asked for stands in her conversation with Claude; no outside analytics servi
   broke off, and a tool call of hers whose end Claude Code tells of by no hook. What a computer tells twice, because it was killed before it knew it was heard, counts
   twice. Whoever holds the node token can forge the numbers of her tools (by a session of hers it reports) and of the failures a computer tells of, and so can any session on her computer
   those of her tools ([threat model](standards/threat-model.md) T-2, T-4); neither can put a word of its own into what `fleet_counts` shows.
+
+## How the computers hold up (O-19)
+Which computer drops out, since when and how often, and how long a key typed in a session's terminal takes, counted by day. Same code and same readers as «What fails, in numbers», shapes there too;
+Lysica reads it with `fleet_health`, under the names of the computers and sessions the fleet has now (one it no longer has is left out). No page, card, event or toast comes of it, and nothing acts on it.
+Every computer is counted from the first hub that does so, whatever release its node runs; she has the tool once the computer she runs on has the release too, for her MCP server runs from there.
+- **A drop:** a computer's link ended, and neither a release nor the end of the hub was why. Shut, asleep, off its network and crashed all count, and so does a computer that dialled again while the hub still
+  had its link before open (closed with 4409): the computer noticed first that it was cut. `node.connected` then carries `again: true`.
+- **No drop:** a link that closes as the computer restarts into a release, from its `node.update.restarting` until its keeper's verdict (`node.disconnected {update: true}`; one that is taken back restarts twice), also where it is back
+  before the old link closed; one the hub closes as it hands over to a new hub or stops; and one that goes with a hub that is killed. A link that ends while the release is still being built there, or waits for its turns, is a drop.
+- **`awaySec`** belongs to the day it went and is added once it is back, by whichever hub sees it come. A drop told by `again` adds none, for nobody knows how long. What is away is noted at once in
+  `observe.gone`, by computer: `{at, release?}`; a note older than that computer's last link, left by a rollback to a hub from before this, is dropped as a hub starts.
+- **`now`:** each computer the hub knows: `online`; `since`, when it linked (a release links them all anew) or when it went, null where that is not known (it was linked as the hub ended or was replaced, and never came back); `answersMs`, how long a
+  WebSocket ping takes there and back, asked just then, null for one that is away or gives none within 2 s.
+- **A key's two ways,** each there and back, only of keys the owner typed (no message, and not what a terminal sends by itself: focus, the mouse): `toComputer`, from the hub having it until that computer answered
+  `session.input` (one that never does counts as its 30 s; one refused, for the computer is away, counts as nothing), and `toPage`, a ping to the page it was typed on, sent as it comes, one at a time for each page.
+  What Claude takes to draw is in neither. A `sessions` row has both, a `computers` row `toComputer` over all sessions there, and the day itself `toPage` over all sessions, also those that are gone: the owner's own line.
+- **In steps, not averaged:** a day keeps how many keys took at most 10, 25, 50, 100, 200, 400, 800, 1600, 5000 and 30000 ms, so two hubs of a release add up. Answered are `halfMs` and `mostMs`, the steps within which half
+  and 19 of 20 went, `slowPct`, the share over 100 ms, and `few`, fewer than 20 keys. How many there were is answered to nobody: how much the owner uses Fleet is theirs alone (H-12).
+- **A day, and how it is kept,** are those of «What fails, in numbers» (`observe.days`, 90 days, written every ten seconds; past 200 sessions a day their keys count as `other`). `since` is the first day this was counted: a day that
+  only a hub from before this wrote is not among `days`, for of it nothing is known. A computer that is not in a day had no drop and no key then.
+- **What it does not tell:** why a computer went; whether the hub's own computer slept or lost its line, which shows as the same drops on every computer; a page whose browser gives no answer to the ping. A key typed in
+  the seconds after a hub took the port waits for its computer to dial again, and counts as slow. Whoever holds the node token can forge these numbers ([threat model](standards/threat-model.md) T-2), and no word of theirs into them.
 
 ## Browser WebSocket `/ws`
 

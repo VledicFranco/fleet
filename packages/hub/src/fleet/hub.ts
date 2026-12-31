@@ -131,7 +131,7 @@ export class Hub {
       event: (e) => this.event(e),
     });
     this.links = new NodeLinks({
-      hello: (m) => { this.views.hello(m.nodeId, m.views ?? false); this.nodeHello(m); },
+      hello: (m, again) => { this.views.hello(m.nodeId, m.views ?? false); this.nodeHello(m, again && !this.releases.restartsInto(m.nodeId)); },
       message: (nodeId, m) => { this.onNodeMessage(nodeId, m); this.views.fromNode(nodeId, m); this.words.fromNode(nodeId, m); },
       frame: (raw, nodeId) => { if (!this.views.frame(nodeId, raw)) this.relay.frame(raw); },
       closed: (nodeId) => { this.views.nodeGone(nodeId); this.nodeClosed(nodeId); },
@@ -141,7 +141,7 @@ export class Hub {
       state: () => this.state(),
       rpc: (nodeId, method, params) => this.rpc(nodeId, method, params),
       toNode: (nodeId, m) => this.links.send(nodeId, m),
-      type: (s, data) => this.type(s, data),
+      type: (s, data) => this.type(s, data), keyTook: (k) => { this.bus.emit('key.took', k); },
     }, cfg.heartbeatMs);
     this.words = new LiveWords(this);
     this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, by) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(by === 'supervisor' ? { wait: false, by } : {}) }) });
@@ -284,20 +284,19 @@ export class Hub {
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
 
-  /** Those of them that answer a ping within `ms` (the keeper's canary: a node asleep is not waited for). */
-  respondingNodes(ms: number): Promise<string[]> { return this.links.responding(ms); }
+  /** Those of them that answer a ping within `ms`, and how long each took (the keeper's canary: a node asleep is not waited for). */
+  respondingNodes(ms: number): Promise<Map<string, number>> { return this.links.responding(ms); }
 
   // ================================================================== nodes
-  private nodeHello(m: NodeHello): void {
-    const t = new Date().toISOString();
-    const info = nodeInfo(m, t);
+  private nodeHello(m: NodeHello, again: boolean): void {
+    const info = nodeInfo(m, new Date().toISOString());
     this.nodes.set(info.id, info);
     // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
     // saw the old link close).
     this.reported.delete(info.id);
     this.db.saveNode(info);
     this.broadcast({ t: 'node', node: info });
-    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: m.name, claudeVersion: m.claudeVersion, release: info.release } });
+    this.event({ kind: 'node.connected', nodeId: info.id, actor: 'system', data: { name: m.name, claudeVersion: m.claudeVersion, release: info.release, ...(again ? { again } : {}) } });
     this.changed();
   }
 

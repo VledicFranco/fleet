@@ -1,12 +1,20 @@
 // How a day of counts adds up (O-4), pure: a name counted twice is one row, a day holds only so many names, and which failures
 // have now come so often in it that somebody should hear.
+import { z } from '@fleet/plugin-kit';
 import { COUNTED_OTHER, CountedCall, CountedDay, CountedFailure, CountedTool } from '@fleet/protocol';
+import { addSteps, KeptComputer, KeptKeys } from './health.ts';
 
-/** A day as it is kept. What another release adds to it, or to a row, is written back with it. */
-export const Day = CountedDay.omit({ day: true })
+const Counts = CountedDay.omit({ day: true })
   .extend({ calls: CountedCall.passthrough().array(), failures: CountedFailure.passthrough().array(), tools: CountedTool.passthrough().array() }).passthrough();
-export type Day = Omit<CountedDay, 'day'>;
-export const NOTHING: Day = { calls: [], failures: [], tools: [] };
+const Held = z.object({ computers: KeptComputer.loose().array().optional(), keys: KeptKeys.loose().array().optional() });
+/**
+ * A day as it is kept. `computers` and `keys`, how the computers held up (O-19): absent where a hub from before that wrote the day, and so
+ * nobody counted them; empty where nothing happened.
+ */
+export type Day = Omit<CountedDay, 'day'> & { computers?: KeptComputer[]; keys?: KeptKeys[] };
+/** A day read from the file. What another release adds to it, or to a row, is written back with it. */
+export const readDay = (v: unknown): Day => ({ ...Counts.parse(v), ...Held.parse(v) });
+export const NOTHING: Day = { calls: [], failures: [], tools: [], computers: [], keys: [] };
 
 /** The rows of one list in a day with a name of their own: a day stays small whatever comes. */
 export const MOST_NAMES = 200;
@@ -18,11 +26,12 @@ function into<T extends object>(rows: readonly T[], more: T, names: ReadonlyArra
   const same = (a: T, b: T) => names.every((n) => a[n] === b[n]);
   const row = rows.length < MOST_NAMES || rows.some((r) => same(r, more)) ? more : { ...more, ...rest };
   if (!rows.some((r) => same(r, row))) return [...rows, row];
-  const sum = (was: T) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'number' ? v + Number(was[k as keyof T] ?? 0) : v]));
+  const add = (v: unknown, was: unknown) => (typeof v === 'number' ? v + Number(was ?? 0) : Array.isArray(v) ? addSteps(v, (was ?? []) as number[]) : v);
+  const sum = (was: T) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, add(v, was[k as keyof T])]));
   return rows.map((r) => (same(r, row) ? { ...r, ...sum(r) } : r));
 }
 
-/** `was` with all of `more` counted into it. A call past the most keeps its feature and its caller, so a feature's failures are always all there. */
+/** `was` with all of `more` counted into it. A call past the most keeps its feature and its caller, so a feature's failures are always all there, and typed keys their computer. */
 export function plus(was: Day | null, more: Day): Day {
   const day = was ?? NOTHING;
   return {
@@ -30,6 +39,8 @@ export function plus(was: Day | null, more: Day): Day {
     calls: more.calls.reduce((rows, c) => into(rows, c, ['feature', 'route', 'caller'], { route: COUNTED_OTHER }), day.calls),
     failures: more.failures.reduce((rows, f) => into(rows, f, ['kind'], { kind: COUNTED_OTHER }), day.failures),
     tools: more.tools.reduce((rows, t) => into(rows, t, ['tool'], { tool: COUNTED_OTHER }), day.tools),
+    computers: (more.computers ?? []).reduce((rows, c) => into(rows, c, ['nodeId'], { nodeId: COUNTED_OTHER }), day.computers ?? []),
+    keys: (more.keys ?? []).reduce((rows, k) => into(rows, k, ['sessionId', 'nodeId'], { sessionId: COUNTED_OTHER }), day.keys ?? []),
   };
 }
 

@@ -12,7 +12,7 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
   `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
-  `registerObserveTools(server, client)` registers `fleet_counts`, what failed, was refused and which tools she used, by day, on `GET /api/observe` (O-4);
+  `registerObserveTools(server, client)` registers `fleet_counts`, what failed, was refused and which tools she used, by day, on `GET /api/observe` (O-4), and `fleet_health`, how the owner's computers are and held up, on `GET /api/observe/health` (O-19);
   `registerTaskTools(server, client)` registers the five task tools (`fleet_task_start`, `fleet_tasks`, `fleet_task`,
   `fleet_task_brief`, `fleet_task_cancel`; RFC 002 A-4): only `fleet_task_brief` answers with the words a task was filed with. `registerWorkstreamTools(server, client)` registers the seven workstream tools (`fleet_workstreams`,
   `fleet_workstream`, `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`, `fleet_workstream_close`, `fleet_workstream_reopen`) on `/api/workstreams*` (A-21).
@@ -87,7 +87,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 ## Inside
 `client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors, and the names of all tools it put on a server) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
-fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `rules.ts` (the owner's standing rules), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
+fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `rules.ts` (the owner's standing rules), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails and how the computers hold up, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`, `byhand.test.ts`,
 `reads.test.ts`, `memory.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
@@ -97,7 +97,7 @@ probe sessions hidden, what sessions take (and a hub that cannot say), the statu
 browser, slug-only name and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
-refused, a hub that is away or has no plugins, its tools counted by name; `observe.test.ts`: the days she asks for, whole, and only names Fleet knows, the rest added up as `other`; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
+refused, a hub that is away or has no plugins, its tools counted by name; `observe.test.ts`: the days she asks for, whole, and only names Fleet knows, the rest added up as `other`, or, a computer or session that is gone, left out; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
 and states alone; `cards.test.ts`: a card asked as she wrote it and answered with states alone, a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`; `rules.test.ts`: an act done under a rule comes back as done, a draft needs its whole limit, and no tool grants;
 `memory.test.ts`: what she is told to keep and with which source, and when to name a domain (A-18);
 `reads.test.ts`: a worker's screen and words only inside a fence made for that answer, a permission's

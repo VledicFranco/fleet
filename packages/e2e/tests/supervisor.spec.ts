@@ -43,7 +43,7 @@ test('fleet MCP exposes the supervisor tools and a cross-node status', async () 
   // Every tool of Fleet's own, and the board's: a plugin's tools come with the first account of it (plugins.spec.ts).
   expect(tools).toEqual(['board_list', 'board_pin', 'board_unpin', 'fleet_answer_permission', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_brief', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
-    'fleet_browser_look', 'fleet_event_triage', 'fleet_events', 'fleet_card', 'fleet_card_ask', 'fleet_rules', 'fleet_rule_take_back', 'fleet_idle', 'fleet_idle_leave', 'fleet_connections', 'fleet_counts',
+    'fleet_browser_look', 'fleet_event_triage', 'fleet_events', 'fleet_card', 'fleet_card_ask', 'fleet_rules', 'fleet_rule_take_back', 'fleet_idle', 'fleet_idle_leave', 'fleet_connections', 'fleet_counts', 'fleet_health',
     'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstream_reopen', 'fleet_workstreams',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',
@@ -78,6 +78,22 @@ test('O-4 AC-1, AC-5: a call of her tools that the hub refuses is read back with
   const before = await refused();
   expect((await call('fleet_keys', { session: 'builder', keys: ['enter'] })).text).toMatch(/403/);
   expect(await refused()).toBe(before + 1);
+});
+
+test('O-19 AC-2, AC-4: a key the owner types in a worker\'s terminal is read back with fleet_health under its name, with how long it took to its computer and to the page, and every computer with how long it takes to answer', async ({ page }) => {
+  await login(page, fleet);
+  await openSession(page, fleet, worker.id);
+  await expectScreen(page, /Claude Code v2\.1\.999/);
+  await page.getByTestId('terminal').click();
+  await page.keyboard.press('ArrowRight'); // it leaves no word in the prompt box
+  interface Took { few: boolean; mostMs: number }
+  interface Health { now: Array<{ computer: string; online: boolean; answersMs: number | null }>; days: Array<{ toPage: Took | null; sessions: Array<{ name: string; computer: string; toComputer: Took | null; toPage: Took | null }> }> }
+  const health = async () => JSON.parse((await call('fleet_health', { days: 2 })).text) as Health; // two: the key may have come just before midnight
+  // The way to the page is its browser's own answer to the hub's ping, which nothing in Fleet's page sends.
+  await expect.poll(async () => (await health()).days.flatMap((d) => d.sessions).filter((s) => s.name === 'builder' && s.computer === 'beta' && s.toComputer?.few && s.toPage?.few).length).toBe(1);
+  const { now, days } = await health();
+  expect(now.map((c) => [c.computer, c.online, c.answersMs !== null]).sort()).toEqual([['alpha', true, true], ['beta', true, true]]);
+  expect(days.some((d) => d.toPage !== null)).toBe(true);
 });
 
 test('owner grants drive: supervisor prompts, waits, reads the result, and answers a permission dialog', async ({ page }) => {

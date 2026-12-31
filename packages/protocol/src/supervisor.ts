@@ -12,7 +12,7 @@
  * `memory_remember` is here for what it does: the kept facts in its answer the hub counts as it serves them (`memory.read`, A-18).
  */
 export const STATES_ONLY_TOOLS = [
-  'fleet_status', 'fleet_list_sessions', 'fleet_wait', 'fleet_counts',
+  'fleet_status', 'fleet_list_sessions', 'fleet_wait', 'fleet_counts', 'fleet_health',
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff', 'fleet_probe_usage', 'fleet_kill',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
   'fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen',

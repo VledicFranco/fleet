@@ -10,7 +10,7 @@ test('what fleet-keeper says that this hub cannot read is logged once, by its ki
   t.mock.method(console, 'error', (...a: unknown[]) => { lines.push(a.join(' ')); });
   const sent: unknown[] = [];
   const keeper = Object.assign(new EventEmitter(), { send: (m: unknown) => sent.push(m) > 0 });
-  attachKeeper({ releases: { restarting: () => [] }, respondingNodes: async () => [] } as unknown as Hub, http.createServer(), keeper);
+  attachKeeper({ releases: { restarting: () => [] }, respondingNodes: async () => new Map() } as unknown as Hub, http.createServer(), keeper);
   for (let k = 0; k < 2; k++) keeper.emit('message', { t: 'health?', id: 'secret' });
   keeper.emit('message', { t: 'nap', until: 'secret' });
   keeper.emit('message', { t: 'health?', id: 7 });

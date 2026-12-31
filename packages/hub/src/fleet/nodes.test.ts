@@ -12,7 +12,8 @@ class FakeWs extends EventEmitter {
   readyState = 1;
   sent: { id?: number }[] = [];
   send(m: string): void { this.sent.push(JSON.parse(m) as { id?: number }); }
-  ping(): void {}
+  pings: string[] = [];
+  ping(mark = ''): void { this.pings.push(mark); }
   terminate(): void { this.close(1006); }
   close(code: number): void { this.closed = code; this.emit('close'); }
   say(m: unknown): void { this.emit('message', Buffer.from(JSON.stringify(m)), false); }
@@ -212,4 +213,44 @@ test('of the database\'s errors only those its surroundings cause cost the link 
     for (const errcode of [5, 6, 8, 10, 10 | (3 << 8), 13, 14]) assert.equal(after(failing(errcode)), 4500, String(errcode));
     for (const errcode of [1, 11, 19, 26, undefined]) assert.throws(() => after(failing(errcode)), { code: 'ERR_SQLITE_ERROR' }, String(errcode));
   } finally { db.close(); }
+});
+
+test('O-19 AC-1: a computer that dials again over a link still open here is said to, for it knew first that this one was cut; not over one that is gone, or that the hub was closing itself', () => {
+  const said: boolean[] = [];
+  const links = new NodeLinks({ hello: (_m, again) => { said.push(again); }, message: () => {}, frame: () => {}, closed: () => {} }, 60_000, (n) => n), all: FakeWs[] = [];
+  const dials = () => { const w = new FakeWs(); w.close = (code: number) => { w.closed = code; w.readyState = 2; }; all.push(w); links.accept(w as unknown as WebSocket); w.say(hello); return w; };
+  try {
+    dials();
+    const second = dials();
+    second.close(4500);
+    const third = dials();
+    third.readyState = 3;
+    third.emit('close');
+    dials();
+    assert.deepEqual(said, [false, true, false, false]);
+    assert.deepEqual(all.map((w) => w.closed), [4409, 4409, null, null]);
+  } finally { for (const w of all) w.emit('close'); }
+});
+
+test('O-19 AC-1: how long a computer takes to answer is until the answer to that very ping: one to the heartbeat before it settles nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 500;
+  t.mock.method(performance, 'now', () => now);
+  const links = new NodeLinks({ hello: () => {}, message: () => {}, frame: () => {}, closed: () => {} }, 60_000, (n) => n), all = ['n1', 'n2', 'n3'].map((nodeId) => { const w = new FakeWs(); links.accept(w as unknown as WebSocket); w.say({ ...hello, nodeId }); return w; });
+  try {
+    all[2].readyState = 2;
+    const asked = links.responding(2000), later = links.responding(3000);
+    now += 7;
+    all[0].emit('pong', Buffer.alloc(0));
+    all[1].emit('pong', Buffer.alloc(0));
+    now += 5;
+    all[0].emit('pong', Buffer.from(all[0].pings[0]));
+    t.mock.timers.tick(2000);
+    assert.deepEqual([...await asked], [['n1', 12]]);
+    now += 100;
+    all[1].emit('pong', Buffer.from(all[1].pings[1]));
+    t.mock.timers.tick(1000);
+    assert.deepEqual([...await later], [['n2', 112]], 'each ask has its own');
+    assert.deepEqual([all.map((w) => w.pings.length), all.map((w) => w.listenerCount('pong'))], [[2, 2, 0], [1, 1, 1]], 'and leaves nobody listening but the heartbeat');
+  } finally { for (const w of all) w.emit('close'); }
 });

@@ -33,7 +33,8 @@ export const nodeInfo = (m: NodeHello, at: string): NodeInfo => ({
 
 /** What the links report to the hub. */
 export interface NodeLinkEvents {
-  hello(m: NodeHello): void;
+  /** `again`: its link before this one was still open here, so the computer knew first that it was cut. */
+  hello(m: NodeHello, again: boolean): void;
   message(nodeId: string, m: FromNode): void;
   /** A binary frame, and the computer it came from: a picture of a browser is taken only of that computer's own sessions. */
   frame(raw: Buffer, nodeId: string): void;
@@ -65,6 +66,7 @@ export class NodeLinks {
   private readonly failing = new Map<string, Set<string>>();
   /** Bumped by each hand-over and each return to service: a hand-over still draining stops when it changes. */
   private handOvers = 0;
+  private pings = 0;
 
   /** Handing its nodes over to a new hub: a link that says hello now is sent on there (1012). */
   private handingOver = false;
@@ -100,11 +102,11 @@ export class NodeLinks {
         clearTimeout(helloTimer);
         // Opened before the hand-over, it says hello after: no link to this hub, which no longer serves.
         if (this.handingOver) { ws.close(1012, 'hub replaced by a new release'); return; }
-        const old = this.conns.get(msg.nodeId);
+        const old = this.conns.get(msg.nodeId), again = old?.ws.readyState === 1; // not one the hub was closing itself (4500)
         if (old) old.ws.close(4409, 'replaced by a new connection');
         conn = { ws, nodeId: msg.nodeId };
         this.conns.set(msg.nodeId, conn);
-        if (!kept(msg.nodeId, 'its hello could not be kept', () => this.events.hello(msg))) return;
+        if (!kept(msg.nodeId, 'its hello could not be kept', () => this.events.hello(msg, again))) return;
         this.failing.delete(msg.nodeId);
         ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release, digest: true, words: true } satisfies HubToNode));
         for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
@@ -188,15 +190,20 @@ export class NodeLinks {
   /** The ids of the nodes linked right now. */
   linked(): string[] { return [...this.conns.values()].filter((c) => c.ws.readyState === 1).map((c) => c.nodeId); }
 
-  /** The linked nodes that answer a ping within `ms`: a computer that just went to sleep is still linked, but silent. */
-  responding(ms: number): Promise<string[]> {
-    const live = [...this.conns.values()].filter((c) => c.ws.readyState === 1);
-    return Promise.all(live.map((c) => new Promise<string | null>((resolve) => {
-      const on = () => { clearTimeout(t); resolve(c.nodeId); };
-      const t = setTimeout(() => { c.ws.off('pong', on); resolve(null); }, ms);
-      c.ws.once('pong', on);
-      try { c.ws.ping(); } catch { clearTimeout(t); c.ws.off('pong', on); resolve(null); }
-    }))).then((ids) => ids.filter((id): id is string => id !== null));
+  /**
+   * The linked nodes that answer a ping within `ms`, and how long each took: a computer that just went to sleep is still linked, but
+   * silent. Each ping has a mark of its own, so an answer that was still on its way to one before it (the heartbeat's) is not taken for it.
+   */
+  async responding(ms: number): Promise<Map<string, number>> {
+    const answers = new Map<string, number>(), live = [...this.conns.values()].filter((c) => c.ws.readyState === 1), mark = `answers ${++this.pings}`;
+    await Promise.all(live.map((c) => new Promise<void>((resolve) => {
+      const at = performance.now(), done = () => { clearTimeout(t); c.ws.off('pong', on); resolve(); };
+      const on = (said: Buffer) => { if (said.toString() === mark) { answers.set(c.nodeId, performance.now() - at); done(); } };
+      const t = setTimeout(done, ms);
+      c.ws.on('pong', on);
+      try { c.ws.ping(mark); } catch { done(); }
+    })));
+    return answers;
   }
 
   /**

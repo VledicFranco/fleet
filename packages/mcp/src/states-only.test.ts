@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnyZodObject, ZodTypeAny } from 'zod';
 import {
-  AccountInfo, ConnectionInfo, Counted, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
+  AccountInfo, ConnectionInfo, Counted, DecisionCard, Domain, FleetHealth, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
 import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerIdleTools, registerMemoryTools, registerObserveTools, registerRuleTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
@@ -82,6 +82,7 @@ const CLEAN: Record<string, readonly [unknown, string]> = {
   'TaskInfo.reason': ['check_failed', 'the hub\'s own word (hub rules/tasks.ts)'],
   'OutsideEvent.source': ['webhook.ci', 'the hub\'s name for a sender the owner set up'],
   'OutsideEvent.decided.ref': ['task:12', 'a typed kind:id reference (EventRef)'],
+  'FleetHealth.now[].nodeId': ['n1', ID], 'FleetHealth.days[].computers[].nodeId': ['n1', ID], 'FleetHealth.days[].sessions[].nodeId': ['n1', ID], 'FleetHealth.days[].sessions[].sessionId': ['s1', ID],
   'ConnectionInfo.id': ['p1', ID], 'ConnectionInfo.reach.nodeId': ['n1', ID],
   'ConnectionInfo.reach.node': ['alpha', OWNER], 'ConnectionInfo.reach.profile': ['bank', 'the owner\'s name for a browser, letters, digits, _ . - alone (VAULT_NAME)'],
 };
@@ -164,6 +165,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
   const card = fill(DecisionCard, 'DecisionCard', choice, plant);
   const connection = fill(ConnectionInfo, 'ConnectionInfo', choice, plant);
   const counted = fill(Counted, 'Counted', choice, plant);
+  const health = fill(FleetHealth, 'FleetHealth', choice, plant);
   // GET /api/resources adds the node's id to its reading (NodeResources, a TypeScript type over the schema): an id, clean.
   const reading = { ...(fill(ResourceReading, 'ResourceReading', choice, plant) as object), nodeId: 'n1' };
   const fleet = {
@@ -195,6 +197,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     if (/^\/api\/idle\/[^/]+\/leave$/.test(p)) return { session: 's1', until: AT, name: plant('/api/idle/:id/leave.name') };
     if (p === '/api/connections' && method === 'GET') return { connections: [connection], noDomain: 1, left: [plant('/api/connections.left[]')] };
     if (p === '/api/observe') return counted;
+    if (p === '/api/observe/health') return health;
     if (p === '/api/resources') return { nodes: [reading] };
     if (p === '/api/sessions' && method === 'POST') return sessions[0];
     if (s === 'wait') return { session: sessions[0], timedOut: false };
@@ -231,7 +234,7 @@ function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
 
 /** How each tool of the list is called here, as she would call it. */
 const ARGS: Record<string, Record<string, unknown>> = {
-  fleet_status: {}, fleet_list_sessions: { includeExited: true }, fleet_wait: { session: 's1' }, fleet_counts: {},
+  fleet_status: {}, fleet_list_sessions: { includeExited: true }, fleet_wait: { session: 's1' }, fleet_counts: {}, fleet_health: {},
   fleet_spawn: { node: 'n1', cwd: '/w' }, fleet_send_prompt: { session: 's1', text: 'go on' }, fleet_answer_permission: { session: 's1', choice: 1 },
   fleet_interrupt: { session: 's1' }, fleet_keys: { session: 's1', keys: ['enter'] }, fleet_handoff: { session: 's1' }, fleet_probe_usage: { account: 'a1' },
   fleet_kill: { session: 's1' },

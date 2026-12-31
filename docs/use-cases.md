@@ -233,8 +233,8 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
-- **Today:** she can read, by day, what failed, what Fleet refused and which tools she used (`fleet_counts`, O-4), in numbers
-  alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, A-9, V-14, A-10. **Owner:**
+- **Today:** she can read, by day, what failed, what Fleet refused and which tools she used (`fleet_counts`, O-4), and which
+  computer keeps dropping out or is slow (`fleet_health`, O-19), in numbers alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, A-9, V-14, A-10. **Owner:**
   the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.

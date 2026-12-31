@@ -83,7 +83,7 @@ test('a node that went to sleep is linked but silent: the canary does not count 
     const awake = await w.node('idle', { nodeId: 'awake' });
     const asleep = await w.node('idle', { nodeId: 'asleep', autoPong: false });
     assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake']);
-    assert.deepEqual(await w.hub.respondingNodes(5000), ['awake']);
+    assert.deepEqual([...(await w.hub.respondingNodes(5000)).keys()], ['awake']);
     awake.close();
     asleep.close();
   } finally { await w.done(); }

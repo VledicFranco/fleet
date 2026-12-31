@@ -1,17 +1,22 @@
-// The terminal relay on stand-in sockets: a viewer whose first snapshot the computer refuses, or answers too late, while it stays linked; and what an
-// owner is told of keys that did not arrive.
+// The terminal relay on stand-in sockets: a viewer whose first snapshot the computer refuses, or answers too late, while it stays linked; what an
+// owner is told of keys that did not arrive; and how long the keys took on their two ways.
 import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import { decodeTermFrame, encodeTermFrame, type SessionInfo } from '@fleet/protocol';
-import { TermRelay, type RelayHost } from './relay.ts';
+import { HttpError } from '../errors.ts';
+import { TermRelay, type KeyWay, type RelayHost } from './relay.ts';
 
 /** A page's socket: what it was sent, a terminal's output as the number it has. */
 class Page extends EventEmitter {
   readyState = 1;
   bufferedAmount = 0;
   got: string[] = [];
+  pings: string[] = [];
+  ping(mark: string): void { this.pings.push(mark); }
+  /** The browser's answer to a ping: with its mark, as every browser gives it by itself. */
+  pongs(mark: string): void { this.emit('pong', Buffer.from(mark)); }
   send(m: string | Uint8Array): void {
     if (typeof m !== 'string') { this.got.push(`output ${decodeTermFrame(m)!.seq}`); return; }
     const said = JSON.parse(m) as { t: string; seq?: number; message?: string; keys?: true };
@@ -22,14 +27,14 @@ class Page extends EventEmitter {
   close(): void { this.readyState = 3; this.emit('close'); }
 }
 
-let asked: Array<{ give: (seq: number) => void; refuse: (why: string) => void }>, typing: Array<{ arrives: () => void; fails: (why: string) => void }>, there: boolean, linked: boolean, relay: TermRelay;
-beforeEach(() => { asked = []; typing = []; there = linked = true; });
+let asked: Array<{ give: (seq: number) => void; refuse: (why: string) => void }>, typing: Array<{ arrives: () => void; fails: (why: string, status?: number) => void }>, keys: KeyWay[], there: boolean, linked: boolean, relay: TermRelay;
+beforeEach(() => { asked = []; typing = []; keys = []; there = linked = true; });
 /** A relay over the session s, whose computer is linked; each snapshot it is asked for waits in `asked`, and what is typed in `typing`. */
 function bench(t: TestContext): Page {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   relay = new TermRelay({
     session: (id: string) => (there && id === 's' ? { id, nodeId: 'n' } as SessionInfo : undefined), state: () => ({}), toNode: () => linked,
-    type: () => new Promise<void>((ok, no) => { typing.push({ arrives: () => ok(), fails: (why) => no(new Error(why)) }); }),
+    type: () => new Promise<void>((ok, no) => { typing.push({ arrives: () => ok(), fails: (why, status = 503) => no(new HttpError(status, why)) }); }), keyTook: (k: KeyWay) => { keys.push(k); },
     rpc: () => new Promise((ok, no) => { asked.push({ give: (seq) => ok({ sessionId: 's', seq, cols: 80, rows: 24, data: '' }), refuse: (why) => no(new Error(why)) }); }),
   } as unknown as RelayHost, 1e9);
   return joins();
@@ -196,4 +201,54 @@ test('what xterm sends by itself and does not arrive is told to nobody, for nobo
   typing[0].fails('node offline');
   await heard();
   assert.deepEqual(p.got, []);
+});
+
+test('O-19 AC-2: how long a typed key took is told once for each of its ways: until its computer typed it, and until the page it was typed on answers', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const p = bench(t), other = joins(), told = () => keys.splice(0).map((k) => { assert.deepEqual([k.sessionId, k.nodeId], ['s', 'n']); return `${k.way} ${k.ms}`; });
+  p.types('a');
+  now += 30;
+  p.types('b');
+  assert.deepEqual([p.pings.length, other.pings.length], [1, 0], 'one ping at a time, to the page that types alone');
+  now += 40;
+  typing[0].arrives(); typing[1].arrives();
+  await heard();
+  p.pongs('');
+  p.pongs('key 0');
+  assert.deepEqual(told(), ['toComputer 70', 'toComputer 40'], 'an answer to the heartbeat is none to this ping');
+  now += 10;
+  p.pongs(p.pings[0]);
+  p.pongs(p.pings[0]);
+  assert.deepEqual(told(), ['toPage 80']);
+  p.types('c');
+  assert.equal(p.pings.length, 2);
+  assert.notEqual(p.pings[1], p.pings[0]);
+  // A browser may answer only the latest ping it got, and so never this one: ten seconds on the next key asks again.
+  now += 9999;
+  p.types('d');
+  assert.equal(p.pings.length, 2);
+  now += 1;
+  p.types('e');
+  assert.equal(p.pings.length, 3);
+  p.pongs(p.pings[1]);
+  now += 5;
+  p.pongs(p.pings[2]);
+  assert.deepEqual(told(), ['toPage 5'], 'and an answer to the one that was given up says nothing');
+});
+
+test('O-19 AC-2: a key its computer never answered for took all that time, one that no computer took on none, and what xterm sends by itself is no key', async (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const p = bench(t);
+  p.types('\u001b[I'); p.types('\u001b[<0;10;10M');
+  assert.deepEqual(p.pings, []);
+  for (const key of ['a', 'b', 'c']) p.types(key);
+  now = 30_000;
+  typing[0].arrives(); typing[1].arrives();
+  typing[2].fails('node rpc session.input timed out', 504);
+  typing[3].fails('node n is offline');
+  typing[4].fails('no such session', 404);
+  await heard();
+  assert.deepEqual(keys.map((k) => [k.way, k.ms]), [['toComputer', 30_000]]);
 });

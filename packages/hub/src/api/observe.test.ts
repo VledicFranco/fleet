@@ -161,7 +161,7 @@ test('O-4 AC-6: of a call that failed nothing is kept but its day, feature, rout
   await call('nobody', 'POST', `/api/webhooks/${WORD}`, WORD, { authorization: `Bearer ${WORD}` });
   const answered = (await counted()).days[0], [written] = kept();
   assert.equal(answered.calls.length, 4);
-  assert.deepEqual(answered, { ...written, day: answered.day }, 'as it is answered, so it is kept');
+  assert.deepEqual({ ...answered, computers: [], keys: [] }, { ...written, day: answered.day }, 'as it is answered, so it is kept; how the computers held up is another answer (O-19)');
   for (const c of written.calls) assert.deepEqual(Object.keys(c).sort(), ['caller', 'failed', 'feature', 'refused', 'route']);
   assert.equal(JSON.stringify(answered).includes(WORD), false);
 });

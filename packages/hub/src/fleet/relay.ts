@@ -1,16 +1,23 @@
 // The browsers (/ws) and the terminal relay. Every browser gets the fleet state, then deltas. A viewer attaching to a
 // session gets the node's snapshot, then exactly the frames after it (sequence splice, RFC §4.2); a viewer whose
 // socket backs up past 8 MiB is resynced instead of buffered forever; one whose snapshot fails is told, and it is asked
-// for again while they stay. Browser input marks the owner as typing.
+// for again while they stay. Browser input marks the owner as typing, and each key's two ways are timed: to its computer, and
+// to the page it was typed on (O-19).
 import type { WebSocket } from 'ws';
 import type { FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
 import { BrowserToHub, decodeTermFrame, DropLog, typedKeys } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
 import { guardSocket } from './sockets.ts';
 
 /** `buffer`: what comes while its snapshot is on its way; null: none is, and nothing is kept, for the next has it all. */
 interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> | null }
-/** `missed`: by session, a mark of the last keys typed here that did not arrive, until later ones do. */
-interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment>; missed: Map<string, symbol> }
+/** `missed`: by session, a mark of the last keys typed here that did not arrive, until later ones do. `asked`: the ping on its way to this page, sent as a key came. */
+interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment>; missed: Map<string, symbol>; asked: { mark: string; at: number; sessionId: string; nodeId: string } | null }
+
+/** How long a typed key took on one of its two ways, there and back: from the hub to the session's computer, which typed it, or from the hub to the page it was typed on. */
+export interface KeyWay { sessionId: string; nodeId: string; way: 'toComputer' | 'toPage'; ms: number }
+/** A page's ping this old is given up: a browser may answer only the latest it got. */
+const PING_OLD_MS = 10_000;
 
 /** How long after the `failed`th snapshot in a row that did not come the next is asked for. */
 const againMs = (failed: number): number => Math.min(1000 * 2 ** (failed - 1), 30_000);
@@ -23,12 +30,14 @@ export interface RelayHost {
   toNode(nodeId: string, m: HubToNode): boolean;
   /** Types the owner's keys into this session's terminal; rejects when they did not reach its computer. */
   type(s: SessionInfo, data: string): Promise<unknown>;
+  keyTook(k: KeyWay): void;
 }
 
 export class TermRelay {
   private readonly browsers = new Set<BrowserConn>();
   private readonly viewers = new Map<string, Set<BrowserConn>>();
   private readonly log = new DropLog((line) => console.error(`[fleet-hub] ${line}`));
+  private pings = 0;
 
   /** What else a browser is told when it connects, after the fleet (a feature adds its own: ADR-017). */
   readonly greetings: Array<() => HubToBrowser> = [];
@@ -42,7 +51,7 @@ export class TermRelay {
 
   accept(ws: WebSocket): void {
     guardSocket(ws, 'browser', this.heartbeatMs);
-    const b: BrowserConn = { ws, attached: new Map(), missed: new Map() };
+    const b: BrowserConn = { ws, attached: new Map(), missed: new Map(), asked: null };
     this.browsers.add(b);
     this.sendTo(b, { t: 'fleet', ...this.host.state() });
     for (const greet of this.greetings) this.sendTo(b, greet());
@@ -62,6 +71,12 @@ export class TermRelay {
       } else if (m.t === 'resize' && s) {
         this.host.rpc(s.nodeId, 'session.resize', { sessionId: s.id, cols: Math.max(20, Math.min(500, m.cols)), rows: Math.max(5, Math.min(200, m.rows)) }).catch(() => undefined);
       }
+    });
+    ws.on('pong', (said: Buffer) => {
+      if (said.toString() !== b.asked?.mark) return; // one to the heartbeat, or to a ping that was given up
+      const { sessionId, nodeId, at } = b.asked;
+      b.asked = null;
+      this.host.keyTook({ sessionId, nodeId, way: 'toPage', ms: performance.now() - at });
     });
     ws.on('close', () => {
       for (const sid of [...b.attached.keys()]) this.detach(b, sid);
@@ -109,12 +124,22 @@ export class TermRelay {
 
   /** Keys that may not have arrived are told, and that keys do again once some that were typed after them did: those before say nothing of it. */
   private input(b: BrowserConn, s: SessionInfo, data: string): void {
-    const sent = this.host.type(s, data), missed = b.missed.get(s.id);
+    const at = performance.now(), sent = this.host.type(s, data), missed = b.missed.get(s.id);
     if (!typedKeys(data)) { sent.catch(() => undefined); return; } // what xterm sends by itself, the mouse with it: nobody misses it. Shift+F3 and Ctrl+F3 look the same
+    this.timed(b, s, at, sent);
     sent.then(
       () => { if (missed && b.missed.get(s.id) === missed) { b.missed.delete(s.id); this.sendTo(b, { t: 'term.typed', sessionId: s.id }); } },
       (e) => { b.missed.set(s.id, Symbol()); this.sendTo(b, { t: 'term.error', sessionId: s.id, message: e.message, keys: true }); },
     );
+  }
+
+  /** Tells how long a key took to its computer, and on the way to the page, by a ping sent as it came. One that no computer took on (a refusal) took no time; one that was never answered is the slowest of all. */
+  private timed(b: BrowserConn, s: SessionInfo, at: number, sent: Promise<unknown>): void {
+    const arrived = () => this.host.keyTook({ sessionId: s.id, nodeId: s.nodeId, way: 'toComputer', ms: performance.now() - at });
+    sent.then(arrived, (e: unknown) => { if (e instanceof HttpError && e.status === 504) arrived(); });
+    if (b.asked && at - b.asked.at < PING_OLD_MS) return;
+    b.asked = { mark: `key ${++this.pings}`, at: performance.now(), sessionId: s.id, nodeId: s.nodeId };
+    b.ws.ping(b.asked.mark);
   }
 
   private async attach(b: BrowserConn, sessionId: string): Promise<void> {

@@ -92,7 +92,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
     // From before anything acts until the last answer is out, also while another hub serves (O-4).
-    { name: 'observe', routes: (r) => observeRoutes(r, observe), start: () => observe.start(), standby: () => observe.write(), stop: () => observe.write(), close: () => observe.close(), answered: (a) => observe.answered(a) },
+    { name: 'observe', routes: (r) => observeRoutes(r, observe), start: () => observe.start(), standby: () => observe.write(), stop: () => observe.stop(), close: () => observe.close(), answered: (a) => observe.answered(a) },
     // Before whatever acts as it starts (H-12).
     { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica, events.teller), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },

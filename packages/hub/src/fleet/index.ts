@@ -4,6 +4,7 @@
 // supervisor, awake (ADR-008).
 export { Hub } from './hub.ts';
 export type { HubConfig } from './config.ts';
+export type { KeyWay } from './relay.ts';
 export { SupervisorBudget } from './budget.ts';
 export { noteFailed, noteRefusal, typeNote } from './note.ts';
 export { keptMessages, messageComing, type KeptMessage } from './messages.ts';
