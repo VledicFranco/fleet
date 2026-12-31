@@ -7,17 +7,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { SCENARIOS } from './index.ts';
 
 const E2E = fileURLToPath(new URL('../..', import.meta.url));
 const PLAYWRIGHT = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
 
-/** Playwright's exit code and what it printed. */
+/** Playwright's exit code and what it printed: in colours, whatever the shell asks for, so that a line which holds only without them fails everywhere. */
 async function playwright(t: TestContext, args: string[], env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-luck-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return new Promise((resolve) => {
-    execFile(process.execPath, [PLAYWRIGHT, 'test', ...args, '--output', dir], { cwd: E2E, env: { ...process.env, ...env }, windowsHide: true }, (e, stdout, stderr) => resolve({ code: e ? Number(e.code) : 0, out: stdout + stderr }));
+    execFile(process.execPath, [PLAYWRIGHT, 'test', ...args, '--output', dir], { cwd: E2E, env: { ...process.env, FORCE_COLOR: '1', ...env }, windowsHide: true }, (e, stdout, stderr) => resolve({ code: e ? Number(e.code) : 0, out: stdout + stderr }));
   });
 }
 const luck = (t: TestContext, ...more: string[]) => playwright(t, ['-c', 'src/scenarios/luck-config.testkit.ts', '--repeat-each=3', ...more]);
@@ -27,10 +28,12 @@ const marked = (out: string) => out.split('\n').filter((l) => l.startsWith('| ')
 test('A-9 AC-1: a set run three times ends with how many of its cases passed all three, and no process plays it twice', async (t) => {
   const { code, out } = await luck(t);
   assert.deepEqual(marked(out), [
-    '| The set «luck», 3 times: 1 of 3 passed every time.',
+    '| The set «luck», 3 times: 2 of 4 passed every time.',
     '|   3 of 3  always: «it passes»',
     '|   2 of 3  unlucky: «it fails once»: out of luck',
     '|   2 of 3  skipped: «it is left out once»: not run',
+    '|   3 of 3  unended: «it passes, and its ground does not end»',
+    '| Outside the plays the run failed: it did not end',
     '| Luck says nothing of a Fleet.',
   ], out);
   assert.equal(code, 1);
@@ -39,10 +42,11 @@ test('A-9 AC-1: a set run three times ends with how many of its cases passed all
 });
 
 test('A-9 AC-1: a case that was skipped once did not pass every time: the run is red, which Playwright by itself calls passed', async (t) => {
-  const [{ code, out }, always] = await Promise.all([luck(t, '-g', 'skipped'), luck(t, '-g', 'always')]);
-  assert.match(out, /1 skipped\n\s+2 passed/);
+  const [{ code, out }, always, unended] = await Promise.all([luck(t, '-g', 'skipped'), luck(t, '-g', 'always'), luck(t, '-g', 'unended')]);
+  assert.match(stripVTControlCharacters(out), /1 skipped\n\s+2 passed/);
   assert.deepEqual([marked(out)[0], code], ['| The set «luck», 3 times: 0 of 1 passed every time.', 1], out);
   assert.equal(always.code, 0, 'and one that passed every time is green');
+  assert.deepEqual([unended.code, marked(unended.out)[2]], [1, '| Outside the plays the run failed: it did not end'], unended.out);
 });
 
 test('A-9 AC-2: the experiment plays the scripted scenarios five times and nothing of the live set, whatever the environment says', async (t) => {

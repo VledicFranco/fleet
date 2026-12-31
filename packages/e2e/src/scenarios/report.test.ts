@@ -29,12 +29,13 @@ test('A-9 AC-2: plays of two sets are two counts, and no line adds them up', () 
 });
 
 /** What Playwright hands a reporter: `ends` of each play, none for one that never began. */
-async function reported(t: import('node:test').TestContext, ends: Array<{ outcome: string; message?: string } | null>, status: FullResult['status'], says?: string) {
+async function reported(t: import('node:test').TestContext, ends: Array<{ outcome: string; message?: string } | null>, status: FullResult['status'], says?: string, outside: string[] = []) {
   const tests = ends.map((e) => ({ title: 'A-9 AC-2 waters: «the garden»', location: { file: '/x/tests/scenarios.spec.ts' }, outcome: () => e?.outcome ?? 'skipped', results: e ? [{ error: e.message === undefined ? undefined : { message: e.message } }] : [] }));
   let said = '';
   const write = t.mock.method(process.stdout, 'write', (s: string) => { said += s; return true; });
   const report = new Report(says === undefined ? undefined : { says });
   report.onBegin({ projects: [{ repeatEach: ends.length }] } as unknown as FullConfig, { allTests: () => tests } as unknown as Suite);
+  for (const message of outside) report.onError({ message });
   const end = await report.onEnd({ status } as FullResult);
   write.mock.restore();
   return { said, end };
@@ -53,6 +54,14 @@ test('A-9 AC-1: a run that Playwright calls passed is red where a play was skipp
     assert.match(said, /\| {3}1 of 2 {2}waters: «the garden»: not run\n$/);
   }
   assert.equal((await reported(t, [{ outcome: 'expected' }, { outcome: 'expected' }], 'passed')).end, undefined);
+});
+
+test('A-9: where every play passed and the run is red all the same, a line under the count says what failed outside them', async (t) => {
+  const every = [{ outcome: 'expected' }, { outcome: 'expected' }], count = '\n| The set «scenarios», 2 times: 1 of 1 passed every time.\n|   2 of 2  waters: «the garden»\n';
+  const told = async (status: FullResult['status'], ...outside: string[]) => (await reported(t, every, status, 'A script plays her.', outside)).said;
+  assert.equal(await told('failed', 'Error: \u001b[31mthe hub did not end\u001b[39m\n    at stop', 'Error: a second'), `${count}| Outside the plays the run failed: the hub did not end\n| A script plays her.\n`);
+  assert.equal(await told('timedout'), `${count}| Outside the plays the run failed: it ended as «timedout»\n| A script plays her.\n`);
+  assert.equal(await told('passed'), `${count}| A script plays her.\n`);
 });
 
 test('A-9 AC-2: a list of the tests is no run: nothing is said of it, and it is not red', async (t) => {

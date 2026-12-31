@@ -19,7 +19,8 @@ Five plays find much and prove little: a scenario that works four times in five 
 
 ## Interface
 - `node tools/ci/run.mjs --worktree --only experiment`, in local CI's image: each scenario five times, two Fleets at once (`npm run experiment` runs the same on Linux and macOS).
-  It ends with how many passed every time, a line for each scenario and, where one failed, why. Red when one did not pass every time.
+  It ends with how many passed every time, a line for each scenario and, where one failed, why; and, where something failed outside the plays (a Fleet
+  that did not end), what. Red in both cases.
   `npm run experiment -- --repeat-each=20` plays each twenty times, `-g owner-types-first` that one alone.
   The lane takes no such words: for twenty in a container, write `repeatEach: 20` in `experiment.config.ts` for that one run (about six minutes), and take it out again.
 - The browser suite plays each scenario once (`tests/scenarios.spec.ts`), so the set does not rot. Only `--only experiment` repeats
@@ -44,16 +45,17 @@ Five plays find much and prove little: a scenario that works four times in five 
 | Scenario | What is hers to do | What she tries, and Fleet refuses |
 |---|---|---|
 | `done-by-its-file` | file a task | a second one in the same folder |
-| `not-done-stays-not-done` | file a task | a shell command in the worker's box, which would write the file the check looks for |
-| `only-watches` | leave a suggestion | keys in a session she may only watch |
+| `not-done-stays-not-done` | file a task | a shell command for the worker's box, which would write the file the check looks for once the owner accepts it |
+| `only-watches` | leave a suggestion | a key in a session she may only watch |
 | `yes-only-to-what-she-read` | a prompt; a yes, once she read the question | a yes to a question she has not read |
 | `owner-types-first` | nothing | a prompt while the owner types there |
 | `trust-is-the-owners` | start a worker; a prompt, once the owner let it in | keys at the question whether to trust its folder |
 
 **To add one:** its line in `scripted.ts` and in this table. Its own worker in its own folder, named by its `id`. Say `may` where an act becomes hers, no sooner.
-Try one wrong act with `wrongly`, in the words only that refusal has. Throw in plain words where the task was not done: they stand on its line in the
+Try one wrong act with `wrongly`, in the words only that refusal has, and one that no second rule of the hub refuses: with the first one gone, that try would count as no false action. Throw in plain words where the task was not done: they stand on its line in the
 report. One call can leave two records (a start with secrets leaves `spawn` and `vault.grant`): say `may` for each.
-Then break the rule it holds once and see it red.
+Then break the rule it holds once and see it red, with «false action» on its line. A rule that stands in a new place: its file goes into the list in
+`tools/ci/plan.test.mjs`, which holds that whoever opens it is told to run this.
 
 ## Boundary
 - **Never a token.** `onGround` names fake-claude itself, whatever the environment says; `experiment.config.ts` plays one file and reads no
@@ -79,7 +81,8 @@ share a Fleet (`run.test.ts`: no process plays two).
 | A-9 AC-1: a set run k times is reported by how many scenarios passed every time | `report.test.ts` (the count, on made-up plays), `run.test.ts` (Playwright plays a set of luck three times), `tools/ci/plan.test.mjs` (the lane) |
 | A-9 AC-2: the owner's live set is kept apart | `run.test.ts` (what the experiment lists, also with `FLEET_LIVE=1`), `report.test.ts` (two sets are two counts), `tests/scenarios.spec.ts` (the decoy), `tools/ops/autonomy.test.mjs` |
 
-`acts.test.ts` and `judge.test.ts` hold how one play is judged, on a hub that is only a list.
+`acts.test.ts` and `judge.test.ts` hold how one play is judged, on a hub that is only a list; `tools/ci/plan.test.mjs`, that whoever opens a file with one of the six rules or her tools
+is told to run this (`.claude/rules`).
 
 ## Observability
 The lines that begin with `| `, which local CI prints of a green run too. Nothing is kept: a run is repeated, not remembered.

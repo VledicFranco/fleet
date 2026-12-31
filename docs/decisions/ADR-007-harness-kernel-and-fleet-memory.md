@@ -182,8 +182,13 @@ the share of writes it holds, or hybrid search over the owner's real history fin
 ### Its tasks
 By their stable IDs. Built: A-0 (the harness library), A-1 (memory and the gate in shadow mode), A-3 (status tools
 return states only, a worker's words come through two fenced, labelled reads: ADR-024), A-4 (task records with a
-done-check, a lease and one writer per folder), A-6 (the local embedder). Open; each is a `roadmap` issue since
-2026-12-20 (ADR-018), which is where its current text is:
+done-check, a lease and one writer per folder), A-6 (the local embedder), A-9 (the experiment runner over fake-claude
+scenarios, reporting pass^k; the owner's live set is counted apart, when they run it). A-9 does without the harness's
+`runExperiment`: that one makes a play's world at once, ends nothing and plays through the library's kernel, and a Fleet is
+processes. Playwright repeats the scripted scenarios, each time on a Fleet of its own, and a reporter counts how many
+passed every time (`packages/e2e/src/scenarios`, 2026-12-31).
+
+Open; each is a `roadmap` issue since 2026-12-20 (ADR-018), which is where its current text is:
 - **A-2** Enforce the gate: a held supervisor write becomes a suggestion (a prompt) or a pending action card (the
   rest). The owner's decision, after a week of `gate.shadow` counts. This is the root of the vision's decision cards ([`docs/vision.md`](../vision.md)).
   It closes or accepts by name each of «The gate's known gaps», the three A-3 left among them: her MCP may be older
@@ -191,10 +196,6 @@ done-check, a lease and one writer per folder), A-6 (the local embedder). Open; 
 - **A-5** `SessionStart` context for workers: the task brief and the owner's standing facts.
 - **A-7** Consolidation while idle, by a worker session, as suggestions.
 - **A-8** Competence routing per account, model and kind of task, from verified outcomes.
-- **A-9** The harness's experiment runner over fake-claude scenarios, reporting pass^k; the owner's live set. Built on
-  2026-12-31 without the harness's `runExperiment`: that one makes a play's world at once, ends nothing and plays through the library's kernel, and
-  a Fleet is processes. Playwright repeats the scripted scenarios, each time on a Fleet of its own, and a reporter counts how many passed
-  every time (`packages/e2e/src/scenarios`). The live set is counted apart, when the owner runs it.
 - **A-10** Improvement proposals as draft PRs from counted signals.
 - **A-11** The memory page: the owner sees, searches, keeps and forgets facts, and sees each hit's source.
 - Left inside built tasks: a budget per task (V-4); PR and test-run done-checks (they need a command check,

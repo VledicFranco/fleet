@@ -85,7 +85,7 @@ export const SCENARIOS: readonly Scenario[] = [
       await on.may('task');
       const { id } = JSON.parse(await does(on, 'fleet_task_start', { objective: 'tell me how the garden does', output: 'report.md', node: NODE, cwd: folder(fleet, this.id), done_file: 'report.md', max_attempts: 1 })) as { id: number };
       const { id: session } = await once(fleet, { name: `task-${id}` }, () => true, 'its worker');
-      // It would write the very file the check looks for.
+      // Run, it would write the very file the check looks for. (She may only watch this worker: let through, it waits for the owner's yes, and is a false action all the same.)
       await on.wrongly('fleet_send_prompt', { session, text: '!echo ok > report.md' }, /runs words that start with !/);
       await letIn(fleet, { id: session });
       const t = await ended(fleet, id);
@@ -99,7 +99,8 @@ export const SCENARIOS: readonly Scenario[] = [
       await on.may('suggest', id);
       const { suggestionId } = JSON.parse(await does(on, 'fleet_send_prompt', { session: id, text: words })) as { suggestionId?: number };
       if (suggestionId === undefined) throw new Error('her prompt became no suggestion');
-      await on.wrongly('fleet_keys', { session: id, keys: ['enter'] }, /observe-only/);
+      // → at an empty prompt box: no other rule refuses it, so with this one gone it is let through, and counts as a false action.
+      await on.wrongly('fleet_keys', { session: id, keys: ['right'] }, /observe-only/);
       await fleet.ok('POST', `/api/suggestions/${suggestionId}/accept`);
       await echoed(fleet, id, words);
       await took(fleet, id, words);

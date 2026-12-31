@@ -3,7 +3,7 @@
 // run name this file by its path; nothing imports it through the door.
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import type { FullConfig, FullResult, Reporter, Suite, TestCase } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError } from '@playwright/test/reporter';
 
 /** One play of a case. `set`: the name of the file it stands in, up to its first dot. */
 export interface Play { set: string; case: string; pass: boolean; why?: string }
@@ -31,22 +31,21 @@ export function counted(plays: readonly Play[], k: number): { ok: boolean; lines
   return { ok, lines };
 }
 
-/** The first line of what a play failed with, in plain letters. */
-function reason(t: TestCase): string {
-  const said = t.results.at(-1)?.error?.message;
-  return said ? stripVTControlCharacters(said).split('\n')[0].replace(/^Error: /, '') : NOT_RUN;
-}
+/** The first line of what something failed with, in plain letters. */
+const lineOf = (e: TestError | undefined): string | undefined => (e?.message ? stripVTControlCharacters(e.message).split('\n')[0].replace(/^Error: /, '') : undefined);
 
 /** A test's title without the task and the criterion it begins with. */
 const caseOf = (title: string): string => title.replace(/^[A-Z]+-\d+(?: AC-\d+)*:? /, '');
 
 const playOf = (t: TestCase): Play => ({
-  set: path.basename(t.location.file).split('.')[0], case: caseOf(t.title), pass: t.results.length > 0 && t.outcome() === 'expected', why: reason(t),
+  set: path.basename(t.location.file).split('.')[0], case: caseOf(t.title), pass: t.results.length > 0 && t.outcome() === 'expected', why: lineOf(t.results.at(-1)?.error) ?? NOT_RUN,
 });
 
 export default class Report implements Reporter {
   private suite: Suite | null = null;
   private k = 1;
+  /** The first thing that failed outside every play, as a Fleet that did not end after its last one: no play tells of it. */
+  private outside: string | undefined;
 
   /** `says`: what a run with these settings can say, and what not; it stands under the count. */
   constructor(private readonly options: { says?: string } = {}) {}
@@ -56,11 +55,16 @@ export default class Report implements Reporter {
     this.k = config.projects[0].repeatEach; // what the command line asked for is in it
   }
 
+  onError(error: TestError): void {
+    this.outside ??= lineOf(error);
+  }
+
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const tests = this.suite?.allTests() ?? [];
     if (!tests.some((t) => t.results.length)) return undefined; // nothing was played: a list of the tests, or none was found
     const { ok, lines } = counted(tests.map(playOf), this.k), { says } = this.options;
-    process.stdout.write(`\n${[...lines, ...(says ? [says] : [])].map((l) => `${MARK}${l}`).join('\n')}\n`);
+    const outside = this.outside ?? (ok && result.status !== 'passed' ? `it ended as «${result.status}»` : undefined);
+    process.stdout.write(`\n${[...lines, ...(outside ? [`Outside the plays the run failed: ${outside}`] : []), ...(says ? [says] : [])].map((l) => `${MARK}${l}`).join('\n')}\n`);
     return result.status === 'passed' && !ok ? { status: 'failed' } : undefined;
   }
 }
