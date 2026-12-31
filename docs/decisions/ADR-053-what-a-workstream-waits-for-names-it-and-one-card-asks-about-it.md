@@ -1,7 +1,7 @@
 # ADR-053 · What comes from the source a workstream waits for names that workstream; one card at a time asks about it; a domain sets how long it may be quiet
 
-- **Status:** Accepted 2026-12-31 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. It amends [ADR-020](ADR-020-one-door-for-what-happens-outside.md) in one
-  point: attaching an event also writes it on the workstream's timeline.
+- **Status:** Accepted 2026-12-31 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. It amends [ADR-020](ADR-020-one-door-for-what-happens-outside.md) in two
+  points: attaching an event also writes it on the workstream's timeline, and an origin may say that it is listed for its problem alone.
 - **Date:** 2026-12-31
 - **Decided by:** an agent, for task V-17 (#360), from a design that another agent attacked before it was built.
 

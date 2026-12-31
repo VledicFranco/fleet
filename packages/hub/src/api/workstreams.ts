@@ -26,7 +26,7 @@ export function workstreamRoutes(r: Router, hub: Hub, brings: () => readonly str
     const on = (waits as { on?: unknown } | null | undefined)?.on, source = typeof on === 'string' && on.startsWith(SOURCE) ? on.slice(SOURCE.length) : '';
     if (!EventSourceId.safeParse(source).success) return;
     const there = brings();
-    if (!there.includes(source)) throw new HttpError(404, `no source of outside events here is ${source}: ${there.length ? `there are ${there.join(', ')}` : 'none is set up'}`);
+    if (!there.includes(source)) throw new HttpError(404, `no source of outside events here is ${source}: ${there.length ? `there are ${there.join(', ')}` : 'none is set up'}; fleet_events lists each, with what is wrong with one`);
   };
   /** Without a file there is no id to give: a workstream is opened with the label it is given, and no other is written over it later. */
   const label = ({ body: { domain } }: Ctx): string | undefined => (typeof domain === 'string' && !hub.domains.brief().length ? domain : undefined);

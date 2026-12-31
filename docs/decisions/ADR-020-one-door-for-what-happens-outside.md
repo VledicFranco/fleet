@@ -61,6 +61,7 @@
    /** `seen`: its key was kept before (checked first). `full`: too many wait, ask again later. `standby`: another hub serves. */
    export type Offered = 'kept' | 'seen' | 'full' | 'standby';
    ```
+   *2026-12-31 (V-17):* an origin may also say `standIn: true`: it is no sender and is listed for its `problem` alone, so no workstream may wait for it.
    The hub joins name and origin into the source's id (`webhook.ci`), so no component can speak in another's name. What reads
    a mailbox or a chat moves its cursor on `kept` and `seen` only. A clock uses the planned time as the key: one that fires
    twice is kept once. The sources run only while this hub has the port, as plugins do (ADR-017 §7): not on a hub on trial, nor

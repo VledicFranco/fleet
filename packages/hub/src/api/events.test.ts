@@ -92,7 +92,7 @@ test('V-17 AC-1: a workstream may wait for a source that is set up here, as it i
     assert.equal((await w.lysica('POST', '/api/workstreams', trip)).status, 200);
     for (const [p, more] of [['/api/workstreams', trip], ['/api/workstreams/1', {}]] as const) {
       const wait = async (on: unknown) => { const r = await w.lysica('POST', p, { ...more, waits: { ...waits, on } }); return [r.status, r.body.error]; };
-      assert.deepEqual([await wait('source:webhook.shop'), await wait('source:workstream.due')], ['webhook.shop', 'workstream.due'].map((s) => [404, `no source of outside events here is ${s}: there are webhook.ci`]), p);
+      assert.deepEqual([await wait('source:webhook.shop'), await wait('source:workstream.due')], ['webhook.shop', 'workstream.due'].map((s) => [404, `no source of outside events here is ${s}: there are webhook.ci; fleet_events lists each, with what is wrong with one`]), p);
       assert.deepEqual(await wait('webhook.ci'), [400, 'waits.on is source:<id>, a source of outside events by its id, such as source:webhook.ci'], p);
     }
     assert.deepEqual([(await w.lysica('POST', '/api/workstreams/1', { waits })).status, (await w.owner('POST', '/api/workstreams', { ...trip, waits })).status], [200, 200]);
