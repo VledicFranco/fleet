@@ -22,7 +22,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface ZoneIn { id: string; side: Side; cards: Array<{ id: string; rows: number }> }
 /** A card's box is relative to its zone's corner. */
 export interface PlacedZone extends Box { id: string; side: Side; cards: Array<Box & { id: string }> }
-/** `first`: what the first look holds to when everything would be too small to read: all but the objectives, which are one drag away then. */
+/** `first`: what the first look (`firstLook`) holds to when everything would be too small to read. */
 export interface Placed { lysica: Box; zones: PlacedZone[]; bounds: Box; first: Box }
 
 interface Slot { col: number; row: number; rows: number }
@@ -154,7 +154,8 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
     };
   });
   const bounds = around([lysica, ...out]);
-  // Beside her a first look that is too small would show less of the work for each objective there is. Under her, on a tall screen, they take nothing from it.
+  // Beside her a first look that is too small would show less of the work for each objective there is. Under her, on a tall screen, it reads from the top, and
+  // they are below: what they take from it is little (UX.md, «A window taller than wide»).
   return { lysica, zones: out, bounds, first: shape === 'tall' ? bounds : around([lysica, ...out.filter((_, i) => given[i].side !== 'beyond')]) };
 }
 
@@ -264,6 +265,15 @@ export function viewOf(box: Box, room: Room, o: { min?: number; max?: number; fi
   const zoom = Math.min(o.max ?? 1.1, Math.max(least, fits));
   const spareX = w - box.w * zoom, spareY = h - box.h * zoom;
   return { whole: zoom <= fits, zoom, x: room.left + spareX / 2 - box.x * zoom, y: room.top + Math.max(0, spareY / 2) - box.y * zoom };
+}
+
+/**
+ * The first look: everything, for as long as that can be read. Where it cannot, beside her, it is the look there would be without the objectives, so that the
+ * owner's sessions stay as readable as they were: the objectives are one drag away then, and `whole` says that something is left out.
+ */
+export function firstLook(placed: Placed, room: Room, shape: Shape): ReturnType<typeof viewOf> {
+  const fill = shape === 'tall', v = viewOf(placed.bounds, room, { fill });
+  return v.whole ? v : { ...viewOf(placed.first, room, { fill }), whole: false };
 }
 
 export interface View { x: number; y: number; zoom: number }

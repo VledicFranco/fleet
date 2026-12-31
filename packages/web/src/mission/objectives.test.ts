@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { DomainBrief, NodeInfo, SessionInfo, TaskInfo, Workstream } from '@fleet/protocol';
 import { draw, newPage, withoutStylesheets } from '../page.testkit.ts';
-import { arrange, boxOf, overlap, tieCorners, viewOf, type Box, type Memory, type ZoneIn } from './layout.ts';
+import { arrange, boxOf, firstLook, overlap, tieCorners, viewOf, type Box, type Memory, type Room, type Shape, type ZoneIn } from './layout.ts';
 import { countTones, sceneOf, tiesOf, type SceneIn } from './scene.ts';
 
 withoutStylesheets();
@@ -114,12 +114,31 @@ test('H-13: the objectives stand beyond the computers and move nothing that was 
 
 test('H-13: the first look shows everything, the objectives too, while that is readable; where it is not, beside her, it is the look it was, and they are one drag away', () => {
   const desk = { width: 1440, height: 900, top: 64, right: 492, bottom: 20, left: 20 }, side = { width: 740, height: 360, top: 64, right: 20, bottom: 120, left: 20 };
-  const look = (n: number, room: typeof desk, shape: 'wide' | 'low') => { const p = arrange(fleet(n), shape, new Map()), all = viewOf(p.bounds, room); return all.whole ? all : viewOf(p.first, room); };
+  const look = (n: number, room: Room, shape: Shape, ...of: [workers?: number[], acc?: number]) => firstLook(arrange(fleet(n, ...of), shape, new Map()), room, shape);
   for (const n of [1, 5, 8]) { const v = look(n, desk, 'wide'); assert.ok(v.whole && v.zoom > 0.5, `${n}: ${v.zoom}`); }
-  for (const n of [1, 5, 12]) assert.deepEqual(look(n, side, 'low'), look(0, side, 'low'), `${n} on a phone on its side`);
-  const tall = arrange(fleet(5), 'tall', new Map());
-  assert.deepEqual(tall.first, tall.bounds, 'under her they cost nothing: it reads from the top');
-  assert.equal(tall.bounds.w, arrange(fleet(0), 'tall', new Map()).bounds.w);
+  // Three screens that have no room for them: a fleet that does not fit by itself, one that does on a larger phone, and one that does beside the open tray.
+  const rooms = [[side, 'low', false, [5, 2], 7], [{ ...side, width: 932, height: 430, bottom: 100 }, 'low', true, [1], 2], [{ ...desk, right: 772 }, 'wide', true, [5, 2], 7]] as const;
+  for (const [room, shape, fits, workers, acc] of rooms) for (const n of [1, 5, 12]) {
+    const { whole, ...now } = look(n, room, shape, [...workers], acc), { whole: was, ...today } = look(0, room, shape, [...workers], acc), of = `${n} at ${room.width}x${room.height}, ${shape}`;
+    assert.deepEqual([now, was, whole], [today, fits, false], `${of}: the look it was, and it says that something is left out`);
+    assert.notDeepEqual(now, (({ whole: _, ...all }) => all)(viewOf(arrange(fleet(n, [...workers], acc), shape, new Map()).bounds, room)), `${of}: another one than round all of them`);
+  }
+});
+
+test('H-13: under her, on a tall screen, the first look keeps them: on a phone its letters are at most a tenth smaller, and only where all of it fitted before (a seventh where she has no «Life» beside the computers); on an upright tablet, which has the room, they stay large', () => {
+  const phone = { width: 390, height: 844, top: 64, right: 8, bottom: 105, left: 8 }, tablet = { width: 768, height: 1024, top: 64, right: 20, bottom: 105, left: 20 };
+  /** As the page has it on a phone: every card is one row. */
+  const compact = (life: number, ...of: Parameters<typeof fleet>) => fleet(...of).filter((z) => z.id !== 'board' && (life || z.id !== 'life')).map((z) => ({ ...z, cards: z.cards.map((c) => ({ ...c, rows: 1 })).slice(0, z.id === 'life' ? life : undefined) }));
+  let smaller = 0;
+  for (const workers of [[1], [5], [5, 2], [14, 3, 1]]) for (const life of [0, 1, 2, 4]) for (const accounts of [2, 4, 7]) for (const n of [1, 3, 5, 12]) {
+    const at = (k: number) => arrange(compact(life, k, workers, accounts), 'tall', new Map()), zoom = (k: number, room: Room) => firstLook(at(k), room, 'tall'), was = zoom(0, phone), now = zoom(n, phone), of = `${workers} at work, ${life} in Life, ${accounts} accounts, ${n} objectives`;
+    assert.ok(now.zoom >= (!life ? 6 / 7 : was.whole ? 0.9 : 1) * was.zoom, `${of}: ${was.zoom} to ${now.zoom}`);
+    assert.ok(zoom(n, tablet).zoom > 0.6, `${of}, on a tablet: ${zoom(n, tablet).zoom}`);
+    const z = at(n).zones.find((x) => x.id === 'objectives')!;
+    assert.ok(now.x + z.x * now.zoom >= 0 && now.x + (z.x + z.w) * now.zoom <= phone.width, `${of}: their column is wholly on the screen`);
+    if (now.zoom < was.zoom) smaller++;
+  }
+  assert.ok(smaller > 0, 'some are');
 });
 
 test('H-13: eight objectives are one column, so the first of them costs the first look what the eighth does; and each keeps its place as another ends', () => {

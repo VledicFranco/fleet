@@ -11,7 +11,7 @@ import { ui } from '../data/index.ts';
 import { AccountWords, CardView } from './cards.tsx';
 import { Ties } from './Ties.tsx';
 import { ZoneTakes } from './takes.tsx';
-import { boxOf, distance, farthest, FRAME, heldTo, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
+import { boxOf, distance, farthest, firstLook, FRAME, heldTo, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
 import { cardUnsolved, toneInZone, type Card, type OnAccount, type Tie, type Zone } from './scene.ts';
 
 type LysicaNode = Node<{ face: ReactNode; account: OnAccount | null }, 'lysica'>;
@@ -151,7 +151,7 @@ const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Ro
     const { left, top } = wrapper.current!.getBoundingClientRect(), all = 'touches' in e ? [...e.touches] : [e];
     return [all.reduce((sum, t) => sum + t.clientX, 0) / all.length - left, all.reduce((sum, t) => sum + t.clientY, 0) / all.length - top];
   };
-  const first = () => { const fill = shape === 'tall', v = viewOf(placed.bounds, room, { fill }); return v.whole ? v : { ...viewOf(placed.first, room, { fill }), whole: false }; };
+  const first = () => firstLook(placed, room, shape);
   const all = () => { const v = viewOf(placed.bounds, room); return v.whole ? v : viewOf(placed.bounds, room, TILES); };
   const frame = (duration: number) => void flow.setViewport(afar.current ? all() : first(), { duration: still() ? 0 : duration });
   const { x, y, w, h } = placed.bounds;

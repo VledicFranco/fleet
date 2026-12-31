@@ -1,5 +1,6 @@
 // The owner's objectives on the map (H-13): each open one is a card that names its domain, tied to what works on it and to what it is part of; whatever is written on
-// one is there within a second; opened, it shows its whole timeline, and a task that ends while it is open. What its words say: web, workstreams/*.test.ts.
+// one is there within a second; opened, it shows its whole timeline, and a task that ends while it is open. The first look gives way to the sessions, the zone's name
+// brings it near and the counts never go to one. What its words say: web, workstreams/*.test.ts.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { atRest, login, picture } from '../src/ui.ts';
 
-const DESK = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 };
+const DESK = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 }, SIDE = { width: 740, height: 360 };
 let fleet: Fleet;
 let move: number, mover: number, prices: number;
 /** The worker of the task that is linked to «Find a mover». */
@@ -118,6 +119,46 @@ test('H-13 AC-2: whatever is written on an objective, or changes with a task, is
   expect(Object.keys(middle)).toHaveLength(9);
   for (const [kind, ms] of Object.entries(middle)) expect(ms, `${kind}: ${took[kind]}`).toBeLessThan(1000);
   await page.context().close();
+});
+
+test('H-13: on a phone on its side, where no name could be read with the objectives in it, the first look is the very one there is without them', async ({ browser }) => {
+  const look = async (none: boolean) => {
+    const page = await (await browser.newContext({ viewport: SIDE, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: true, isMobile: true })).newPage();
+    if (none) await page.route('**/api/workstreams?*', (r) => r.fulfill({ json: { workstreams: [], total: 0 } }));
+    await login(page, fleet);
+    await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('objective-card')).toHaveCount(none ? 0 : 3);
+    return page;
+  };
+  const now = await look(false), without = await look(true);
+  await expect.poll(async () => { const [a, b] = [await atRest(now), await atRest(without)]; return a === b ? 'the same' : `${a} with them, ${b} without`; }).toBe('the same');
+  await picture(now, 'side.png');
+  for (const page of [now, without]) await page.context().close();
+});
+
+test('H-13: the name of their zone opens no page, for there is none of all of them: it brings them near', async ({ browser }) => {
+  const page = await map(browser, DESK), wide = async () => (await card(page, move).boundingBox())!.width, before = await wide();
+  await page.getByTestId('zone-objectives').locator('.zone-title').click();
+  await expect.poll(wide).toBeGreaterThan(before * 1.1);
+  for (const id of [move, mover, prices]) await expect(card(page, id)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  await page.context().close();
+});
+
+test('H-13: the count of what works goes to the session at work, however often it is pressed, and never to its objective, which turns as well', async ({ browser }) => {
+  await fleet.ok('POST', `/api/sessions/${worker.id}/prompt`, { text: 'sleep 600000' });
+  const page = await map(browser, DESK), count = page.getByTestId('count-working'), first = await atRest(page);
+  await expect(card(page, mover).getByTestId('card-open')).toHaveAttribute('aria-label', /^Find a mover: working\./);
+  await expect(count).toContainText('1');
+  await count.click();
+  await expect.poll(() => atRest(page)).not.toBe(first);
+  const there = await atRest(page);
+  await expect(page.getByTestId(`session-card-${worker.name}`)).toBeInViewport({ ratio: 1 });
+  await count.click();
+  expect(await atRest(page), 'there is one, and it is there already').toBe(there);
+  await page.context().close();
+  await fleet.ok('POST', `/api/sessions/${worker.id}/interrupt`);
+  await expect.poll(async () => (await fleet.session(worker.name)).state).toBe('idle');
 });
 
 test('H-13 AC-4: a tap opens an objective on a phone: what is next, what it waits for and all that happened, with somebody else\'s words marked; a linked task that ends meanwhile appears, and Back closes it', async ({ browser }) => {
