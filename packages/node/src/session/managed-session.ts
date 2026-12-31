@@ -334,7 +334,7 @@ export class ManagedSession {
   // ------------------------------------------------------------------ signals
   handleHook(p: Record<string, unknown>): void {
     if (this.words?.took(p)) return;
-    const o = hookOutcome(this.base, p, this.host.hubReadsWhole());
+    const o = hookOutcome(this.base, p, this.host.hubReadsWhole(), !this.typing.wroteTag);
     if (!o) return;
     this.conversations.heard(p, () => this.host.configDirFor(this.info.accountId));
     if (p.hook_event_name === 'SessionStart') this.printed = null;
@@ -345,7 +345,6 @@ export class ManagedSession {
       const prompt = typeof p.prompt === 'string' ? p.prompt : '', first = this.info.firstPrompt;
       this.notes.took(prompt);
       this.trust.passed();
-      if (this.typing.wroteTag) delete o.data.reported;
       if (first && holdsWords(promptWords(prompt), promptWords(pasteable(first.text)))) o.patch = { ...o.patch, firstPrompt: null };
     }
     if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);

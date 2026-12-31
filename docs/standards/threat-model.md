@@ -151,9 +151,9 @@ session's events, whichever link sent them
 (`packages/hub/src/api/common.ts#conversationTaint(hub.db.sessionEvents(x.id,`). So any node, under its own id, can send
 a fresh start for her session on another computer and reset her taint. Only a forged prompt is caught: the hub names a
 sender only for words it sent her itself (`packages/hub/src/fleet/prompts.ts#this.taken(e.sessionId,`), so a prompt
-that the computer her session is on makes up counts as outside text, and one from any other computer is not taken. That
-refusal works for a node that claimed a session, too: the prompts and ends that the session's true computer tells are
-dropped, with no line in the log, until it reports the session again.
+that the computer her session is on makes up counts as outside text, and one from any other computer is not taken while
+the hub has her session on that one. That refusal works for a node that claimed a session, too: the prompts and ends
+that the session's true computer tells are dropped, with no line in the log, until it reports the session again.
 All of this comes from reading the code, not from a run. That is one of two ways to take another computer's sessions;
 the other is a hello: whoever holds the node token can say hello as any node, and the hub takes the `nodeId` the hello
 names and closes the link it had (`packages/hub/src/fleet/nodes.ts#this.conns.get(msg.nodeId)`). An impostor then gets

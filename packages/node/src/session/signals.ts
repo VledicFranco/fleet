@@ -78,7 +78,7 @@ export interface HookOutcome {
 }
 
 /** What a hook means, or null for a hook Fleet does not follow. `hubReadsWhole`: the hub on the link reads a long prompt's `whole`. */
-export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubReadsWhole = false): HookOutcome | null {
+export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubReadsWhole = false, mayReport = true): HookOutcome | null {
   const ev = String(p.hook_event_name ?? '');
   const o: HookOutcome = { data: {}, patch: null, promptTaken: false, clearedLimit: null, limited: null, turnEnded: false, asked: null, given: {}, ran: null };
   const data = o.data;
@@ -91,8 +91,8 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
     case 'UserPromptSubmit':
       o.promptTaken = true;
       data.prompt = String(p.prompt ?? '').slice(0, 2000);
-      // (Judged here, where all of it is: it says how the page draws it, and nothing else. Of one that Fleet typed managed-session.ts takes it back.)
-      const report = reportIn(String(p.prompt ?? ''));
+      // (Judged here, where all of it is: it says how the page draws it, and nothing else. Never once Fleet typed the tag of one there: `mayReport`, typing.ts `wroteTag`.)
+      const report = mayReport ? reportIn(String(p.prompt ?? '')) : null;
       if (report) data.reported = report.from;
       // Of a long one of a supervisor's, the whole of it too, for a hub that checks it against what was sent and keeps it
       // nowhere (A-17, hub fleet/prompts.ts). An older hub would record it; a worker's prompts no hub tells apart.
