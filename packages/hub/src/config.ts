@@ -44,7 +44,7 @@ export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv 
   delete env.FLEET_RELEASE;
   if (underKeeper) delete env.TSX_TSCONFIG_PATH; // Fleet's own tsconfig, read by tsx at the start (childEnv)
   const port = setting(env, 'FLEET_HUB_PORT', { min: 0, max: 65_535, whole: true }) ?? 7300;
-  const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
+  const host = env.FLEET_HUB_HOST || '127.0.0.1'; // empty is unset: Node takes an empty host for every interface (O-15)
   const publicUrl = env.FLEET_HUB_PUBLIC_URL || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
   const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
   return {

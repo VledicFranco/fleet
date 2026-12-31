@@ -119,8 +119,10 @@ deploy what the owner let in, not what a session just wrote» does not hold agai
 - Test: `packages/e2e/tests/platform.spec.ts` — policy: bypassPermissions refused, cwd outside the node roots refused, supervisor cannot do owner-only actions
 - Test: `tools/docker/compose.test.mjs` — the hub's page is published on 127.0.0.1 by default
 - Test: `packages/hub/src/main.test.ts` — O-15 AC-1: a hub told no address listens on 127.0.0.1 alone
+- Test: `packages/hub/src/main.test.ts` — O-15: an empty FLEET_HUB_HOST tells the hub no address
 - Test: `packages/hub/src/main.test.ts` — O-15 AC-2: the hub that fleet-keeper runs listens on 127.0.0.1 alone, whatever FLEET_HUB_HOST says: that is the keeper's port
 - Test: `packages/keeper/src/main.test.ts` — O-15 AC-2: fleet-keeper told no address holds the hub's port on 127.0.0.1 alone
+- Test: `packages/keeper/src/main.test.ts` — O-15: an empty FLEET_HUB_HOST tells fleet-keeper no address
 - Test: `tools/k8s/k8s.test.mjs` — O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub's, the test environments', the cluster's API and its registry's
 - Accepted by: [ADR-013 Consequences](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md) (the owner)
 - Accepted by: [ADR-006 §5](../decisions/ADR-006-canary-releases-through-fleet-keeper.md) (the owner)
@@ -325,9 +327,8 @@ Every device and process on the tailnet, and every local user of the hub's compu
 `POST /api/login` gives any JSON request the cookie (ADR-013). Nothing stops that today: the hub answers every address
 and every Tailscale name (`packages/hub/src/auth/browser.ts#hostAllowed`), a guard against DNS rebinding (T-6), not
 against a caller inside the tailnet. The loopback default keeps out only what is outside the tailnet and this computer.
-Tests hold it on the bare hub, the keeper, Docker and k3d (T-1), where nobody wrote an address. A `FLEET_HUB_HOST=` with
-nothing after it counts as written, and the hub or the keeper then listens on every interface
-(`packages/hub/src/config.ts#FLEET_HUB_HOST`, `packages/keeper/src/main.ts#FLEET_HUB_HOST`). For the owner's devices and every process on
+Tests hold it on the bare hub, the keeper, Docker and k3d (T-1), where nobody wrote an address, an empty
+`FLEET_HUB_HOST=` included. For the owner's devices and every process on
 them, case (a) stands on ADR-013's acceptance until O-2 closes it (TM-2); another user of the hub's computer is T-4 (c).
 
 **(a) What the cookie does by itself:** every act of the owner's on the hub.
@@ -880,8 +881,10 @@ its number («needs TM-3»).
 What already holds part of a condition:
 - Test: `tools/docker/compose.test.mjs` — the hub's page is published on 127.0.0.1 by default
 - Test: `packages/hub/src/main.test.ts` — O-15 AC-1: a hub told no address listens on 127.0.0.1 alone
+- Test: `packages/hub/src/main.test.ts` — O-15: an empty FLEET_HUB_HOST tells the hub no address
 - Test: `packages/hub/src/main.test.ts` — O-15 AC-2: the hub that fleet-keeper runs listens on 127.0.0.1 alone, whatever FLEET_HUB_HOST says: that is the keeper's port
 - Test: `packages/keeper/src/main.test.ts` — O-15 AC-2: fleet-keeper told no address holds the hub's port on 127.0.0.1 alone
+- Test: `packages/keeper/src/main.test.ts` — O-15: an empty FLEET_HUB_HOST tells fleet-keeper no address
 - Test: `tools/k8s/k8s.test.mjs` — O-15 AC-3: every port k3d is told to publish is on 127.0.0.1: the hub's, the test environments', the cluster's API and its registry's
 - Test: `packages/hub/src/api/prompt-senders.test.ts` — A-17 AC-2: a login code sent from the page while her session is at a login screen is in no event, no audit, no file and not in the hub's memory; the act is audited (P-3)
 

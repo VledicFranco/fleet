@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readHubEnv } from './config.ts';
 
 /** Loaded before the process: the first server it opens ends it, with the address that server has. So nothing is served nor left running. */
 const FIRST_SERVER = `data:text/javascript,${encodeURIComponent(`
@@ -38,6 +39,12 @@ test('O-15 AC-1: a hub told no address listens on 127.0.0.1 alone', async () => 
   assert.equal(await firstBound({}), '127.0.0.1');
   // An address the owner writes is the one it has, so the line above reads where it listens (macOS has no second loopback address).
   if (process.platform !== 'darwin') assert.equal(await firstBound({ FLEET_HUB_HOST: '127.0.0.2' }), '127.0.0.2');
+});
+
+test('O-15: an empty FLEET_HUB_HOST tells the hub no address', async () => {
+  assert.equal(await firstBound({ FLEET_HUB_HOST: '' }), '127.0.0.1');
+  // Nor does the URL that Lysica's tools are given lose its host (a data folder that is not there: no domains file of anybody's is read).
+  assert.equal(readHubEnv({ FLEET_HUB_DATA: path.join(import.meta.dirname, 'no-such-folder'), FLEET_HUB_HOST: '' }, false).publicUrl, 'http://127.0.0.1:7300');
 });
 
 test('O-15 AC-2: the hub that fleet-keeper runs listens on 127.0.0.1 alone, whatever FLEET_HUB_HOST says: that is the keeper\'s port', async () => {

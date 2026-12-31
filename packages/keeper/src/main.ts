@@ -35,7 +35,7 @@ const { port, watchMs } = keeperNumbers(env, log);
 let keeper: HubKeeper | NodeKeeper;
 if (role === 'hub') {
   keeper = new HubKeeper({
-    host: env.FLEET_HUB_HOST ?? '127.0.0.1',
+    host: env.FLEET_HUB_HOST || '127.0.0.1', // empty is unset: Node takes an empty host for every interface (O-15)
     port,
     watchMs,
     releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',

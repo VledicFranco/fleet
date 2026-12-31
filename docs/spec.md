@@ -39,7 +39,7 @@ A number is read by one rule in every process (`packages/protocol/src/env.ts`): 
 range is said in the log and its default holds. Where a typo must not lift a limit, it stops what is new instead; those say so below.
 
 - **Hub**
-  - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
+  - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1, also when it is empty), `FLEET_HUB_DATA`.
   - `FLEET_DOMAINS` (default `<FLEET_HUB_DATA>/domains.json`, which may be missing): the file that describes the owner's domains (see «Domains»). Set, the file must be there. A mistake in it stops the start.
   - `<FLEET_HUB_DATA>/time-place.json` (no variable; may be missing): the owner's time zone, schedules, place and weather thresholds (see «Time and weather»). Read again as it changes; a mistake in it never stops the hub.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
