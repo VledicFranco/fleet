@@ -3,6 +3,7 @@
 // one go. A to-do of the owner's (A-13) comes for its day alone, and the card that says it ends with it. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
 import { EVENT_LIMITS, type NewOutsideEvent, type OutsideEvent, type Workstream } from '@fleet/protocol';
 import { dayIn } from '../days.ts';
+import { COMES_BACK } from '../workstreams/index.ts';
 
 const DAY_MS = 86_400_000;
 /** So many whole days without a word, and it went quiet: where its domain sets no patience of its own (`quietDays`, V-17). */
@@ -40,7 +41,7 @@ export function cameBack(w: Workstream, now: number, zone: string, quietDays: nu
 
 /** The workstream and the day that an event of the origin `due` says, as `cameBack` keyed it; null for any other. By its source, which the hub joins: a kind may be its sender's own word. */
 export function saysDay({ source, key }: Pick<OutsideEvent, 'source' | 'key'>): { workstream: number; day: string } | null {
-  const [, id, day] = (source === 'workstream.due' && /^(\d+):(\d{4}-\d\d-\d\d)$/.exec(key)) || [];
+  const [, id, day] = (source === `${COMES_BACK}.due` && /^(\d+):(\d{4}-\d\d-\d\d)$/.exec(key)) || [];
   return id && day ? { workstream: Number(id), day } : null;
 }
 

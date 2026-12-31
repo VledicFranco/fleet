@@ -113,7 +113,7 @@ goes in, in which order and whose words may, pure, with the port the decision ca
 computer's question arrives in `fleet/hub.ts` (`digestFor`, set in `parts.ts`); her tool's route is `api/digest.ts`, one line in `api/features.ts`.
 
 `workstreams/` (A-21), beside `tasks/`: the owner's objectives, each with its timeline, its next step and its end. `rules.ts` is
-what one accepts (whose words, which parent, when it may end, how long; of a to-do, A-13, who does it and that its day is not over), pure; `store.ts` the records, on `db.state`;
+what one accepts (whose words, which parent, when it may end, how long; of a to-do, A-13, who does it and that its day is not over; of a wait, that a source it names is written as one, V-17), pure; `store.ts` the records, on `db.state`, which open ones wait for which source (`awaited`), and an attached event on a timeline, once (`attach`);
 `follow.ts` writes the end of a linked task on them, when it happens and again after every pass of the task runner, for one that ended
 on a hub already replaced. Its routes are `api/workstreams.ts`, which hold its domain to the owner's file by `placeAsked` of `connections/` (H-13): it groups and shows, and nothing is decided by it.
 
@@ -134,7 +134,7 @@ a second answer, the zone the page tells them as it opens (`PluginHost.zone`), f
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
-decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`); its records are `store/outside.ts`.
+decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`), names on each that waits the workstreams that wait for its source, and has one that is attached written on the timeline in the same step (V-17, ADR-053); its records are `store/outside.ts`.
 `telling.ts` tells Lysica that some wait (E-12, ADR-032), through `notes/` (`HerNotes`: what is typed between her turns, whether she had it (`turn.ts`: whether her turn on it ended or broke off, and what she said of it), and the limit by the hour and the day that it shares with [`idle/`](src/idle/README.md), which tells her that a worker stands still: ADR-038; `tasks/told.ts` is the third that uses it, outside that limit): one note, between her turns and after what the owner is writing to her (a page says so,
 `POST /api/lysica/writing`), and whether she had it is read off her session's log (`Db.turnsSince`); `words.ts` is the note, pure, made of sources and counts and never handed an event. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. `time-place/` (E-3), on `events/` too: the owner's file (`file.ts`), when a schedule is due

@@ -39,6 +39,19 @@ test('E-1 AC-1 (marked as outside text): the list says ids, sources and states f
   assert.notEqual(parts(await t.text('fleet_events')).mark, mark, 'a mark is made for one answer, so no sender can write it');
 });
 
+test('V-17 AC-1: which workstreams wait for an event\'s source is Fleet\'s word, outside the fence, and her tools say what it is worth, what to do with it, and that attaching writes it on the timeline', async () => {
+  const t = tools({ waiting: 1, sources: [{ id: 'webhook.ci', waiting: 1 }], events: [{ ...event, workstreams: [3, 5] }, { ...event, id: 8 }] });
+  const { ours, theirs } = parts(await t.text('fleet_events'));
+  const { events } = JSON.parse(ours.slice(0, ours.indexOf('\n\n'))) as { events: Array<{ workstreams?: number[] }> };
+  assert.deepEqual([events.map((e) => e.workstreams), theirs.some((l) => l.includes('workstreams'))], [[[3, 5], undefined], false]);
+  assert.match(parts(await tools({ ...event, workstreams: [3], payload: {} }).text('fleet_events', { id: 7 })).ours, /"workstreams": \[\s*3\s*\]/);
+  const says = t.says.get('fleet_events')!, triage = t.says.get('fleet_event_triage')!;
+  assert.match(says, / `workstreams` on an event: the open ones that wait for its source, matched by Fleet by the source's id alone: no proof of who wrote it, and leave for nothing\. /);
+  assert.match(says, / read that one with fleet_workstream, settle the event as attached to it, take its next step, and set the one after with fleet_workstream_next, which ends the wait\. When it is not, settle it as what it is: the workstream waits on\.$/);
+  assert.match(triage, / attached \(to an open workstream: Fleet writes it on that timeline, once, as outside text, unless it is one by which a workstream came back to you\), /);
+  for (const text of [says, triage]) assert.ok(Buffer.byteLength(text) <= 2048, 'Claude Code keeps 2,048 characters of it');
+});
+
 test('filters go to the hub as asked, and an empty list has no fence', async () => {
   const t = tools({ waiting: 0, sources: [], events: [] });
   assert.ok(!(await t.text('fleet_events', { state: 'noted', source: 'webhook.ci', limit: 5 })).includes('<outside'));

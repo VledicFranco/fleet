@@ -235,6 +235,44 @@ test('H-13: the line that keeps a replaced domain is trusted no further than who
   assert.deepEqual([1, 2, 3, 4].map((id) => ws.outsideWords(id).filter((t) => /before/.test(t)).length), [1, 0, 0, 0], 'so a fact that quotes it is told as outside text');
 }));
 
+const build = { kind: 'document', what: 'the result of the build', on: 'source:webhook.ci' };
+test('V-17 AC-1: which open ones wait for which source, the lowest id first; not one that waits for none, whose next step was set, or that is closed; and what is no source is refused', () => on((ws) => {
+  for (let i = 0; i < 4; i++) ws.open({ ...trip, ...(i < 3 ? { waits: build } : {}) }, 'human');
+  ws.update(4, { next: 'Pack', waits: { kind: 'date', what: '2027-01-15', on: 'source:clock.weekly' } }, 'supervisor');
+  ws.update(1, { parent: 4 }, 'human'); // the latest touched, and its wait stands
+  assert.deepEqual([...ws.awaited()], [['source:webhook.ci', [1, 2, 3]], ['source:clock.weekly', [4]]]);
+  assert.deepEqual([1, 4].map((id) => ws.timeline(id).entries.map((e) => e.text)), [['No next step; waits for the result of the build (source:webhook.ci)'], ['Next: Pack; waits for 2027-01-15 (source:clock.weekly)']]);
+  for (const on of ['webhook.ci', 'source:', 'source:webhook', 'source:Webhook.ci', 'source:webhook.ci ', 'person:4', 5, {}, '']) refuses(() => ws.update(2, { waits: { ...build, on } }, 'supervisor'), 400, /^waits\.on is source:<id>, a source of outside events by its id/);
+  ws.update(1, { next: 'Read it' }, 'supervisor');
+  ws.update(2, { waits: { ...build, on: null } }, 'supervisor');
+  ws.close(3, { lesson: 'The build is never green.' }, 'supervisor');
+  assert.deepEqual([[...ws.awaited()], ws.get(2).waits?.what], [[['source:clock.weekly', [4]]], build.what]);
+  ws.reopen(3, 'human');
+  assert.equal(ws.awaited().has('source:webhook.ci'), false, 'taken up again it waits for nothing until that is set');
+}));
+
+test('V-17 AC-1: an event attached to one is written on its timeline once, in the hub\'s own hand and as outside text, and ends no wait: it is never the last thing that happened, nor is one by which it came back written', () => on((ws) => {
+  ws.open({ ...trip, waits: build }, 'human');
+  ws.add(1, { kind: 'note', text: 'Pushed the fix' }, 'human');
+  const event = { id: 7, source: 'webhook.ci', summary: 'PLANTED the build failed' };
+  assert.deepEqual([ws.attach(1, event), ws.attach(1, { ...event, summary: 'other words' }), ws.attach(1, { ...event, id: 8, source: 'workstream.due' })], [true, false, false]);
+  const { entries, total } = ws.timeline(1), { at, ...written } = entries[2];
+  assert.deepEqual([total, written, at === ws.get(1).updatedAt], [3, { kind: 'event', source: 'fleet', text: 'webhook.ci: PLANTED the build failed', outside: true, event: 7 }, true], 'its silence is over too');
+  assert.deepEqual([ws.get(1).last?.text, ws.get(1).waits?.on, ws.outsideWords(1), JSON.stringify(ws.list()).includes('PLANTED')], ['Pushed the fix', build.on, [written.text], false]);
+  assert.equal(ws.attach(1, { ...event, id: 9, source: 'workstreams.x' }), true, 'only the source of that very name');
+  ws.close(1, { lesson: 'The build is never green.' }, 'supervisor');
+  refuses(() => ws.attach(1, { ...event, id: 10 }), 409, /workstream 1 is closed/);
+  refuses(() => ws.attach(2, event), 404, /no workstream 2/);
+}));
+
+test('V-17: a to-do that keeps its day on a new next step waits no more for the source beside it: its day stands as it was set', () => on((ws) => {
+  const { waits } = ws.open({ ...lamp, todo: 'lysica', waits: { ...on7th, on: 'source:webhook.ci' } }, 'supervisor', 'model');
+  assert.deepEqual([...ws.awaited()], [['source:webhook.ci', [1]]]);
+  const { on: _over, ...day } = waits!;
+  assert.deepEqual([ws.update(1, { next: 'Measure the desk' }, 'human').waits, ws.awaited().size], [day, 0]);
+  assert.equal(ws.timeline(1).entries.at(-1)?.text, 'Next: Measure the desk; waits for 2027-01-07');
+}));
+
 test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and the list\'s last one is never outside words', () => on((ws, db) => {
   ws.open(trip, 'human');
   ws.add(1, { kind: 'decision', text: 'We fly, we do not drive' }, 'human');
@@ -254,6 +292,8 @@ test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and th
   const last = ws.timeline(1, 2);
   assert.deepEqual([last.entries.map((e) => e.text), last.total], [['n998', 'n999'], WORKSTREAM_LIMITS.entries], 'in the order they came, past nine and ninety-nine');
   assert.equal(ws.timeline(1).entries.length, WORKSTREAM_LIMITS.timeline.default);
+  refuses(() => ws.attach(1, { id: 1, source: 'webhook.ci', summary: 'one too many' }), 409, /1000 entries/);
+  assert.equal(ws.attach(1, { id: 2, source: 'workstream.quiet', summary: 'it went quiet' }), false, 'nothing to write is nothing to refuse');
   ws.close(1, { lesson: 'A full one can still be closed.' }, 'human');
   refuses(() => ws.reopen(1, 'human'), 409, /1000 entries/);
   assert.equal(ws.timeline(1).total, WORKSTREAM_LIMITS.entries + 1);

@@ -7,7 +7,7 @@
 import type { FleetEvent } from '@fleet/protocol';
 import type { EventDoor, EventOriginInfo, EventSource } from '../events/index.ts';
 import type { Hub } from '../fleet/index.ts';
-import { Workstreams } from '../workstreams/index.ts';
+import { COMES_BACK, Workstreams } from '../workstreams/index.ts';
 import { endDayCards, type AskedCards } from './cards.ts';
 import { cameBack } from './rules.ts';
 
@@ -18,7 +18,7 @@ const ENDS: ReadonlySet<string> = new Set(['audit.workstream.update', 'audit.wor
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class WorkstreamReminders implements EventSource {
-  readonly name = 'workstream';
+  readonly name = COMES_BACK;
   private door: EventDoor | null = null;
   private timer: NodeJS.Timeout | undefined;
   private readonly workstreams: Workstreams;

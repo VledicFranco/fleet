@@ -2,12 +2,12 @@
 // `workstreams`, and each timeline in a collection of its own (`workstream.<id>`), a value per entry, so adding an entry
 // never touches an earlier one. A value is checked when read and kept whole: what a newer release added to it survives
 // this one writing it back after a rollback.
-import { Workstream, WorkstreamEntry, type Actor, type TaskInfo, type WrittenWith } from '@fleet/protocol';
+import { Workstream, WorkstreamEntry, type Actor, type OutsideEvent, type TaskInfo, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { idOf, textOf } from '../given.ts';
 import { FINAL, trustOfWords } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
-import { checkClose, checkDay, checkParent, doerOf, domainText, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
+import { checkClose, checkDay, checkParent, COMES_BACK, doerOf, domainText, kindOf, lessonOf, ownWords, planText, sourceOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
 /** What a request gave, unchecked. */
 export type Input = Record<string, unknown>;
@@ -46,6 +46,13 @@ export class Workstreams {
   notOpen(ids: readonly number[]): { closed: number[]; missing: number[] } {
     const all = this.all();
     return { closed: ids.filter((id) => all.get(id)?.closed), missing: ids.filter((id) => !all.has(id)) };
+  }
+
+  /** Which open ones wait for something outside Fleet (`waits.on`), by what they wait for, the lowest id first (V-17). */
+  awaited(): ReadonlyMap<string, readonly number[]> {
+    const by = new Map<string, number[]>();
+    for (const w of [...this.all().values()].sort((a, b) => a.id - b.id)) if (!w.closed && w.waits?.on) by.set(w.waits.on, [...(by.get(w.waits.on) ?? []), w.id]);
+    return by;
   }
 
   /** The latest entries of a timeline, oldest first; `total` counts them all. */
@@ -113,8 +120,19 @@ export class Workstreams {
   }
 
   /**
+   * Writes an outside event that was attached to it on its timeline, once (V-17), in the hub's own hand: its source and its summary, as outside text. It ends no wait: what the event is worth is Lysica's to say.
+   * False, with nothing written, for one that is there already and for one by which a workstream came back, which says nothing it does not hold.
+   */
+  attach(id: number, e: Pick<OutsideEvent, 'id' | 'source' | 'summary'>): boolean {
+    const w = this.mustOpen(id);
+    if (e.source.startsWith(`${COMES_BACK}.`) || [...this.entries(id).all().values()].some((x) => x.event === e.id)) return false;
+    this.append(w, { ...this.entry('system', 'event', `${e.source}: ${e.summary}`), outside: true, event: e.id }, this.key(id, `e${e.id}`));
+    return true;
+  }
+
+  /**
    * Changes the plan, the parent, the domain or who does a to-do. A new next step replaces what it waited for too (nothing, unless
-   * given with it), but the day of a to-do, which nothing else would bring back; `null` clears, and makes a to-do a workstream. The
+   * given with it), but the day of a to-do, which nothing else would bring back (what else it waited for beside it, `on`, is over); `null` clears, and makes a to-do a workstream. The
    * timeline keeps every plan and every domain. Whether a domain is one of the owner's is the route's to say.
    */
   update(id: number, input: Input, actor: Actor, integrity?: WrittenWith): Workstream {
@@ -128,6 +146,7 @@ export class Workstreams {
     if (todo !== undefined) w.todo = todo === null ? undefined : doerOf(todo);
     if (next !== undefined) w.next = next === null ? undefined : { step: textOf(next, 'next', MAX.next), ...said };
     if (waits !== undefined || (next !== undefined && !(w.todo && w.waits?.kind === 'date'))) w.waits = given(waits) ? { ...waitsOf(waits), ...said } : undefined;
+    else if (next !== undefined && w.waits?.on) { const { on: _over, ...day } = w.waits; w.waits = day; }
     if (w.todo && w.waits && (todo !== undefined || waits !== undefined)) checkDay(w.waits, this.now());
     if (parent !== undefined) {
       w.parent = parent === null ? undefined : idOf(parent, 'parent');
@@ -191,8 +210,8 @@ export class Workstreams {
   }
 
   private append(w: Workstream, e: WorkstreamEntry, key = this.key(w.id)): Workstream {
-    // Never refused: the hub's own entries, one per linked task, and the close, which is how a full one ends.
-    if (Number.parseInt(key, 10) > MAX.entries && e.source !== 'fleet' && e.kind !== 'closed') throw new HttpError(409, `workstream ${w.id} has ${MAX.entries} entries, the most there can be: go on in a new one`);
+    // Never refused: the end of a linked task, one for each, and the close, which is how a full one ends.
+    if (Number.parseInt(key, 10) > MAX.entries && e.kind !== 'task_finished' && e.kind !== 'closed') throw new HttpError(409, `workstream ${w.id} has ${MAX.entries} entries, the most there can be: go on in a new one`);
     this.entries(w.id).set(key, e);
     return this.save({ ...w, updatedAt: e.at, last: e.outside || OF_THE_RECORD.includes(e.kind) ? w.last : e });
   }

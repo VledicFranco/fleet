@@ -64,6 +64,20 @@ test('V-13 AC-8: the tool that sets what a workstream waits for says that a day 
   assert.ok(says.includes(` A day ${EVENT_LIMITS.decidedDays - 10} or more days ago brings nothing at once: check the year.`));
 });
 
+test('V-17 AC-1: what a workstream waits for may name a source of events: the hub is asked as she says it, the answer says that it is set and never which, and her tools say what it does and how an older hub shows', async () => {
+  const waits = { kind: 'document', what: 'the build\'s result', on: 'source:webhook.ci' };
+  const t = tools((_m, p) => (p.endsWith('/4') ? { ...record, waits: { ...waits, by: 'lysica', at } } : record));
+  for (const name of ['fleet_workstream_open', 'fleet_workstream_next']) {
+    const shape = z.object(t.shapes.get(name)!), args = shape.parse({ id: 4, objective: 'o', done: 'd', waits });
+    const out = await t.run(name, args);
+    assert.deepEqual((t.calls.at(-1)![2] as { waits: unknown }).waits, waits, name);
+    assert.deepEqual([out.on, out.waits, JSON.stringify(out).includes('webhook')], name === 'fleet_workstream_next' ? ['set', 'document', false] : [undefined, 'date', false], 'a hub that does not know `on` keeps the rest');
+    const wait = (shape.shape.waits as z.ZodOptional<z.ZodObject<z.ZodRawShape>>).unwrap(), says = ('unwrap' in wait ? (wait as unknown as z.ZodNullable<z.ZodObject<z.ZodRawShape>>).unwrap() : wait).shape.on.description!;
+    assert.match(says, /^source:<id>, one of the sources fleet_events lists: an event from it then names this workstream to you, by its source alone, whatever it says\. A day it waits for as well brings it back all the same\. No `on` in the answer: this hub is older and names none$/);
+  }
+  assert.match(t.says.get('fleet_workstream_next')!, / A to-do keeps its day when only its next step changes, but not what it waits for `on`\. /);
+});
+
 test('V-13 AC-9: the tool that shows one workstream says what to do with one that came back: its next step, a new one, or a card for the owner unless one of it waits already', () => {
   const says = tools(() => record).says.get('fleet_workstream')!;
   assert.match(says, /One that came back to you, by an event workstream\.due .+ or workstream\.quiet .+: take its next step, set a new one with fleet_workstream_next, or, .+, ask them with fleet_card_ask, unless a card of it waits already\./);

@@ -102,6 +102,8 @@ export const OutsideEvent = z.object({
   decided: z.object({ by: Actor, at: z.string(), ref: EventRef.optional() }).optional(),
   /** Only on EVENT_TURNED_AWAY: how many times the source was turned away since `receivedAt`, and when last. */
   turnedAway: z.object({ count: z.number(), last: z.string() }).optional(),
+  /** While it waits (V-17): the open workstreams that wait for its source (`WaitsFor.on`), by id. Worked out at each read and kept nowhere; absent when there is none. */
+  workstreams: z.array(z.number().int()).optional(),
 });
 export type OutsideEvent = z.infer<typeof OutsideEvent>;
 

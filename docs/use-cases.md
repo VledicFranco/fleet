@@ -50,7 +50,8 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 - «Keep the trip, the claim and the release moving.» → each with its steps and smaller matters; one card when one is stuck.
 - **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`); since A-21, workstreams
   and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`); one whose day has come, or that went quiet for three
-  days or as many as its domain sets (V-17), comes back to her by itself (V-13, `workstreams-back.spec.ts`). **Missing:** H-13, A-12, U-10.
+  days or as many as its domain sets (V-17), comes back to her by itself (V-13, `workstreams-back.spec.ts`); one that waits for a
+  sender is named with what that sends, and has it on its timeline once she attaches it (V-17, `events.spec.ts`); one card at a time asks about it (V-17, `cards-matter.spec.ts`). **Missing:** H-13, A-12, U-10.
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 

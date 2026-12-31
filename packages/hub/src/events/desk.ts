@@ -4,10 +4,10 @@
 // `standby` (api/feature.ts): a hub on trial, or one that was replaced, shares the database with the one that has the port
 // (ADR-006), so its sources are stopped and it writes nothing.
 import crypto from 'node:crypto';
-import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type CardState, type EventState, type EventTriage, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
+import { EVENT_LIMITS, EVENT_TURNED_AWAY, EventOrigin, EventSourceName, NewOutsideEvent, TriagedEvent, type Actor, type CardState, type EventState, type EventTriage, type OutsideEvent, type OutsideEventList, type WholeOutsideEvent } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { Workstreams } from '../workstreams/index.ts';
+import { COMES_BACK, SOURCE, Workstreams } from '../workstreams/index.ts';
 import type { EventDoor, EventOriginInfo, EventSource, Offered } from './port.ts';
 import { domainKept, isFull, keptOf, keyKept, mayDecide } from './rules.ts';
 
@@ -106,37 +106,62 @@ export class EventDesk {
     return {
       waiting: [...waiting.values()].reduce((n, x) => n + x.waiting, 0),
       sources: [...registered, ...gone].map((o) => ({ id: o.id, ...(o.domain ? { domain: o.domain } : {}), waiting: waiting.get(o.id)?.waiting ?? 0, ...(o.problem ? { problem: o.problem } : {}) })),
-      events: limit > 0 ? store.list({ state: q.state ?? 'waiting', source: q.source, limit }) : [],
+      events: limit > 0 ? this.named(store.list({ state: q.state ?? 'waiting', source: q.source, limit })) : [],
     };
   }
 
-  get(id: number): WholeOutsideEvent {
+  get(id: number): WholeOutsideEvent { return this.named([this.kept(id)])[0]; }
+
+  /** The sources a workstream may wait for: those set up now, but not the one by which a workstream comes back itself. */
+  brings(): string[] {
+    return this.sources.filter((s) => s.name !== COMES_BACK).flatMap((s) => this.originsOf(s).map((o) => `${s.name}.${o.id}`));
+  }
+
+  private kept(id: number): WholeOutsideEvent {
     const e = this.hub.db.outside.get(id);
     if (!e) throw new HttpError(404, `there is no event ${id}`);
     return e;
   }
 
-  /** Records what became of an event. `actor` is the credential's; a decision can be changed, and each change is in the log. */
+  /** Each that waits with the open workstreams that wait for its source (V-17), looked up now: one set to wait after it came is named too. The mark of those turned away is news of the hub's own, and nobody waits for that. */
+  private named<E extends OutsideEvent>(events: E[]): E[] {
+    if (!events.some((e) => e.state === 'waiting')) return events;
+    const awaited = new Workstreams(this.hub.db).awaited();
+    return events.map((e) => {
+      const ids = e.state === 'waiting' && e.kind !== EVENT_TURNED_AWAY ? awaited.get(SOURCE + e.source) : undefined;
+      return ids ? { ...e, workstreams: [...ids] } : e;
+    });
+  }
+
+  /**
+   * Records what became of an event. `actor` is the credential's; a decision can be changed, and each change is in the log. One attached to a workstream is written on its timeline (V-17), both or neither: one
+   * whose timeline is full is refused and goes on waiting. An entry stays when the decision is changed: it happened, and a timeline is never rewritten.
+   */
   triage(id: number, t: EventTriage, actor: Actor): TriagedEvent {
     if (this.hub.handingOver) throw new HttpError(503, 'another hub has taken over: ask again');
-    const was = this.get(id);
+    const was = this.kept(id);
     if (!mayDecide(actor, was)) throw new HttpError(409, 'the owner decided this event');
     // The same decision by the same hand again (an answer that was lost) changes nothing, also once its workstream ended.
     if (was.state !== t.outcome || was.decided?.by !== actor || was.decided.ref !== t.ref) {
-      this.checkRef(t);
-      this.hub.db.outside.decide(id, { state: t.outcome, by: actor, at: this.now().toISOString(), ref: t.ref });
+      const workstream = this.checkRef(t);
+      const written = this.hub.db.atomic(() => {
+        const wrote = workstream !== undefined && new Workstreams(this.hub.db, () => this.now().getTime()).attach(workstream, was);
+        this.hub.db.outside.decide(id, { state: t.outcome, by: actor, at: this.now().toISOString(), ref: t.ref });
+        return wrote;
+      });
       this.hub.audit(actor, 'event.triage', {}, { event: id, source: was.source, outcome: t.outcome, ...(t.ref ? { ref: t.ref } : {}) });
+      if (written) this.hub.audit(actor, 'workstream.entry', {}, { workstream, kind: 'event', outside: true, task: null, event: id });
       this.prune();
     }
-    return TriagedEvent.parse(this.get(id));
+    return TriagedEvent.parse(this.kept(id));
   }
 
   /**
    * Refuses a place that cannot take the event. A workstream and a decision card are the hub's own, so one must be there:
    * an event carded to a card nobody made, or to one that waits for the owner no more, would leave the queue with the owner
-   * never asked. Tasks, sessions and board cards are taken as they are said (ADR-020 §4).
+   * never asked. Tasks, sessions and board cards are taken as they are said (ADR-020 §4). Returns the workstream it is attached to.
    */
-  private checkRef({ outcome, ref = '' }: EventTriage): void {
+  private checkRef({ outcome, ref = '' }: EventTriage): number | undefined {
     const attached = outcome === 'attached';
     const card = attached ? undefined : /^card:(.+)$/.exec(ref)?.[1];
     if (card !== undefined) {
@@ -149,6 +174,7 @@ export class EventDesk {
     if (!id) throw new HttpError(400, 'a workstream is written with its number, such as workstream:3');
     const { closed } = new Workstreams(this.hub.db).get(Number(id));
     if (attached && closed) throw new HttpError(409, `workstream ${id} is closed`);
+    return attached ? Number(id) : undefined;
   }
 
   private prune(): void {

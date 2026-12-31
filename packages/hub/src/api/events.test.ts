@@ -84,6 +84,31 @@ test('E-1 AC-1, AC-2, AC-3 (the hub\'s routes): a signed webhook with no credent
   } finally { await w.done(); }
 });
 
+test('V-17 AC-1: a workstream may wait for a source that is set up here, as it is opened or later, and for no other; what comes from it names the workstream, attached it is on its timeline as outside text, and her next step ends the wait', async () => {
+  const w = await eventWorld();
+  try {
+    const trip = { objective: 'Release the page', done: 'it is online' }, waits = { kind: 'document', what: 'the result of the build', on: 'source:webhook.ci' };
+    const named = async () => (await w.lysica('GET', '/api/events')).body.events.map((e) => [e.id, e.workstreams]);
+    assert.equal((await w.lysica('POST', '/api/workstreams', trip)).status, 200);
+    for (const [p, more] of [['/api/workstreams', trip], ['/api/workstreams/1', {}]] as const) {
+      const wait = async (on: unknown) => { const r = await w.lysica('POST', p, { ...more, waits: { ...waits, on } }); return [r.status, r.body.error]; };
+      assert.deepEqual([await wait('source:webhook.shop'), await wait('source:workstream.due')], ['webhook.shop', 'workstream.due'].map((s) => [404, `no source of outside events here is ${s}: there are webhook.ci`]), p);
+      assert.deepEqual(await wait('webhook.ci'), [400, 'waits.on is source:<id>, a source of outside events by its id, such as source:webhook.ci'], p);
+    }
+    assert.deepEqual([(await w.lysica('POST', '/api/workstreams/1', { waits })).status, (await w.owner('POST', '/api/workstreams', { ...trip, waits })).status], [200, 200]);
+    await w.post('ci', raw);
+    assert.deepEqual(await named(), [[1, [1, 2]]]);
+    assert.equal((await w.lysica('POST', '/api/events/1/triage', { outcome: 'attached', ref: 'workstream:1' })).status, 200);
+    const { entries, workstream } = (await w.lysica('GET', '/api/workstreams/1')).body as unknown as { entries: Array<Record<string, unknown>>; workstream: { waits?: { on?: string } } };
+    const { at: _at, ...entry } = entries.at(-1)!;
+    assert.deepEqual([entry, workstream.waits?.on], [{ kind: 'event', source: 'fleet', text: `webhook.ci: ${PLANTED}`, outside: true, event: 1 }, waits.on]);
+    assert.ok(!JSON.stringify([(await w.lysica('GET', '/api/workstreams')).body, w.db.recentEvents(1000)]).includes('PLANTED'), 'no list and no log has its words');
+    await w.lysica('POST', '/api/workstreams/1', { next: 'Read the log of the build' });
+    await w.post('ci', raw, w.headersOf(raw, { id: 'msg_2' }));
+    assert.deepEqual(await named(), [[2, [2]]], 'the other one waits on');
+  } finally { await w.done(); }
+});
+
 test('everything it does not accept gets one and the same answer, whether or not there is such a sender', async () => {
   const w = await eventWorld();
   try {

@@ -3,6 +3,7 @@
 // one, and it groups tasks (model.ts, TaskInfo) without replacing them. A to-do (A-13) is one of these with a mark that says
 // who does it. The hub keeps these as they are here, and two releases of it read them (ADR-016): they grow by optional fields only.
 import { z } from 'zod';
+import { EventRef } from './events.ts';
 import { WrittenWith } from './model.ts';
 
 /** Who wrote something, from the credential it came with; `fleet` is the hub itself. Never from the request. */
@@ -10,8 +11,11 @@ export const WorkstreamSource = z.enum(['owner', 'lysica', 'fleet']);
 export type WorkstreamSource = z.infer<typeof WorkstreamSource>;
 
 export const WAIT_KINDS = ['person', 'date', 'document'] as const;
-/** What a workstream waits for; for a date, `what` is the day itself (YYYY-MM-DD). */
-export const WaitsFor = z.object({ kind: z.enum(WAIT_KINDS), what: z.string() });
+/**
+ * What a workstream waits for; for a date, `what` is the day itself (YYYY-MM-DD). `on` (V-17): what outside Fleet it hears that by, today always a source of outside events as `source:<its id>`, such as
+ * `source:webhook.ci`: what comes from there names this workstream to Lysica. A match of ids and nothing more: no proof of who wrote it, and leave for nothing.
+ */
+export const WaitsFor = z.object({ kind: z.enum(WAIT_KINDS), what: z.string(), on: EventRef.optional() });
 export type WaitsFor = z.infer<typeof WaitsFor>;
 
 /** Who does a to-do (A-13): the owner, or Lysica. */
@@ -38,6 +42,8 @@ export const WorkstreamEntry = z.object({
   integrity: WrittenWith.optional(),
   /** The task it is about. */
   task: z.number().optional(),
+  /** The outside event it is about, by the hub's id (V-17): its summary, which the hub wrote here as it was attached. */
+  event: z.number().int().optional(),
 });
 export type WorkstreamEntry = z.infer<typeof WorkstreamEntry>;
 

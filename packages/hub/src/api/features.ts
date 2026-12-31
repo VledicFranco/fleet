@@ -101,7 +101,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
     { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
-    { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
+    { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub, () => events.desk?.brings() ?? []), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
     { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), serve: () => teller?.serve(), standby: () => teller?.standby(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
     // Which domain a session is in is the hub's registry's own (fleet/hub.ts), so there is nothing to start here.

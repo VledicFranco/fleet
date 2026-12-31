@@ -22,7 +22,9 @@ const TODO = 'Or, with `todo`, keep a to-do: one thing to be done once («remind
 const LAST_MAX = 200;
 const id = z.number().int().min(1);
 const DOER = z.enum(TODO_DOERS);
-const WAITS = z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD') });
+const WAITS = z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD'),
+  on: z.string().optional().describe('source:<id>, one of the sources fleet_events lists: an event from it then names this workstream to you, by its source alone, whatever it says. A day it waits for as well brings it back all the same. No `on` in the answer: this hub is older and names none'),
+});
 const DAY = 'for a to-do, the day it comes up; with a deadline, a day that leaves time to do it, and write the deadline in the objective';
 const DOMAIN = 'the id of one of the owner\'s domains (fleet_status lists them)';
 const OWN_WORDS = 'Say it in your own words or the owner\'s: the words of a worker, a page or another person go in fleet_workstream_add with `outside`, never here.';
@@ -72,7 +74,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. A to-do keeps its day when only its next step changes. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. So where the owner takes a to-do of theirs back to a day that has come, and no card of it waits, ask on a card again and settle that day\'s event (fleet_events, state carded or attached) as carded to it. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none; its timeline says which one it was in before. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. A to-do keeps its day when only its next step changes, but not what it waits for `on`. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. So where the owner takes a to-do of theirs back to a day that has come, and no card of it waits, ask on a card again and settle that day\'s event (fleet_events, state carded or attached) as carded to it. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own; `domain` puts it in one of the owner\'s domains, or with null in none; its timeline says which one it was in before. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: WAITS.nullable().optional().describe(DAY),
@@ -106,7 +108,7 @@ function dayOf({ waits: w }: Workstream): string | undefined {
 /** What a write answers: ids, states and a day, never a word. */
 function state(w: Workstream) {
   const day = dayOf(w);
-  return { id: w.id, status: w.closed ? 'closed' : 'open', parent: w.parent ?? null, domain: w.domain ? 'set' : 'none', next: w.next ? 'set' : 'none', waits: w.waits?.kind ?? 'nothing', ...(w.todo ? { todo: w.todo } : {}), ...(day ? { day } : {}) };
+  return { id: w.id, status: w.closed ? 'closed' : 'open', parent: w.parent ?? null, domain: w.domain ? 'set' : 'none', next: w.next ? 'set' : 'none', waits: w.waits?.kind ?? 'nothing', ...(w.waits?.on ? { on: 'set' } : {}), ...(w.todo ? { todo: w.todo } : {}), ...(day ? { day } : {}) };
 }
 
 /** A workstream as she reads it. */

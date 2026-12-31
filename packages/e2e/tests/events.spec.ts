@@ -1,6 +1,6 @@
 // What happens outside Fleet (E-1, ADR-020): a signed webhook from a sender with no Fleet credential waits in Lysica's
 // queue as fenced outside text, she decides through her tool, the audit log has the decision, and the same event sent
-// again adds nothing, also after the hub restarts. While a release changes the hub (two real hubs under fleet-keeper,
+// again adds nothing, also after the hub restarts. A workstream that waits for that sender is named with what it sends, and has it on its timeline once she attaches it (V-17). While a release changes the hub (two real hubs under fleet-keeper,
 // ADR-006), taken back or not, a sender that tries again loses nothing and nothing is kept twice.
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
@@ -103,6 +103,33 @@ test('E-1 AC-5: a signed webhook reaches Lysica as fenced text, is decided once 
   expect(now.eventsWaiting).toBe(0);
   const decided = await fleet.ok<{ waiting: number; events: Array<{ id: number }> }>('GET', '/api/events?state=started');
   expect([decided.waiting, decided.events.map((e) => e.id)]).toEqual([0, [1]]);
+});
+
+test('V-17 AC-1: what comes from the sender a workstream waits for names that workstream to Lysica; attached it is on its timeline as outside text, once, also after a restart, and her next step ends the wait', async () => {
+  await fleet.ok('PUT', '/api/vault/webhook.ci', { value: `whsec_${key.toString('base64')}`, agents: false });
+  /** The last event that waits, as Fleet's own part of her tool's answer says it. */
+  const last = async () => { const text = await call('fleet_events'); return (JSON.parse(text.slice(0, text.indexOf('\n\n'))) as { events: Array<{ id: number; workstreams?: number[] }> }).events.at(-1)!; };
+  const read = async (id: number) => JSON.parse(await call('fleet_workstream', { id })) as { next?: { step: string }; waits?: { on?: string }; entries: Array<{ event?: number }> };
+  const { id, on } = JSON.parse(await call('fleet_workstream_open', { objective: 'Release the page', done: 'it is online', waits: { kind: 'document', what: 'the result of the build', on: 'source:webhook.ci' } })) as { id: number; on: string };
+  expect(on).toBe('set');
+  expect((await send('msg_awaited')).status).toBe(200);
+  const came = await last();
+  expect(came.workstreams).toEqual([id]);
+
+  await call('fleet_event_triage', { id: came.id, outcome: 'attached', ref: `workstream:${id}` });
+  const attached = await read(id);
+  expect(attached.entries.at(-1)).toMatchObject({ kind: 'event', source: 'fleet', outside: true, event: came.id, text: `webhook.ci: ${PLANTED}` });
+  expect(attached.waits?.on, 'what it is worth is hers to say').toBe('source:webhook.ci');
+  expect(await call('fleet_workstreams'), 'no list has its words').not.toContain('PLANTED');
+  await call('fleet_workstream_next', { id, next: 'Read the log of the build' });
+
+  await fleet.stopHub();
+  await fleet.startHub();
+  expect((await send('msg_awaited')).status, 'the same event again').toBe(200);
+  const after = await read(id);
+  expect([after.entries.filter((e) => e.event === came.id).length, after.next?.step, after.waits]).toEqual([1, 'Read the log of the build', undefined]);
+  expect((await send('msg_later')).status).toBe(200);
+  expect((await last()).workstreams, 'it waits for that no more').toBeUndefined();
 });
 
 test('a release that is taken back, and one that stays, lose no event and keep none twice', async () => {

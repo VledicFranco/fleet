@@ -168,12 +168,14 @@ test('E-1 AC-2: each of the five outcomes is recorded with who and where, and lo
     const cases = [['ignored'], ['noted'], ['attached', 'workstream:1'], ['started', 'task:12'], ['carded', 'board:trip-budget']] as const;
     cases.forEach((_, i) => b.sensor.door!.offer('door', opened(`k${i}`)));
     b.log.length = 0;
+    const triaged = () => b.log.filter((l) => l.kind === 'audit.event.triage');
     cases.forEach(([outcome, ref], i) => {
       const at = '2027-01-01T00:00:00.000Z';
       assert.deepEqual(b.one.triage(i + 1, { outcome, ref }, 'supervisor'), { id: i + 1, source: 'sensor.door', state: outcome, decided: { by: 'supervisor', at, ...(ref ? { ref } : {}) } });
-      assert.deepEqual(b.log[i], { kind: 'audit.event.triage', actor: 'supervisor', data: { event: i + 1, source: 'sensor.door', outcome, ...(ref ? { ref } : {}) } });
+      assert.deepEqual(triaged()[i], { kind: 'audit.event.triage', actor: 'supervisor', data: { event: i + 1, source: 'sensor.door', outcome, ...(ref ? { ref } : {}) } });
       assert.deepEqual(b.one.list({ state: outcome }).events.map((e) => e.id), [i + 1]);
     });
+    assert.deepEqual(b.log.filter((l) => l.kind !== 'audit.event.triage'), [{ kind: 'audit.workstream.entry', actor: 'supervisor', data: { workstream: 1, kind: 'event', outside: true, task: null, event: 3 } }], 'V-17: and the entry the one attached wrote, by ids too');
     assert.equal(b.one.list().waiting, 0);
     assert.throws(() => b.one.triage(99, { outcome: 'noted' }, 'human'), status(404));
   } finally { b.close(); }
@@ -203,6 +205,65 @@ test('an event goes only to a workstream that is there and open, and one refused
     assert.throws(attach('workstream:1', 2), refuses(409, 'workstream 1 is closed'));
     assert.deepEqual([b.one.get(2).state, b.log.length], ['waiting', lines]);
     assert.equal(b.one.triage(2, { outcome: 'noted', ref: 'workstream:1' }, 'supervisor').state, 'noted', 'a note may still name it');
+  } finally { b.close(); }
+});
+
+const forDoor = { objective: 'Mend the door', done: 'it closes', waits: { kind: 'document', what: 'word from the door', on: 'source:sensor.door' } };
+test('V-17 AC-1: an event that waits names the open workstreams that wait for its source, in the list and alone, also those set to wait after it came; once decided it names none, and neither does one of another source or the mark of those turned away', () => {
+  const b = bench();
+  try {
+    const { door } = b.sensor, streams = new Workstreams(b.db), names = () => b.one.list().events.map((e) => [e.id, e.workstreams]);
+    door!.offer('door', opened('k0'));
+    door!.offer('roof', opened('k0'));
+    assert.ok(b.one.list().events.every((e) => !('workstreams' in e)), 'nobody waits for it');
+    for (let i = 0; i < 2; i++) streams.open(forDoor, 'supervisor');
+    assert.deepEqual([names(), b.one.get(1).workstreams, b.one.get(1).payload, b.one.get(2).workstreams], [[[1, [1, 2]], [2, undefined]], [1, 2], { by: 'PLANTED' }, undefined]);
+    streams.update(1, { next: 'Oil it' }, 'supervisor');
+    assert.deepEqual(names(), [[1, [2]], [2, undefined]], 'its wait is over');
+    assert.equal('workstreams' in b.db.outside.get(1)!, false, 'looked up, and kept nowhere');
+    assert.equal('workstreams' in b.one.triage(1, { outcome: 'noted' }, 'supervisor'), false);
+    assert.deepEqual([b.one.list({ state: 'noted' }).events[0].workstreams, b.one.get(1).workstreams], [undefined, undefined]);
+    for (let i = 1; i <= EVENT_LIMITS.waitingPerSource + 1; i++) door!.offer('door', opened(`k${i}`));
+    const [mark] = b.db.outside.list({ state: 'waiting', limit: 1000 }).filter((e) => e.kind === EVENT_TURNED_AWAY);
+    assert.deepEqual([b.one.get(mark.id).workstreams, b.one.get(mark.id - 1).workstreams], [undefined, [2]]);
+    assert.deepEqual(b.desk([b.sensor, new Sensor('workstream', [{ id: 'due' }])]).brings(), ['sensor.door', 'sensor.roof'], 'what can be waited for: not what brings a workstream back itself');
+  } finally { b.close(); }
+});
+
+test('V-17 AC-1: an event attached to a workstream is written there once, whoever decides and however often, to several in turn; one that cannot be written is not decided either, and no other outcome writes', () => {
+  const b = bench();
+  try {
+    const back = new Sensor('workstream', [{ id: 'due' }]), desk = b.desk([back]), streams = new Workstreams(b.db);
+    desk.serve();
+    for (let i = 0; i < 2; i++) streams.open(forDoor, 'supervisor');
+    const events = (id: number) => streams.timeline(id).entries.filter((e) => e.kind === 'event').map((e) => [e.source, e.outside, e.event, e.text, e.at]);
+    const attach = (event: number, to: number, by: 'human' | 'supervisor' = 'supervisor') => b.one.triage(event, { outcome: 'attached', ref: `workstream:${to}` }, by).state;
+    const lines = () => b.log.filter((l) => l.kind === 'audit.workstream.entry').map((l) => [l.actor, l.data!.workstream, l.data!.event]);
+    for (const k of ['k1', 'k2', 'k3']) b.sensor.door!.offer('door', opened(k));
+    b.clock.now += 60_000;
+    const at = '2027-01-01T00:01:00.000Z', line = (event: number) => ['fleet', true, event, 'sensor.door: PLANTED the door opened', at];
+    for (const to of [1, 1, 2]) attach(1, to);
+    b.one.triage(1, { outcome: 'noted', ref: 'workstream:1' }, 'supervisor');
+    attach(1, 1);
+    attach(2, 1, 'human');
+    assert.deepEqual([events(1), events(2)], [[line(1), line(2)], [line(1)]], 'an entry stays, whatever is decided after it');
+    assert.deepEqual(lines(), [['supervisor', 1, 1], ['supervisor', 2, 1], ['human', 1, 2]]);
+    assert.ok(!JSON.stringify(b.log).includes('PLANTED'));
+    assert.equal(streams.get(1).waits?.on, 'source:sensor.door', 'the wait is hers to end');
+
+    back.door!.offer('due', { kind: 'workstream.due', key: '1:2027-01-01', summary: 'Workstream 1 waited for 2027-01-01, and that day has come' });
+    const { id } = b.one.list({ source: 'workstream.due' }).events[0];
+    assert.deepEqual([attach(id, 1), events(1).length, lines().length], ['attached', 2, 3], 'what brought it back says nothing its timeline lacks');
+
+    for (let { total } = streams.timeline(2); total < 1000; total++) streams.add(2, { kind: 'note', text: 'n' }, 'human');
+    const before = b.log.length;
+    assert.throws(() => attach(3, 2), (e) => status(409)(e) && /1000 entries/.test((e as Error).message));
+    assert.deepEqual([b.one.get(3).state, b.log.length, streams.timeline(2).total], ['waiting', before, 1000]);
+    // And the other way round: a decision that cannot be kept leaves no entry.
+    b.db.outside.decide = () => { throw new Error('the disk is full'); };
+    assert.throws(() => attach(3, 1), /the disk is full/);
+    assert.deepEqual([events(1).length, b.one.get(3).state], [2, 'waiting']);
+    desk.standby();
   } finally { b.close(); }
 });
 

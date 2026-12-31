@@ -2,7 +2,7 @@
 // workstream may hold another, when one may end, and how long and how many everything may be. Each refusal is an
 // HttpError the routes pass on. Refusals name workstreams by id and never quote one: Lysica reads them through tools that
 // count as acting only (supervisor-gate.ts).
-import { ADDED_KINDS, TODO_DOERS, WAIT_KINDS, type Actor, type TodoDoer, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
+import { ADDED_KINDS, EventSourceId, TODO_DOERS, WAIT_KINDS, type Actor, type TodoDoer, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
 import { dayIn, isDay } from '../days.ts';
 import { HttpError } from '../errors.ts';
 import { textOf } from '../given.ts';
@@ -42,13 +42,24 @@ export function kindOf(v: unknown): (typeof ADDED_KINDS)[number] {
   return kind;
 }
 
+/** How a wait names the source of outside events it hears by (V-17). */
+export const SOURCE = 'source:';
+/** The source of outside events by which a workstream comes back (reminders/): what it brings is about the workstream itself, so none waits for it and none of it is written on one. */
+export const COMES_BACK = 'workstream';
+
+/** Refuses what is no `source:<id>`: a source of another form would match no event ever. Whether it is set up is the route's to say. */
+function onOf(v: unknown): string {
+  if (typeof v !== 'string' || !v.startsWith(SOURCE) || !EventSourceId.safeParse(v.slice(SOURCE.length)).success) throw new HttpError(400, `waits.on is ${SOURCE}<id>, a source of outside events by its id, such as ${SOURCE}webhook.ci`);
+  return v;
+}
+
 export function waitsOf(v: unknown): WaitsFor {
   const w = (v ?? {}) as Record<string, unknown>;
   const kind = WAIT_KINDS.find((k) => k === w.kind);
   if (!kind) throw new HttpError(400, `waits is {kind, what}, and its kind is one of ${WAIT_KINDS.join(', ')}`);
   const what = textOf(w.what, 'waits.what', WORKSTREAM_LIMITS.waits);
   if (kind === 'date' && !isDay(what)) throw new HttpError(400, 'a date to wait for is a day, as YYYY-MM-DD');
-  return { kind, what };
+  return { kind, what, ...(w.on !== undefined && w.on !== null ? { on: onOf(w.on) } : {}) };
 }
 
 /** Who does a to-do (A-13). */
@@ -99,5 +110,5 @@ export const domainText = (was: string | undefined, now: string | undefined): st
 
 /** The timeline's line for a changed plan, so the step it replaced is never lost. */
 export function planText(w: Pick<Workstream, 'next' | 'waits'>): string {
-  return `${w.next ? `Next: ${w.next.step}` : 'No next step'}${w.waits ? `; waits for ${w.waits.what}` : ''}`;
+  return `${w.next ? `Next: ${w.next.step}` : 'No next step'}${w.waits ? `; waits for ${w.waits.what}${w.waits.on ? ` (${w.waits.on})` : ''}` : ''}`;
 }

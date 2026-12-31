@@ -89,7 +89,8 @@
    as it does a workstream, and that it still waits for the owner (409): an event carded to a card nobody made, or to one that
    was answered, ended or taken back (a card never changes), would leave the queue with the owner never asked. Who decided comes
    from the credential. A decision can be changed, each change is in the log, and what the owner decided Lysica cannot change
-   (409), as a human typing wins. None goes back to `waiting`. The same decision sent again changes nothing and is not checked again.
+   (409), as a human typing wins. *Amended 2026-12-31 by [ADR-053](ADR-053-what-a-workstream-waits-for-names-it-and-one-card-asks-about-it.md):* one that is `attached` is
+   also written on the workstream's timeline, by the hub and as outside text, once. None goes back to `waiting`. The same decision sent again changes nothing and is not checked again.
 5. **Kept how long:** a table of its own in `fleet.db`, unique on source and key, so two hubs or two deliveries keep one. A
    waiting event is never removed. A decided one goes after 90 days, or when 5,000 newer ones were decided. Its key is
    forgotten with it.
@@ -158,7 +159,7 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
 - **Our own headers:** every sender would need code of ours; the published scheme has libraries and test vectors.
 - **The secret in an environment variable:** it lies in a chart or an `.env`, and each sender would need a release.
 - **Passing triage through the provenance gate:** whoever decides an event has just read it, so once the gate is enforced
-  (A-2) every decision would wait for the owner. Triage changes only the event's own row. What she does about it (a task, a
+  (A-2) every decision would wait for the owner. Triage changes only the event's own row (*since V-17, 2026-12-31:* and, attached, writes the hub's own entry, marked as outside text: [ADR-053](ADR-053-what-a-workstream-waits-for-names-it-and-one-card-asks-about-it.md)). What she does about it (a task, a
   prompt) passes the gate, which holds nothing until then (see the Consequences).
 - **Telling Lysica by a prompt the moment one arrives:** text from outside would choose when she works. E-2 decides that
   with limits. *Since E-12 (2026-12-22, [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md)):* she is told that some wait, not at
