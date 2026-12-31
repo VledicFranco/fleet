@@ -178,7 +178,7 @@ test('H-22 AC-6: no clock makes the claim: with what waits still on its way thre
 
 test('H-22 AC-4, AC-6: the page claims nothing until the tasks have answered since it was opened, seen again or back in reach, nor once a request for them failed or is under way for longer than a moment', async () => {
   const out: Array<(r: object) => void> = [], answer = async (r: object) => { for (const yes of out.splice(0)) yes(r); await answered(); };
-  const { p, socket, heard, close } = await page({ tasks: () => new Promise((yes) => { out.push(yes); }) });
+  const { p, socket, fleet, heard, close } = await page({ tasks: () => new Promise((yes) => { out.push(yes); }) });
   await heard();
   assert.equal(p.text('no-decision'), null, 'the hub told all it tells by itself; whether a task waits for a yes it has not answered');
   await wait(4000);
@@ -205,6 +205,16 @@ test('H-22 AC-4, AC-6: the page claims nothing until the tasks have answered sin
   assert.equal(p.text('no-decision'), null, 'seen again, the tasks not answered since');
   await answer({ tasks: [] });
   assert.equal(p.text('no-decision'), 'No decision waits.');
+  // Away and back: the hub greets again and says that all is told. What the tasks said before it went is no answer to what waits now.
+  await socket.gone();
+  await wait(2000);
+  await socket.opens(fleet);
+  await socket.says({ t: 'plugins', plugins: [] });
+  await socket.says({ t: 'cards', cards: [] });
+  await socket.says({ t: 'pong' });
+  assert.deepEqual([p.text('ws-status'), p.text('no-decision')], ['live', null], 'back in reach, the tasks not answered since');
+  await answer({ tasks: [] });
+  assert.equal(p.text('no-decision'), 'No decision waits.');
   await close();
   // The hub answers that it cannot say, each time: nothing is claimed, however often it is asked; once it answers, it is.
   let asked = 0;
@@ -224,6 +234,44 @@ test('H-22 AC-4, AC-6: the page claims nothing until the tasks have answered sin
   await failing.close();
 });
 
+test('H-22 AC-4, AC-6: tasks that change one after another, each before the hub answered, do not keep the claim standing: an answer is taken though a later asking began, and no asking is under way for more than 2 s while the page still claims', async () => {
+  let answers: () => unknown = () => ({ tasks: [] });
+  const { p, socket, heard, close } = await page({ tasks: () => answers() });
+  await heard();
+  assert.equal(p.text('no-decision'), 'No decision waits.');
+  // A task changes every 1.5 s, and each answer takes 1.8 s and says that one waits for the owner's yes.
+  answers = () => new Promise((yes) => { setTimeout(() => yes({ tasks: [waits] }), 1800); });
+  await socket.says(taskEvent(71));
+  await wait(1500);
+  await socket.says(taskEvent(72));
+  await wait(600);
+  assert.deepEqual([p.text('no-decision'), p.text('count-needs-you')], [null, '1needs you'], '2.1 s after the first of them: its answer came at 1.8 s and is taken, though another asking began at 1.5 s');
+  await wait(900);
+  await socket.says(taskEvent(73));
+  await wait(1500);
+  await socket.says(taskEvent(74));
+  await wait(1500);
+  assert.deepEqual([p.text('no-decision'), p.text('count-needs-you')], [null, '1needs you'], 'and so it stays while they keep coming');
+  answers = () => ({ tasks: [] });
+  await socket.says(taskEvent(75));
+  await answered();
+  await wait(400);
+  assert.equal(p.text('no-decision'), 'No decision waits.', 'the newest answer stands: one that began before it and comes after it changes nothing');
+  // The hub answers no more at all while they keep changing: 2 s after the first asking that nothing answered the page knows nothing, however many began since.
+  answers = () => new Promise(() => undefined);
+  await socket.says(taskEvent(76));
+  await wait(1500);
+  await socket.says(taskEvent(77));
+  assert.equal(p.text('no-decision'), 'No decision waits.', '1.5 s after it');
+  await wait(600);
+  assert.equal(p.text('no-decision'), null, '2.1 s after it: the asking that began at 1.5 s gave it no more time');
+  await wait(900);
+  await socket.says(taskEvent(78));
+  await wait(1000);
+  assert.equal(p.text('no-decision'), null);
+  await close();
+});
+
 test('H-22 AC-4, AC-5: which computer is full is known only by a reading: before the first, and after one that failed, the page says neither that a computer is full nor that no decision waits', async () => {
   let reads!: (r: object) => void;
   const { p, socket, heard, close } = await page({ resources: () => new Promise((yes) => { reads = yes; }) });
@@ -241,6 +289,39 @@ test('H-22 AC-4, AC-5: which computer is full is known only by a reading: before
   await wait(10_000);
   assert.equal(p.text('no-decision'), 'Full: desk.');
   await close();
+  // Left and seen again: the reading from before is none of now, also where it named no computer at all.
+  const back = await page();
+  await back.heard();
+  assert.equal(back.p.text('no-decision'), 'No decision waits.');
+  await seen(false);
+  hub.set('/api/resources', () => new Promise((yes) => { reads = yes; }));
+  await seen(true);
+  await back.socket.says({ t: 'pong' });
+  await answered();
+  assert.equal(back.p.text('no-decision'), null, 'seen again, the tasks answered and no reading since');
+  reads({});
+  await answered();
+  assert.equal(back.p.text('no-decision'), 'No decision waits.');
+  await back.close();
+});
+
+test('H-22 AC-5: that a computer is offline is the hub\'s own word: it is named while no reading is there and while the tasks are not known; that one is full waits for the reading', async () => {
+  const no = () => { throw refusal('the hub cannot say', 500); };
+  const { p, socket, heard, close } = await page({ nodes: [node('n1', 'desk'), node('n2', 'shed', false)], resources: no, tasks: no });
+  await heard();
+  assert.equal(p.text('no-decision'), 'Offline: shed.');
+  await p.tap('no-decision');
+  assert.deepEqual(shown, ['n:n2']);
+  await socket.says({ t: 'pong' }); // the hub is there all the while
+  hub.set('/api/resources', FULL);
+  await wait(10_000);
+  assert.equal(p.text('no-decision'), 'Full: desk. Offline: shed.', 'a reading says that desk is full; the tasks still do not answer');
+  await close();
+  // With every computer there, the same two requests failing leave nothing to say.
+  const all = await page({ resources: no, tasks: no });
+  await all.heard();
+  assert.equal(all.p.text('no-decision'), null);
+  await all.close();
 });
 
 test('H-22 AC-7: on a phone a tap on the count opens the tray, and the map stays where it was; at a desk it goes to what waits there', async () => {

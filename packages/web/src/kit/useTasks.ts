@@ -7,8 +7,8 @@ import { useFleet } from './route.ts';
 
 /**
  * `asked`: with which `again` these came; null: none did yet. `known`: they are the hub's answer to the last asking: not before the first, not while the
- * hub is away nor until it has answered again since, not once a request failed or is under way for more than 2 s, and not once `again` changed (the owner came
- * back) until that is answered.
+ * hub is away nor until it has answered again since, not once a request failed or is under way for more than 2 s, whatever began after it, and not once `again`
+ * changed (the owner came back) until that is answered.
  */
 export interface TasksToSee { tasks: TaskInfo[]; asked: number | null; known: boolean }
 
@@ -25,30 +25,49 @@ function useTaskEvent(): number {
  * Asks the hub at `path` (null: nothing) at once, at each event of a task, as `again` changes and as the hub is back; and, while the page is connected, again 5 s after each
  * request that failed. That there is no such thing (404) is an answer. Returns whether what it gave last is the hub's answer to the last asking (`known`, above): an event
  * of a task asks again and leaves it so for 2 s, so that nothing blinks at each of them, and takes it back if the answer fails or takes longer.
+ * The askings are numbered. An answer is taken when it is newer than the one that stands, also after a later asking began: tasks that change one after
+ * another, each before the hub answered, would else leave the page with what it said before the first of them for as long as they do. And each asking has
+ * 2 s of its own, which a later one does not begin anew.
  */
 function useAnswer<T>(path: string | null, again: number, got: (r: T) => void): boolean {
   const { connected } = useFleet(), lastTaskEvent = useTaskEvent(), first = useRef(true);
-  /** The `again` the last good answer came with; null: none came, one failed since, or the hub was away since. */
+  /** The `again` the answer that stands came with; null: none came, one failed since, one is under way for more than 2 s, or the hub was away since. */
   const [answered, setAnswered] = useState<number | null>(null);
+  /**
+   * `last`: the newest asking. `stands`: the newest that was answered, or that answers no more (the hub was away since, or something else is asked for now).
+   * `slow`: for each newer one, the clock of its 2 s. `of`: what they ask for.
+   */
+  const asks = useRef({ last: 0, stands: 0, slow: new Map<number, ReturnType<typeof setTimeout>>(), of: '' });
+  /** Asking `n` and those before it are settled: their clocks stop, and none of them answers any more. */
+  const settle = (n: number) => {
+    const a = asks.current;
+    a.stands = Math.max(a.stands, n);
+    for (const [k, clock] of a.slow) if (k <= n) { clearTimeout(clock); a.slow.delete(k); }
+  };
+  useEffect(() => () => settle(asks.current.last), []);
   useEffect(() => {
-    if (path === null || (!first.current && !connected)) { setAnswered(null); return undefined; } // the hub is gone: it is asked as it is back
+    const a = asks.current, of = `${again} ${path}`, away = !first.current && !connected;
+    if (path === null || away || a.of !== of) settle(a.last); // what was asked before the hub went, or of something else, is no answer to this
+    a.of = of;
+    if (path === null || away) { setAnswered(null); return undefined; } // the hub is gone: it is asked as it is back
     first.current = false;
-    let over = false, later: ReturnType<typeof setTimeout> | undefined, slow: ReturnType<typeof setTimeout> | undefined;
+    let later: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
-      clearTimeout(slow);
-      slow = setTimeout(() => setAnswered(null), SLOW_MS);
+      const n = ++a.last;
+      a.slow.set(n, setTimeout(() => setAnswered(null), SLOW_MS));
       get<T>(path)
-        .then((r) => { if (!over) { clearTimeout(slow); got(r); setAnswered(again); } })
+        .then((r) => { if (n > a.stands) { settle(n); got(r); setAnswered(again); } })
         .catch((e: unknown) => {
-          if (over) return;
-          clearTimeout(slow);
-          if (e instanceof ApiError && e.status === 404) { setAnswered(again); return; }
+          if (n <= a.stands) return;
+          if (e instanceof ApiError && e.status === 404) { settle(n); setAnswered(again); return; }
+          clearTimeout(a.slow.get(n));
+          a.slow.delete(n);
           setAnswered(null); // what it said last stands until then, and is no longer known to be so
-          if (connected) later = setTimeout(ask, AGAIN_MS);
+          if (connected && n === a.last) later = setTimeout(ask, AGAIN_MS); // a newer asking that is under way asks for it
         });
     };
     ask();
-    return () => { over = true; clearTimeout(later); clearTimeout(slow); };
+    return () => clearTimeout(later);
   }, [path, again, lastTaskEvent, connected]);
   return connected && answered === again;
 }

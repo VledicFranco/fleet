@@ -113,10 +113,11 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // People who wrote are no decision (H-22): counted nowhere, and one line of the tray, its last.
   const wrote = useMemo(() => people(plugins), [plugins]);
   // Where no amber count stands the page says that no decision waits, or which computer is full or offline; nothing while the hub is away, or has not itself said
-  // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word), nor while what comes by a request of its own is not the hub's
-  // answer: the tasks, of which one may wait for the owner's yes, and the reading that says which computer is full.
-  const heard = fleet.connected && fleet.told && lost === null && tasksKnown && full !== null;
-  const says = useMemo(() => calm({ heard, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full?.has(n.id) ?? false })) }), [heard, waiting, nodes, full]);
+  // that it told all that waits (`told`: a clock that ends the wait for its greeting is no such word). That a computer is offline is that word's own; what comes by
+  // a request of the page's must be the hub's answer first: the reading, for saying that a computer is full, and it and the tasks, of which one may wait for the
+  // owner's yes, for saying that no decision waits.
+  const heard = fleet.connected && fleet.told && lost === null;
+  const says = useMemo(() => calm({ heard, tasks: tasksKnown, read: full !== null, waiting, computers: nodes.map((n) => ({ name: n.name, online: n.online, full: full?.has(n.id) ?? false })) }), [heard, tasksKnown, waiting, nodes, full]);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
 
   const at = useRef<Partial<Record<Tone, string>>>({});
