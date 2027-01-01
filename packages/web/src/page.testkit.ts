@@ -1,6 +1,7 @@
 // A page without a browser, for the tests of what a view does over time (a second tap, a question that comes right after
 // another): the least of the DOM that React draws into, a hub that answers what the test says, and a clock and places that the
 // test moves (each thing stands a line under what comes before it, and where `lay` puts it).
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
@@ -34,6 +35,10 @@ export const highs = new Map<string, number>();
 
 /** The words of what the page scrolled into view, oldest first; and the classes of each, for what says nothing in words (a line of buttons with icons). */
 export const brought: string[] = [], broughtAs: string[] = [];
+
+/** What the stylesheet of a conversation takes out of the flow by one class (`.a { position: sticky`), and how. */
+const placed = new Map(['lysica/lysica.css', 'session/chat.css'].flatMap((f) => [...readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/^\.([\w-]+) \{[^}]*?\bposition: (sticky|absolute|fixed)/gm)].map(([, name, how]) => [name, how] as const)));
+const placedAs = (n?: { attributes?: Record<string, string> }): string | undefined => (n?.attributes?.class ?? '').split(' ').map((c) => placed.get(c)).find(Boolean);
 
 class Node {
   childNodes: Node[] = [];
@@ -70,6 +75,8 @@ class Node {
       const before = at.parentNode.childNodes;
       for (const c of before.slice(0, before.indexOf(at))) top += c.tall;
     }
+    // What is kept in sight is as far down as what scrolls it is scrolled, once that is further than its own place.
+    if (placedAs(this) === 'sticky') for (let at = this.parentNode; at; at = at.parentNode) if (at.scrollTop) return Math.max(top, at.offsetTop + at.scrollTop);
     return top;
   }
   /** A list that scrolls (`clientHeight`) is as tall as it is, whatever is in it. */
@@ -142,7 +149,7 @@ put('history', { state: {}, replaceState: () => undefined, pushState: () => unde
 put('HTMLIFrameElement', class {});
 /** Whether what the page draws is in sight: a test lays a page over it (`sight.hidden = true`), as the stylesheet does in a browser. */
 export const sight = { hidden: false };
-put('getComputedStyle', (e?: { style?: { position?: string } }) => ({ visibility: sight.hidden ? 'hidden' : 'visible', position: e?.style?.position }));
+put('getComputedStyle', (e?: { attributes?: Record<string, string>; style?: { position?: string } }) => ({ visibility: sight.hidden ? 'hidden' : 'visible', position: e?.style?.position ?? placedAs(e) }));
 const onWindow = new Map<string, Set<(e: object) => void>>();
 put('addEventListener', (what: string, fn: (e: object) => void) => { onWindow.set(what, (onWindow.get(what) ?? new Set()).add(fn)); });
 /** What the browser tells the whole page: a finger that goes down or up, wherever it is. */

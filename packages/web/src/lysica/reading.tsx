@@ -4,6 +4,8 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
+import { scrolls, type Pressed } from './scrolls.ts';
+import { slid, topmost, type Stands } from './topline.ts';
 
 /** What reading needs to know of a line: an answer (`her`) is gone to, a step (`act`) and the reader's own words (`you`) are no news, and any other is told. Words that are still
  *  written (`says`) are followed at their end like any growth; who reads further up is led to the first of them, and who is part-way in them to their end. `given`: an answer that only the hub gave (chat.ts).
@@ -25,14 +27,6 @@ const DROPPED_FRAMES = 30;
 /** Drawn frames in a row in which it stands still before a scroll of the reader's is over: frames for the same reason, and one that sets out slowly stands for one or two. */
 const RESTS_FRAMES = 10;
 
-/** Which way a key scrolls the conversation it is pressed in, or null. On a button in there Space is the button's, and the others scroll all the same; in a field each is the field's. With Ctrl, Alt or Cmd only the arrows, and Ctrl with Home and End, as one system or the other has them. */
-type Pressed = Pick<globalThis.KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | 'defaultPrevented'> & { target: EventTarget | null };
-function scrolls(e: Pressed): 'up' | 'down' | null {
-  const way = /^(PageUp|Home|ArrowUp)$/.test(e.key) || (e.key === ' ' && e.shiftKey) ? 'up' : /^(PageDown|End|ArrowDown| )$/.test(e.key) ? 'down' : null;
-  const free = !(e.ctrlKey || e.altKey || e.metaKey) || /^Arrow/.test(e.key) || (e.ctrlKey && /^(Home|End)$/.test(e.key));
-  return way && free && !e.defaultPrevented && !(e.target as Element).closest(`input, textarea, select${e.key === ' ' ? ', button, summary' : ''}`) ? way : null;
-}
-
 /** Calls `tell` when another `on` is about to be drawn, while all still stands where it did: no hook can read that. */
 export class Before extends Component<{ on: string; tell: () => void; children: ReactNode }> {
   getSnapshotBeforeUpdate(was: { on: string }) { if (was.on !== this.props.on) this.props.tell(); return null; }
@@ -51,8 +45,6 @@ interface Unread { to: number | null; all: readonly number[] | null; led: boolea
  *  what the owner has yet to read, and is held at the reply it was put at. `shown`: the newest send it has shown, also before another tab of hers took its place: one that still waits was not just sent. */
 export interface Hers { unread: Unread; shown: { current: number } }
 const ALL_READ: Unread = { to: null, all: [], led: false };
-/** A line of it, and how far down it is. */
-interface Stands { e: HTMLElement; y: number }
 
 /**
  * Where the conversation stands. It opens at what the owner has yet to read (`unread`), else at her newest answer (`answer`; null: at its end), and follows what comes for as long as the reader is there, or once they send
@@ -87,7 +79,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const isNew = () => { const { to } = live.current.unread; return to !== null && to !== known.current.to && !known.current.all.includes(to); };
   /** The reader's own hand scrolls it up from its end, and that has yet to come to rest. `left`: how far from the end they are by that alone, whatever came meanwhile; `moved`: it scrolled at all. The rest: how it stood as it was last drawn (`line`: what they went by), and for how many frames it stands.
    *  Known limit: a page cannot tell another scroll from the browser's own (it holds what is in view as a picture comes above), so who is scrolled by something else (a screen reader, find in page) is followed as at the end until 80 px from it. */
-  const leaves = useRef<{ frame: number; left: number; moved: boolean; top: number; line: Stands | null; still: number } | null>(null);
+  const leaves = useRef<{ frame: number; left: number; moved: boolean; top: number; line: Stands[]; still: number } | null>(null);
   const live = useRef({ answer, unread, drawn, there, items, fresh, empty: false });
   live.current = { answer, unread, drawn, there, items, fresh, empty: items.length === 0 && mine === 0 };
   /** It opened, and what it opens at may still come (hers alone): the hub says what is unread after her history, or before it. Over at the reader's hand, once they stand elsewhere than the page put them or sent something, once something new
@@ -112,25 +104,30 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const strayed = () => { if (opening.current && stood.current && !moving() && !put(box.current!.scrollTop)) opening.current = false; };
   /** Whether they are at its end, with so much of it under the view. A browser scrolls over many frames and begins one or more after a key, so what comes meanwhile finds who leaves still near it: to follow it there would take the scroll from them. */
   const near = (left: number) => !leaves.current && left <= NEAR_PX;
+  /** What was at the top of the view as it was last drawn or scrolled. */
+  const atTop = useRef<Stands[]>([]), looks = () => { atTop.current = topmost(box.current!, lines.current!); };
+  /** For a picture that grows above what they read the browser scrolls by itself, and that is no way of theirs to the end: where they were, where that end was and where the page had put them go along, by how far what they read did. A browser tells of it a frame after
+   *  the growth (Chromium), or before it (WebKit), and what they scroll themselves in that moment comes with it. (Where nothing scrolled, what grew is in sight, or under it.) */
+  const pushed = () => {
+    const then = was.current, by = then?.view && !away.current && !moving() && box.current!.scrollTop !== stand.current.top ? slid(atTop.current, lines.current!) : 0;
+    if (!then || !by) return;
+    was.current = { ...then, height: then.height + by };
+    stand.current = { ...stand.current, top: stand.current.top + by };
+    if (stood.current) stood.current = { ...stood.current, top: stood.current.top + by };
+  };
   /** They leave no more. */
   const settles = () => { cancelAnimationFrame(leaves.current?.frame ?? 0); leaves.current = null; };
   /** Whether who leaves is still at its end as things stand: any scroll that ends near it takes hold of it, and with none it is as it was (they may stand where a long answer stopped, and follow nothing). */
   const stay = ({ left, moved }: { left: number; moved: boolean }) => left <= NEAR_PX && (moved || stood.current !== null);
-  /** The first line that begins in view, or the last one above it: what grows under where it begins moves it nowhere. */
-  const topmost = (): Stands | null => {
-    const b = box.current!, all = [...at.current.values()].map((e) => ({ e, y: e.offsetTop - b.offsetTop })), inView = all.filter(({ y }) => y >= b.scrollTop);
-    return inView.length ? inView.reduce((a, z) => (z.y < a.y ? z : a)) : all.reduce<Stands | null>((a, z) => (a && a.y >= z.y ? a : z), null);
-  };
   /** (While they are gone from it nothing is followed: what comes is for when they are back.) */
   const leaving = () => {
     if (leaves.current) leaves.current.still = 0;
-    else if (!away.current && under() <= NEAR_PX) leaves.current = { frame: requestAnimationFrame(rests), left: under(), moved: false, top: box.current!.scrollTop, line: topmost(), still: 0 };
+    else if (!away.current && under() <= NEAR_PX) leaves.current = { frame: requestAnimationFrame(rests), left: under(), moved: false, top: box.current!.scrollTop, line: topmost(box.current!, lines.current!), still: 0 };
   };
-  /** Once that is at rest: within reach of its end they follow it as ever, so they are taken to what came under them meanwhile. How far they went is how far the line they go by did in their view: what grows above it while the browser keeps it in place, or under it, is not theirs.
-   *  Known limits: a picture that loads in the answer they are in, which begins above the view. In sight it counts as their way up; above it the browser scrolls for it, that counts as their way down, and they are taken to the end. */
+  /** Once that is at rest: within reach of its end they follow it as ever, so they are taken to what came under them meanwhile. How far they went is how far the line they go by did in their view: what grows above it while the browser keeps it in place, or under it, is not theirs. */
   const rests = () => {
-    const l = leaves.current!, top = box.current!.scrollTop, left = Math.min(under(), Math.max(0, l.left + l.top - top + movedBy([l.line]))), moved = l.moved || top !== l.top, still = top === l.top ? l.still + 1 : 0;
-    if (still <= RESTS_FRAMES) { leaves.current = { left, moved, top, line: topmost(), still, frame: requestAnimationFrame(rests) }; return; }
+    const l = leaves.current!, top = box.current!.scrollTop, left = Math.min(under(), Math.max(0, l.left + l.top - top + slid(l.line, lines.current!))), moved = l.moved || top !== l.top, still = top === l.top ? l.still + 1 : 0;
+    if (still <= RESTS_FRAMES) { leaves.current = { left, moved, top, line: topmost(box.current!, lines.current!), still, frame: requestAnimationFrame(rests) }; return; }
     leaves.current = null;
     const { fresh, items } = live.current, to = fresh?.above ? undefined : items.find((i) => i.id === fresh?.to && i.kind === 'her');
     if (stay({ left, moved }) && under() > left + 2) go(to?.id ?? null, !fresh || fresh.above);
@@ -280,6 +277,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     // One that leaves them at the line they were at takes nobody from the end: the page put the scroll back, and is told of it a frame later, with what came already under the view.
     if (away.current && (end || Math.abs(b.scrollTop - away.current.top - movedBy(away.current.lines)) > 1)) { before(); Object.assign(away.current, seen.current, { end, height: b.scrollHeight }); }
     if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
+    pushed();
     strayed();
     // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
     const from = moving() ? stood.current!.top : b.scrollTop, { fresh } = live.current;
@@ -288,9 +286,11 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const on = moving();
     // (A last answer shorter than the view is at its end too. Hers is held at the reply itself, `at`.)
     stand.current = on ? { top: stood.current!.top, end: on.to === null || (!hers && place(null) - stood.current!.top <= NEAR_PX) } : { top: b.scrollTop, end };
+    looks();
   };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
+    pushed();
     const b = box.current!, then = was.current;
     if (gone()) {
       const left = away.current!, less = then?.view ? then.view - b.clientHeight : 0;
@@ -319,12 +319,13 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     tells([], [], more);
   };
   useEffect(() => {
-    const watch = new ResizeObserver(() => grew.current());
+    const watch = new ResizeObserver(() => { grew.current(); looks(); });
     watch.observe(box.current!);
     watch.observe(lines.current!);
     return () => { watch.disconnect(); cancelAnimationFrame(frame.current); settles(); };
   }, []);
   const before = () => {
+    pushed();
     strayed();
     const b = box.current!, top = b.scrollTop, all = [...at.current].map(([id, e]) => ({ id, e, y: e.offsetTop - b.offsetTop })).sort((x, y) => x.y - y.y);
     const last = (down: number) => Math.max(0, all.findLastIndex(({ y }) => y <= top + down));
@@ -344,7 +345,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     // What the hub greeted with is read already while her earlier conversation is on its way: that this comes, does not, or is asked for once more moves only who is at the end.
     const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history, late = then !== null && then.history !== stage;
     const { came, last, now, told, done, more } = since(then?.lines, late), sends = mine > (then?.mine ?? shown.current);
-    const drew = (height: number, view: number) => { was.current = { history: stage, lines: drawnNow(), mine: Math.max(mine, then?.mine ?? 0), height, view }; };
+    const drew = (height: number, view: number) => { was.current = { history: stage, lines: drawnNow(), mine: Math.max(mine, then?.mine ?? 0), height, view }; looks(); };
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
       const left = away.current, answered = now !== null;

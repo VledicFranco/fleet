@@ -157,7 +157,8 @@
 .lys-new { flex: none; z-index: 1; align-self: flex-end; margin: calc(-1 * max(28px, var(--press)) - 8px) 14px 8px; min-height: max(28px, var(--press)); color: var(--lys-silver); background: rgb(66, 52, 140); box-shadow: 0 8px 20px -8px #000; }
 .lys-new:hover:not(:disabled) { background: rgb(80, 64, 164); }
 .lys-empty { margin: auto; max-width: 460px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--lys-silver); }
-.lys-msg { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; animation: lys-msg-in .34s var(--ease) both; }
+/* (The animation is over once it ran: one that holds on, `both`, is as it stands anyway, and Chromium then keeps no line in place for a picture that grows above it.) */
+.lys-msg { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; animation: lys-msg-in .34s var(--ease) backwards; }
 .lys-msg time { font-size: 11px; color: var(--muted); }
 .lys-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 @keyframes lys-msg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -192,7 +193,7 @@
 .lys-sticker { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 8px 14px rgba(6, 5, 26, .55)); animation: lys-sticker-in .55s cubic-bezier(.34, 1.56, .64, 1) both; }
 @keyframes lys-sticker-in { from { transform: scale(.3) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
 /* What she did before she answered: one line that says how much, and the steps under it once it is pressed. */
-.lys-steps { min-width: 0; font-size: 12.5px; color: var(--muted); animation: lys-msg-in .3s var(--ease) both; }
+.lys-steps { min-width: 0; font-size: 12.5px; color: var(--muted); animation: lys-msg-in .3s var(--ease) backwards; }
 .lys-steps-sum { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--well); color: var(--lys-silver); font: inherit; text-align: left; cursor: pointer; }
 .lys-steps-sum:hover { background: var(--glass-3); }
 .lys-steps-sum .icon { flex: none; transition: transform .15s var(--ease); }
